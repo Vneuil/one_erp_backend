@@ -3,6 +3,7 @@ package infrastructure
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/divinecoid/one-backend/internal/modules/rbac/domain"
 	"github.com/google/uuid"
@@ -22,9 +23,27 @@ func (r *rbacRepository) CreateRole(ctx context.Context, role *domain.Role) erro
 	return r.db.WithContext(ctx).Create(role).Error
 }
 
+func (r *rbacRepository) UpdateRole(ctx context.Context, role *domain.Role) error {
+	return r.db.WithContext(ctx).Save(role).Error
+}
+
 func (r *rbacRepository) GetRoleByID(ctx context.Context, id uuid.UUID) (*domain.Role, error) {
 	var role domain.Role
 	err := r.db.WithContext(ctx).Where("id = ?", id).First(&role).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &role, nil
+}
+
+func (r *rbacRepository) GetRoleByCompanyAndName(ctx context.Context, companyID uuid.UUID, name string) (*domain.Role, error) {
+	var role domain.Role
+	err := r.db.WithContext(ctx).
+		Where("company_id = ? AND LOWER(name) = LOWER(?)", companyID, strings.TrimSpace(name)).
+		First(&role).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil

@@ -8,6 +8,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/rbac/domain"
 	"github.com/divinecoid/one-backend/internal/modules/rbac/infrastructure"
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -29,9 +30,25 @@ func NewModule(db *gorm.DB, router fiber.Router, jwtSecret string) *Module {
 	needsApproveBackfill := db.Migrator().HasTable(&domain.Permission{}) && !db.Migrator().HasColumn(&domain.Permission{}, "can_approve")
 	needsPricesBackfill := db.Migrator().HasTable(&domain.Permission{}) && !db.Migrator().HasColumn(&domain.Permission{}, "can_view_prices")
 	needsGranularBackfill := db.Migrator().HasTable(&domain.Permission{}) && !db.Migrator().HasColumn(&domain.Permission{}, "can_create")
+	needsJobDescBackfill := db.Migrator().HasTable(&domain.Role{}) && !db.Migrator().HasColumn(&domain.Role{}, "job_description")
 
 	if err := db.AutoMigrate(&domain.Role{}, &domain.Permission{}); err != nil {
 		slog.Error("failed to migrate rbac schema", "error", err)
+	}
+	if needsJobDescBackfill {
+		defaults := map[string]string{
+			"Admin":   "Mengelola seluruh operasional sistem, pengaturan perusahaan, manajemen akun pengguna, peran (RBAC), serta pengawasan dan persetujuan penuh atas seluruh modul bisnis.",
+			"Manager": "Mengelola operasional harian pada modul bisnis terkait, memantau transaksi dan laporan tim, serta melakukan peninjauan dan persetujuan dokumen operasional sesuai kewenangan.",
+			"Staff":   "Menjalankan tugas operasional harian, mencatat dan memantau data sesuai modul yang ditugaskan, serta memastikan kepatuhan terhadap prosedur dan standar kerja perusahaan.",
+		}
+		for roleName, jobDesc := range defaults {
+			if err := db.Exec(
+				`UPDATE roles SET job_description = ? WHERE is_system = true AND name = ? AND COALESCE(job_description, '') = ''`,
+				jobDesc, roleName,
+			).Error; err != nil {
+				slog.Error("failed to backfill role job description", "role", roleName, "error", err)
+			}
+		}
 	}
 	if needsApproveBackfill {
 		if err := db.Exec(`UPDATE role_permissions SET can_approve = can_manage
@@ -77,7 +94,17 @@ func NewModule(db *gorm.DB, router fiber.Router, jwtSecret string) *Module {
 	uc := application.NewRBACUseCase(repo)
 	handler := http.NewHandler(uc)
 
-	handler.RegisterRoutes(router, jwtSecret)
+	resolveUserRole := func(userID uuid.UUID) string {
+		var roleName string
+		_ = db.Table("users").
+			Select("roles.name").
+			Joins("JOIN roles ON roles.id = users.role_id").
+			Where("users.id = ? AND users.deleted_at IS NULL AND roles.deleted_at IS NULL", userID).
+			Scan(&roleName).Error
+		return roleName
+	}
+
+	handler.RegisterRoutes(router, jwtSecret, resolveUserRole)
 
 	slog.Info("rbac module initialized")
 

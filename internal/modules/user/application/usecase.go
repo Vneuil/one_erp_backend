@@ -71,7 +71,9 @@ func (uc *userUseCase) Create(ctx context.Context, dto CreateUserDTO) (*UserResp
 		Email:        email,
 		PasswordHash: hash,
 		Role:         role,
+		RoleID:       dto.RoleID,
 		IsActive:     true,
+		HasLoggedIn:  false,
 	}
 
 	if err := uc.repo.Create(ctx, user); err != nil {

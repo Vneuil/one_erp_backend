@@ -13,9 +13,10 @@ import (
 // governs and Users themselves are control-plane, not tenant, data.
 type Role struct {
 	types.BaseEntity
-	CompanyID   uuid.UUID `gorm:"type:uuid;not null;index" json:"companyId"`
-	Name        string    `gorm:"type:varchar(150);not null" json:"name"`
-	Description string    `gorm:"type:varchar(255)" json:"description,omitempty"`
+	CompanyID      uuid.UUID `gorm:"type:uuid;not null;index" json:"companyId"`
+	Name           string    `gorm:"type:varchar(150);not null" json:"name"`
+	Description    string    `gorm:"type:varchar(255)" json:"description,omitempty"`
+	JobDescription string    `gorm:"type:text;not null;default:''" json:"jobDescription"`
 	// IsSystem marks the three built-in roles (Admin/Manager/Staff) seeded
 	// for every company - not deletable, though their permissions can
 	// still be edited like any other role.
@@ -57,7 +58,9 @@ func (Permission) TableName() string {
 
 type RBACRepository interface {
 	CreateRole(ctx context.Context, r *Role) error
+	UpdateRole(ctx context.Context, r *Role) error
 	GetRoleByID(ctx context.Context, id uuid.UUID) (*Role, error)
+	GetRoleByCompanyAndName(ctx context.Context, companyID uuid.UUID, name string) (*Role, error)
 	ListRolesByCompany(ctx context.Context, companyID uuid.UUID) ([]Role, error)
 	DeleteRole(ctx context.Context, id uuid.UUID) error
 

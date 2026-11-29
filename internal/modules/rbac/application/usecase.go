@@ -33,6 +33,7 @@ type RoleWithPermissionsDTO struct {
 type RBACUseCase interface {
 	ListRoles(ctx context.Context, companyID uuid.UUID) ([]RoleResponseDTO, error)
 	CreateRole(ctx context.Context, companyID uuid.UUID, dto CreateRoleDTO) (*RoleResponseDTO, error)
+	UpdateRole(ctx context.Context, companyID uuid.UUID, id uuid.UUID, dto UpdateRoleDTO) (*RoleResponseDTO, error)
 	DeleteRole(ctx context.Context, id uuid.UUID) error
 
 	GetRoleWithPermissions(ctx context.Context, id uuid.UUID) (*RoleWithPermissionsDTO, error)
@@ -62,51 +63,73 @@ func (uc *rbacUseCase) seedSystemRoles(ctx context.Context, companyID uuid.UUID)
 	restricted := map[string]bool{"users": true, "rbac": true, "tenant": true, "company": true}
 
 	seed := []struct {
-		name        string
-		description string
-		build       func(module string) PermissionDTO
+		name           string
+		description    string
+		jobDescription string
+		build          func(module string) PermissionDTO
 	}{
-		{"Admin", "Full access to every module", func(m string) PermissionDTO {
-			return PermissionDTO{
-				Module:        m,
-				CanView:       true,
-				CanCreate:     true,
-				CanEdit:       true,
-				CanDelete:     true,
-				CanSubmit:     true,
-				CanManage:     true,
-				CanApprove:    true,
-				CanViewPrices: true,
-				CanEditPrices: true,
-			}
-		}},
-		{"Manager", "View and manage business modules; no user/role administration", func(m string) PermissionDTO {
-			if restricted[m] {
+		{
+			"Admin",
+			"Full access to every module",
+			"Mengelola seluruh operasional sistem, pengaturan perusahaan, manajemen akun pengguna, peran (RBAC), serta pengawasan dan persetujuan penuh atas seluruh modul bisnis.",
+			func(m string) PermissionDTO {
+				return PermissionDTO{
+					Module:        m,
+					CanView:       true,
+					CanCreate:     true,
+					CanEdit:       true,
+					CanDelete:     true,
+					CanSubmit:     true,
+					CanManage:     true,
+					CanApprove:    true,
+					CanViewPrices: true,
+					CanEditPrices: true,
+				}
+			},
+		},
+		{
+			"Manager",
+			"View and manage business modules; no user/role administration",
+			"Mengelola operasional harian pada modul bisnis terkait, memantau transaksi dan laporan tim, serta melakukan peninjauan dan persetujuan dokumen operasional sesuai kewenangan.",
+			func(m string) PermissionDTO {
+				if restricted[m] {
+					return PermissionDTO{Module: m, CanView: true, CanManage: false, CanViewPrices: false}
+				}
+				return PermissionDTO{
+					Module:        m,
+					CanView:       true,
+					CanCreate:     true,
+					CanEdit:       true,
+					CanDelete:     true,
+					CanSubmit:     true,
+					CanManage:     true,
+					CanApprove:    true,
+					CanViewPrices: true,
+					CanEditPrices: true,
+				}
+			},
+		},
+		{
+			"Staff",
+			"View-only access to business modules",
+			"Menjalankan tugas operasional harian, mencatat dan memantau data sesuai modul yang ditugaskan, serta memastikan kepatuhan terhadap prosedur dan standar kerja perusahaan.",
+			func(m string) PermissionDTO {
+				if restricted[m] {
+					return PermissionDTO{Module: m, CanView: false, CanManage: false, CanViewPrices: false}
+				}
 				return PermissionDTO{Module: m, CanView: true, CanManage: false, CanViewPrices: false}
-			}
-			return PermissionDTO{
-				Module:        m,
-				CanView:       true,
-				CanCreate:     true,
-				CanEdit:       true,
-				CanDelete:     true,
-				CanSubmit:     true,
-				CanManage:     true,
-				CanApprove:    true,
-				CanViewPrices: true,
-				CanEditPrices: true,
-			}
-		}},
-		{"Staff", "View-only access to business modules", func(m string) PermissionDTO {
-			if restricted[m] {
-				return PermissionDTO{Module: m, CanView: false, CanManage: false, CanViewPrices: false}
-			}
-			return PermissionDTO{Module: m, CanView: true, CanManage: false, CanViewPrices: false}
-		}},
+			},
+		},
 	}
 
 	for _, s := range seed {
-		role := &domain.Role{CompanyID: companyID, Name: s.name, Description: s.description, IsSystem: true}
+		role := &domain.Role{
+			CompanyID:      companyID,
+			Name:           s.name,
+			Description:    s.description,
+			JobDescription: s.jobDescription,
+			IsSystem:       true,
+		}
 		if err := uc.repo.CreateRole(ctx, role); err != nil {
 			return err
 		}
@@ -157,9 +180,51 @@ func (uc *rbacUseCase) CreateRole(ctx context.Context, companyID uuid.UUID, dto 
 	if name == "" {
 		return nil, apperrors.NewBadRequest("Role name is required")
 	}
-	role := &domain.Role{CompanyID: companyID, Name: name, Description: dto.Description}
+	jobDesc := strings.TrimSpace(dto.JobDescription)
+	if jobDesc == "" {
+		return nil, apperrors.NewBadRequest("Job description is required")
+	}
+	role := &domain.Role{
+		CompanyID:      companyID,
+		Name:           name,
+		Description:    strings.TrimSpace(dto.Description),
+		JobDescription: jobDesc,
+	}
 	if err := uc.repo.CreateRole(ctx, role); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to create role")
+	}
+	res := ToRoleResponse(role)
+	return &res, nil
+}
+
+func (uc *rbacUseCase) UpdateRole(ctx context.Context, companyID uuid.UUID, id uuid.UUID, dto UpdateRoleDTO) (*RoleResponseDTO, error) {
+	role, err := uc.repo.GetRoleByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to retrieve role")
+	}
+	if role == nil || role.CompanyID != companyID {
+		return nil, apperrors.NewNotFound("Role not found")
+	}
+
+	jobDesc := strings.TrimSpace(dto.JobDescription)
+	if jobDesc == "" {
+		return nil, apperrors.NewBadRequest("Job description is required")
+	}
+
+	if dto.Name != nil && !role.IsSystem {
+		name := strings.TrimSpace(*dto.Name)
+		if name == "" {
+			return nil, apperrors.NewBadRequest("Role name is required")
+		}
+		role.Name = name
+	}
+	if dto.Description != nil {
+		role.Description = strings.TrimSpace(*dto.Description)
+	}
+	role.JobDescription = jobDesc
+
+	if err := uc.repo.UpdateRole(ctx, role); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update role")
 	}
 	res := ToRoleResponse(role)
 	return &res, nil

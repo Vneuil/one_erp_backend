@@ -13,6 +13,7 @@ type CreateUserDTO struct {
 	Email     string          `json:"email"`
 	Password  string          `json:"password"`
 	Role      domain.UserRole `json:"role"`
+	RoleID    *uuid.UUID      `json:"roleId,omitempty"`
 }
 
 type UpdateUserDTO struct {
@@ -26,27 +27,29 @@ type AssignRoleDTO struct {
 }
 
 type UserResponseDTO struct {
-	ID        uuid.UUID       `json:"id"`
-	CompanyID *uuid.UUID      `json:"companyId,omitempty"`
-	Name      string          `json:"name"`
-	Email     string          `json:"email"`
-	Role      domain.UserRole `json:"role"`
-	RoleID    *uuid.UUID      `json:"roleId,omitempty"`
-	IsActive  bool            `json:"isActive"`
-	CreatedAt time.Time       `json:"createdAt"`
-	UpdatedAt time.Time       `json:"updatedAt"`
+	ID          uuid.UUID       `json:"id"`
+	CompanyID   *uuid.UUID      `json:"companyId,omitempty"`
+	Name        string          `json:"name"`
+	Email       string          `json:"email"`
+	Role        domain.UserRole `json:"role"`
+	RoleID      *uuid.UUID      `json:"roleId,omitempty"`
+	IsActive    bool            `json:"isActive"`
+	HasLoggedIn bool            `json:"hasLoggedIn"`
+	CreatedAt   time.Time       `json:"createdAt"`
+	UpdatedAt   time.Time       `json:"updatedAt"`
 }
 
 func ToUserResponse(user *domain.User) UserResponseDTO {
 	return UserResponseDTO{
-		ID:        user.ID,
-		CompanyID: user.CompanyID,
-		Name:      user.Name,
-		Email:     user.Email,
-		Role:      user.Role,
-		RoleID:    user.RoleID,
-		IsActive:  user.IsActive,
-		CreatedAt: user.CreatedAt,
-		UpdatedAt: user.UpdatedAt,
+		ID:          user.ID,
+		CompanyID:   user.CompanyID,
+		Name:        user.Name,
+		Email:       user.Email,
+		Role:        user.Role,
+		RoleID:      user.RoleID,
+		IsActive:    user.IsActive,
+		HasLoggedIn: user.HasLoggedIn,
+		CreatedAt:   user.CreatedAt,
+		UpdatedAt:   user.UpdatedAt,
 	}
 }

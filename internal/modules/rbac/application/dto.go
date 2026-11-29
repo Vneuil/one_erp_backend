@@ -8,25 +8,34 @@ import (
 )
 
 type CreateRoleDTO struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
+	Name           string `json:"name"`
+	Description    string `json:"description"`
+	JobDescription string `json:"jobDescription"`
+}
+
+type UpdateRoleDTO struct {
+	Name           *string `json:"name,omitempty"`
+	Description    *string `json:"description,omitempty"`
+	JobDescription string  `json:"jobDescription"`
 }
 
 type RoleResponseDTO struct {
-	ID          uuid.UUID `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description,omitempty"`
-	IsSystem    bool      `json:"isSystem"`
-	CreatedAt   time.Time `json:"createdAt"`
+	ID             uuid.UUID `json:"id"`
+	Name           string    `json:"name"`
+	Description    string    `json:"description,omitempty"`
+	JobDescription string    `json:"jobDescription"`
+	IsSystem       bool      `json:"isSystem"`
+	CreatedAt      time.Time `json:"createdAt"`
 }
 
 func ToRoleResponse(r *domain.Role) RoleResponseDTO {
 	return RoleResponseDTO{
-		ID:          r.ID,
-		Name:        r.Name,
-		Description: r.Description,
-		IsSystem:    r.IsSystem,
-		CreatedAt:   r.CreatedAt,
+		ID:             r.ID,
+		Name:           r.Name,
+		Description:    r.Description,
+		JobDescription: r.JobDescription,
+		IsSystem:       r.IsSystem,
+		CreatedAt:      r.CreatedAt,
 	}
 }
 

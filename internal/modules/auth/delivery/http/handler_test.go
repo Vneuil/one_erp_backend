@@ -17,6 +17,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/auth"
 	authApp "github.com/divinecoid/one-backend/internal/modules/auth/application"
 	"github.com/divinecoid/one-backend/internal/modules/company"
+	"github.com/divinecoid/one-backend/internal/modules/rbac"
 	"github.com/divinecoid/one-backend/internal/modules/tenant"
 	tenantInfra "github.com/divinecoid/one-backend/internal/modules/tenant/infrastructure"
 	"github.com/divinecoid/one-backend/internal/modules/user"
@@ -38,11 +39,12 @@ func setupAuthTestApp(t *testing.T) (*foundationHttp.Server, *config.Config) {
 	server := foundationHttp.NewServer(cfg, db)
 	companyMod := company.NewModule(db, server.V1)
 	userMod := user.NewModule(db, server.V1, cfg.JWT.Secret)
+	rbacMod := rbac.NewModule(db, server.V1, cfg.JWT.Secret)
 	tenantRegistryRepo := tenantInfra.NewTenantDatabaseRepository(db)
 	tenantManager := tenantMgr.NewManager(&cfg.Database, tenantRegistryRepo)
 	tenantMod := tenant.NewModule(db, server.V1, cfg.JWT.Secret, &cfg.Database, tenantManager)
 	notifier := notify.New(cfg.Email, cfg.WhatsApp)
-	auth.NewModule(db, userMod.Repo, companyMod.Repo, tenantMod.MembershipRepo, notifier, cfg.Frontend.BaseURL, server.V1, cfg.JWT.Secret, cfg.JWT.ExpiresIn)
+	auth.NewModule(db, userMod.Repo, companyMod.Repo, tenantMod.MembershipRepo, rbacMod.Repo, notifier, cfg.Frontend.BaseURL, server.V1, cfg.JWT.Secret, cfg.JWT.ExpiresIn)
 
 	return server, cfg
 }

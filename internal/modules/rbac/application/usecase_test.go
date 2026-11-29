@@ -1,0 +1,191 @@
+package application
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/divinecoid/one-backend/internal/modules/rbac/domain"
+	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/google/uuid"
+)
+
+type stubRBACRepo struct {
+	roles map[uuid.UUID]*domain.Role
+	perms map[uuid.UUID][]domain.Permission
+}
+
+func newStubRBACRepo() *stubRBACRepo {
+	return &stubRBACRepo{
+		roles: make(map[uuid.UUID]*domain.Role),
+		perms: make(map[uuid.UUID][]domain.Permission),
+	}
+}
+
+func (r *stubRBACRepo) CreateRole(_ context.Context, role *domain.Role) error {
+	if role.ID == uuid.Nil {
+		role.ID = uuid.New()
+	}
+	copyRole := *role
+	r.roles[role.ID] = &copyRole
+	return nil
+}
+
+func (r *stubRBACRepo) UpdateRole(_ context.Context, role *domain.Role) error {
+	copyRole := *role
+	r.roles[role.ID] = &copyRole
+	return nil
+}
+
+func (r *stubRBACRepo) GetRoleByID(_ context.Context, id uuid.UUID) (*domain.Role, error) {
+	role, ok := r.roles[id]
+	if !ok {
+		return nil, nil
+	}
+	copyRole := *role
+	return &copyRole, nil
+}
+
+func (r *stubRBACRepo) GetRoleByCompanyAndName(_ context.Context, companyID uuid.UUID, name string) (*domain.Role, error) {
+	for _, role := range r.roles {
+		if role.CompanyID == companyID && strings.EqualFold(role.Name, strings.TrimSpace(name)) {
+			copyRole := *role
+			return &copyRole, nil
+		}
+	}
+	return nil, nil
+}
+
+func (r *stubRBACRepo) ListRolesByCompany(_ context.Context, companyID uuid.UUID) ([]domain.Role, error) {
+	var out []domain.Role
+	for _, role := range r.roles {
+		if role.CompanyID == companyID {
+			out = append(out, *role)
+		}
+	}
+	return out, nil
+}
+
+func (r *stubRBACRepo) DeleteRole(_ context.Context, id uuid.UUID) error {
+	delete(r.roles, id)
+	delete(r.perms, id)
+	return nil
+}
+
+func (r *stubRBACRepo) ReplacePermissions(_ context.Context, roleID uuid.UUID, perms []domain.Permission) error {
+	r.perms[roleID] = append([]domain.Permission(nil), perms...)
+	return nil
+}
+
+func (r *stubRBACRepo) ListPermissionsByRole(_ context.Context, roleID uuid.UUID) ([]domain.Permission, error) {
+	return append([]domain.Permission(nil), r.perms[roleID]...), nil
+}
+
+func (r *stubRBACRepo) GetPermission(_ context.Context, roleID uuid.UUID, module string) (*domain.Permission, error) {
+	for _, p := range r.perms[roleID] {
+		if p.Module == module {
+			cp := p
+			return &cp, nil
+		}
+	}
+	return nil, nil
+}
+
+func TestCreateRoleRequiresJobDescription(t *testing.T) {
+	ctx := context.Background()
+	companyID := uuid.New()
+	uc := NewRBACUseCase(newStubRBACRepo())
+
+	if _, err := uc.CreateRole(ctx, companyID, CreateRoleDTO{
+		Name:           "Purchasing",
+		Description:    "Procurement team",
+		JobDescription: "   \n\t ",
+	}); err == nil {
+		t.Fatalf("expected error when jobDescription is whitespace-only")
+	}
+
+	created, err := uc.CreateRole(ctx, companyID, CreateRoleDTO{
+		Name:           "Purchasing",
+		Description:    "Procurement team",
+		JobDescription: "Mengelola PO dan negosiasi supplier.",
+	})
+	if err != nil {
+		t.Fatalf("expected CreateRole to succeed, got error: %v", err)
+	}
+	if created.JobDescription != "Mengelola PO dan negosiasi supplier." {
+		t.Fatalf("unexpected jobDescription: %q", created.JobDescription)
+	}
+}
+
+func TestUpdateRoleJobDescriptionAndGuards(t *testing.T) {
+	ctx := context.Background()
+	companyA := uuid.New()
+	companyB := uuid.New()
+	repo := newStubRBACRepo()
+	uc := NewRBACUseCase(repo)
+
+	customRole := &domain.Role{
+		CompanyID:      companyA,
+		Name:           "Warehouse Lead",
+		Description:    "Old desc",
+		JobDescription: "Old job desc",
+		IsSystem:       false,
+	}
+	_ = repo.CreateRole(ctx, customRole)
+
+	systemRole := &domain.Role{
+		CompanyID:      companyA,
+		Name:           "Staff",
+		Description:    "Built-in",
+		JobDescription: "Initial staff job desc",
+		IsSystem:       true,
+	}
+	_ = repo.CreateRole(ctx, systemRole)
+
+	// Empty job description fails
+	if _, err := uc.UpdateRole(ctx, companyA, customRole.ID, UpdateRoleDTO{
+		JobDescription: "   ",
+	}); err == nil {
+		t.Fatalf("expected error when updating role with empty jobDescription")
+	}
+
+	// Custom role updates name, description, and jobDescription
+	newName := "Warehouse Supervisor"
+	newDesc := "Updated desc"
+	updated, err := uc.UpdateRole(ctx, companyA, customRole.ID, UpdateRoleDTO{
+		Name:           &newName,
+		Description:    &newDesc,
+		JobDescription: "Mengawasi penerimaan dan pengeluaran barang gudang.",
+	})
+	if err != nil {
+		t.Fatalf("UpdateRole failed: %v", err)
+	}
+	if updated.Name != newName || updated.Description != newDesc || updated.JobDescription != "Mengawasi penerimaan dan pengeluaran barang gudang." {
+		t.Fatalf("unexpected updated custom role: %+v", updated)
+	}
+
+	// System role keeps built-in name while updating jobDescription
+	attemptedRename := "SuperStaff"
+	updatedSys, err := uc.UpdateRole(ctx, companyA, systemRole.ID, UpdateRoleDTO{
+		Name:           &attemptedRename,
+		JobDescription: "Job desc staff yang diperbarui.",
+	})
+	if err != nil {
+		t.Fatalf("UpdateRole on system role failed: %v", err)
+	}
+	if updatedSys.Name != "Staff" {
+		t.Fatalf("system role name should stay 'Staff', got %q", updatedSys.Name)
+	}
+	if updatedSys.JobDescription != "Job desc staff yang diperbarui." {
+		t.Fatalf("system role jobDescription not updated: %q", updatedSys.JobDescription)
+	}
+
+	// Another company cannot update this role
+	_, err = uc.UpdateRole(ctx, companyB, customRole.ID, UpdateRoleDTO{
+		JobDescription: "Cross-tenant attempt",
+	})
+	appErr, ok := err.(*apperrors.AppError)
+	if !ok || appErr.StatusCode != 404 {
+		t.Fatalf("expected 404 NotFound for cross-company update, got: %v", err)
+	}
+}

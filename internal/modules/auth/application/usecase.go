@@ -13,6 +13,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/foundation/notify"
 	authDomain "github.com/divinecoid/one-backend/internal/modules/auth/domain"
 	companyDomain "github.com/divinecoid/one-backend/internal/modules/company/domain"
+	rbacDomain "github.com/divinecoid/one-backend/internal/modules/rbac/domain"
 	tenantDomain "github.com/divinecoid/one-backend/internal/modules/tenant/domain"
 	userApp "github.com/divinecoid/one-backend/internal/modules/user/application"
 	userDomain "github.com/divinecoid/one-backend/internal/modules/user/domain"
@@ -38,6 +39,7 @@ type authUseCase struct {
 	userRepo        userDomain.UserRepository
 	companyRepo     companyDomain.CompanyRepository
 	membershipRepo  tenantDomain.CompanyMembershipRepository
+	rbacRepo        rbacDomain.RBACRepository
 	resetTokenRepo  authDomain.PasswordResetTokenRepository
 	notifier        notify.Notifier
 	frontendBaseURL string
@@ -49,6 +51,7 @@ func NewAuthUseCase(
 	userRepo userDomain.UserRepository,
 	companyRepo companyDomain.CompanyRepository,
 	membershipRepo tenantDomain.CompanyMembershipRepository,
+	rbacRepo rbacDomain.RBACRepository,
 	resetTokenRepo authDomain.PasswordResetTokenRepository,
 	notifier notify.Notifier,
 	frontendBaseURL string,
@@ -59,6 +62,7 @@ func NewAuthUseCase(
 		userRepo:        userRepo,
 		companyRepo:     companyRepo,
 		membershipRepo:  membershipRepo,
+		rbacRepo:        rbacRepo,
 		resetTokenRepo:  resetTokenRepo,
 		notifier:        notifier,
 		frontendBaseURL: frontendBaseURL,
@@ -202,6 +206,12 @@ func (uc *authUseCase) Login(ctx context.Context, dto LoginDTO) (*TokenResponseD
 		return nil, apperrors.NewUnauthorized("Invalid email or password")
 	}
 
+	isFirstLogin, err := uc.userRepo.MarkHasLoggedIn(ctx, user.ID)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update login status")
+	}
+	user.HasLoggedIn = true
+
 	token, err := utils.GenerateJWT(
 		user.ID,
 		user.CompanyID,
@@ -215,12 +225,41 @@ func (uc *authUseCase) Login(ctx context.Context, dto LoginDTO) (*TokenResponseD
 	}
 
 	return &TokenResponseDTO{
-		AccessToken: token,
-		TokenType:   "Bearer",
-		ExpiresIn:   int64(uc.jwtExpiry.Seconds()),
-		User:        userApp.ToUserResponse(user),
-		Company:     uc.loadCompanySummary(ctx, user.CompanyID),
+		AccessToken:    token,
+		TokenType:      "Bearer",
+		ExpiresIn:      int64(uc.jwtExpiry.Seconds()),
+		User:           userApp.ToUserResponse(user),
+		Company:        uc.loadCompanySummary(ctx, user.CompanyID),
+		IsFirstLogin:   isFirstLogin,
+		JobDescription: uc.resolveRoleJobDescription(ctx, user),
 	}, nil
+}
+
+func (uc *authUseCase) resolveRoleJobDescription(ctx context.Context, user *userDomain.User) *RoleJobDescriptionDTO {
+	if uc.rbacRepo == nil || user == nil {
+		return nil
+	}
+	if user.RoleID != nil {
+		role, err := uc.rbacRepo.GetRoleByID(ctx, *user.RoleID)
+		if err == nil && role != nil && strings.TrimSpace(role.JobDescription) != "" {
+			return &RoleJobDescriptionDTO{
+				RoleID:         role.ID,
+				RoleName:       role.Name,
+				JobDescription: role.JobDescription,
+			}
+		}
+	}
+	if user.CompanyID != nil {
+		role, err := uc.rbacRepo.GetRoleByCompanyAndName(ctx, *user.CompanyID, string(user.Role))
+		if err == nil && role != nil && strings.TrimSpace(role.JobDescription) != "" {
+			return &RoleJobDescriptionDTO{
+				RoleID:         role.ID,
+				RoleName:       role.Name,
+				JobDescription: role.JobDescription,
+			}
+		}
+	}
+	return nil
 }
 
 // loadCompanySummary fetches the company for a token response, mirroring the
@@ -253,7 +292,8 @@ func (uc *authUseCase) GetMe(ctx context.Context, userID uuid.UUID) (*MeResponse
 	}
 
 	response := &MeResponseDTO{
-		User: userApp.ToUserResponse(user),
+		User:           userApp.ToUserResponse(user),
+		JobDescription: uc.resolveRoleJobDescription(ctx, user),
 	}
 
 	if user.CompanyID != nil {

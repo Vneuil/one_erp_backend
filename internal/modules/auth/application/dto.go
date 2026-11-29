@@ -18,17 +18,26 @@ type LoginDTO struct {
 	Password string `json:"password"`
 }
 
+type RoleJobDescriptionDTO struct {
+	RoleID         uuid.UUID `json:"roleId"`
+	RoleName       string    `json:"roleName"`
+	JobDescription string    `json:"jobDescription"`
+}
+
 type TokenResponseDTO struct {
-	AccessToken string                  `json:"accessToken"`
-	TokenType   string                  `json:"tokenType"`
-	ExpiresIn   int64                   `json:"expiresIn"`
-	User        userApp.UserResponseDTO `json:"user"`
-	Company     *CompanySummaryDTO      `json:"company,omitempty"`
+	AccessToken    string                  `json:"accessToken"`
+	TokenType      string                  `json:"tokenType"`
+	ExpiresIn      int64                   `json:"expiresIn"`
+	User           userApp.UserResponseDTO `json:"user"`
+	Company        *CompanySummaryDTO      `json:"company,omitempty"`
+	IsFirstLogin   bool                    `json:"isFirstLogin"`
+	JobDescription *RoleJobDescriptionDTO  `json:"jobDescription,omitempty"`
 }
 
 type MeResponseDTO struct {
-	User    userApp.UserResponseDTO `json:"user"`
-	Company *CompanySummaryDTO      `json:"company,omitempty"`
+	User           userApp.UserResponseDTO `json:"user"`
+	Company        *CompanySummaryDTO      `json:"company,omitempty"`
+	JobDescription *RoleJobDescriptionDTO  `json:"jobDescription,omitempty"`
 }
 
 type CompanySummaryDTO struct {

@@ -53,6 +53,26 @@ func (h *Handler) CreateRole(c *fiber.Ctx) error {
 	return response.Created(c, "Role created successfully", role)
 }
 
+func (h *Handler) UpdateRole(c *fiber.Ctx) error {
+	companyID, err := currentCompanyID(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid role ID format")
+	}
+	var dto application.UpdateRoleDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	role, err := h.uc.UpdateRole(c.UserContext(), companyID, id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Role updated successfully", role)
+}
+
 func (h *Handler) DeleteRole(c *fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {

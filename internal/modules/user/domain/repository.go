@@ -13,5 +13,6 @@ type UserRepository interface {
 	GetByEmail(ctx context.Context, email string) (*User, error)
 	List(ctx context.Context, query types.PaginationQuery, companyID *uuid.UUID) ([]User, int64, error)
 	Update(ctx context.Context, user *User) error
+	MarkHasLoggedIn(ctx context.Context, id uuid.UUID) (bool, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 }

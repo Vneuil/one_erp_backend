@@ -10,6 +10,7 @@ import (
 	authDomain "github.com/divinecoid/one-backend/internal/modules/auth/domain"
 	"github.com/divinecoid/one-backend/internal/modules/auth/infrastructure"
 	companyDomain "github.com/divinecoid/one-backend/internal/modules/company/domain"
+	rbacDomain "github.com/divinecoid/one-backend/internal/modules/rbac/domain"
 	tenantDomain "github.com/divinecoid/one-backend/internal/modules/tenant/domain"
 	userDomain "github.com/divinecoid/one-backend/internal/modules/user/domain"
 	"github.com/gofiber/fiber/v2"
@@ -27,6 +28,7 @@ func NewModule(
 	userRepo userDomain.UserRepository,
 	companyRepo companyDomain.CompanyRepository,
 	membershipRepo tenantDomain.CompanyMembershipRepository,
+	rbacRepo rbacDomain.RBACRepository,
 	notifier notify.Notifier,
 	frontendBaseURL string,
 	router fiber.Router,
@@ -39,7 +41,7 @@ func NewModule(
 
 	resetTokenRepo := infrastructure.NewPasswordResetTokenRepository(db)
 
-	uc := application.NewAuthUseCase(userRepo, companyRepo, membershipRepo, resetTokenRepo, notifier, frontendBaseURL, jwtSecret, jwtExpiry)
+	uc := application.NewAuthUseCase(userRepo, companyRepo, membershipRepo, rbacRepo, resetTokenRepo, notifier, frontendBaseURL, jwtSecret, jwtExpiry)
 	handler := http.NewHandler(uc)
 
 	handler.RegisterRoutes(router, jwtSecret)
