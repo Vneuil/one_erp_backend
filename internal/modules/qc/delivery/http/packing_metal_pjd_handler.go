@@ -18,7 +18,7 @@ func (h *Handler) ListNeedleLogs(c *fiber.Ctx) error {
 	}
 	month := c.Query("month")
 	machineNo := c.Query("machineNo")
-	list, err := uc.ListNeedleLogs(c.Context(), month, machineNo)
+	list, err := uc.ListNeedleLogs(c.UserContext(), month, machineNo)
 	if err != nil {
 		return err
 	}
@@ -34,7 +34,7 @@ func (h *Handler) GetNeedleLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	item, err := uc.GetNeedleLogByID(c.Context(), id)
+	item, err := uc.GetNeedleLogByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -50,7 +50,7 @@ func (h *Handler) CreateNeedleLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload monitoring jarum tidak valid")
 	}
-	item, err := uc.CreateNeedleLog(c.Context(), dto)
+	item, err := uc.CreateNeedleLog(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func (h *Handler) UpdateNeedleLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload update monitoring jarum tidak valid")
 	}
-	item, err := uc.UpdateNeedleLog(c.Context(), id, dto)
+	item, err := uc.UpdateNeedleLog(c.UserContext(), id, dto)
 	if err != nil {
 		return err
 	}
@@ -86,7 +86,7 @@ func (h *Handler) DeleteNeedleLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeleteNeedleLog(c.Context(), id); err != nil {
+	if err := uc.DeleteNeedleLog(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Catatan monitoring jarum berhasil dihapus", fiber.Map{"id": id})
@@ -103,7 +103,7 @@ func (h *Handler) ListScissorLogs(c *fiber.Ctx) error {
 	}
 	month := c.Query("month")
 	location := c.Query("location")
-	list, err := uc.ListScissorLogs(c.Context(), month, location)
+	list, err := uc.ListScissorLogs(c.UserContext(), month, location)
 	if err != nil {
 		return err
 	}
@@ -119,7 +119,7 @@ func (h *Handler) GetScissorLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	item, err := uc.GetScissorLogByID(c.Context(), id)
+	item, err := uc.GetScissorLogByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -135,7 +135,7 @@ func (h *Handler) CreateScissorLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload monitoring gunting tidak valid")
 	}
-	item, err := uc.CreateScissorLog(c.Context(), dto)
+	item, err := uc.CreateScissorLog(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -155,7 +155,7 @@ func (h *Handler) UpdateScissorLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload update monitoring gunting tidak valid")
 	}
-	item, err := uc.UpdateScissorLog(c.Context(), id, dto)
+	item, err := uc.UpdateScissorLog(c.UserContext(), id, dto)
 	if err != nil {
 		return err
 	}
@@ -171,7 +171,7 @@ func (h *Handler) DeleteScissorLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeleteScissorLog(c.Context(), id); err != nil {
+	if err := uc.DeleteScissorLog(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Catatan monitoring gunting berhasil dihapus", fiber.Map{"id": id})
@@ -189,7 +189,7 @@ func (h *Handler) ListMetalCleaningLogs(c *fiber.Ctx) error {
 	month := c.Query("month")
 	machineNo := c.Query("machineNo")
 	location := c.Query("location")
-	list, err := uc.ListMetalCleaningLogs(c.Context(), month, machineNo, location)
+	list, err := uc.ListMetalCleaningLogs(c.UserContext(), month, machineNo, location)
 	if err != nil {
 		return err
 	}
@@ -205,7 +205,7 @@ func (h *Handler) GetMetalCleaningLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	item, err := uc.GetMetalCleaningLogByID(c.Context(), id)
+	item, err := uc.GetMetalCleaningLogByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -221,7 +221,7 @@ func (h *Handler) CreateMetalCleaningLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload pembersihan metal detector tidak valid")
 	}
-	item, err := uc.CreateMetalCleaningLog(c.Context(), dto)
+	item, err := uc.CreateMetalCleaningLog(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -241,7 +241,7 @@ func (h *Handler) UpdateMetalCleaningLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload update pembersihan metal detector tidak valid")
 	}
-	item, err := uc.UpdateMetalCleaningLog(c.Context(), id, dto)
+	item, err := uc.UpdateMetalCleaningLog(c.UserContext(), id, dto)
 	if err != nil {
 		return err
 	}
@@ -257,7 +257,7 @@ func (h *Handler) DeleteMetalCleaningLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeleteMetalCleaningLog(c.Context(), id); err != nil {
+	if err := uc.DeleteMetalCleaningLog(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Catatan pembersihan metal detector berhasil dihapus", fiber.Map{"id": id})
@@ -275,7 +275,7 @@ func (h *Handler) ListMetalVerificationLogs(c *fiber.Ctx) error {
 	month := c.Query("month")
 	productType := c.Query("productType")
 	location := c.Query("location")
-	list, err := uc.ListMetalVerificationLogs(c.Context(), month, productType, location)
+	list, err := uc.ListMetalVerificationLogs(c.UserContext(), month, productType, location)
 	if err != nil {
 		return err
 	}
@@ -291,7 +291,7 @@ func (h *Handler) GetMetalVerificationLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	item, err := uc.GetMetalVerificationLogByID(c.Context(), id)
+	item, err := uc.GetMetalVerificationLogByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -307,7 +307,7 @@ func (h *Handler) CreateMetalVerificationLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload verifikasi metal detector tidak valid")
 	}
-	item, err := uc.CreateMetalVerificationLog(c.Context(), dto)
+	item, err := uc.CreateMetalVerificationLog(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -327,7 +327,7 @@ func (h *Handler) UpdateMetalVerificationLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload update verifikasi metal detector tidak valid")
 	}
-	item, err := uc.UpdateMetalVerificationLog(c.Context(), id, dto)
+	item, err := uc.UpdateMetalVerificationLog(c.UserContext(), id, dto)
 	if err != nil {
 		return err
 	}
@@ -343,7 +343,7 @@ func (h *Handler) DeleteMetalVerificationLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeleteMetalVerificationLog(c.Context(), id); err != nil {
+	if err := uc.DeleteMetalVerificationLog(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Catatan verifikasi metal detector berhasil dihapus", fiber.Map{"id": id})
@@ -362,7 +362,7 @@ func (h *Handler) ListFinishedGoodsLogs(c *fiber.Ctx) error {
 	productName := c.Query("productName")
 	batchNo := c.Query("batchNo")
 	decision := c.Query("decision")
-	list, err := uc.ListFinishedGoodsLogs(c.Context(), month, productName, batchNo, decision)
+	list, err := uc.ListFinishedGoodsLogs(c.UserContext(), month, productName, batchNo, decision)
 	if err != nil {
 		return err
 	}
@@ -378,7 +378,7 @@ func (h *Handler) GetFinishedGoodsLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	item, err := uc.GetFinishedGoodsLogByID(c.Context(), id)
+	item, err := uc.GetFinishedGoodsLogByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -394,7 +394,7 @@ func (h *Handler) CreateFinishedGoodsLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload pemeriksaan produk jadi tidak valid")
 	}
-	item, err := uc.CreateFinishedGoodsLog(c.Context(), dto)
+	item, err := uc.CreateFinishedGoodsLog(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -414,7 +414,7 @@ func (h *Handler) UpdateFinishedGoodsLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload update pemeriksaan produk jadi tidak valid")
 	}
-	item, err := uc.UpdateFinishedGoodsLog(c.Context(), id, dto)
+	item, err := uc.UpdateFinishedGoodsLog(c.UserContext(), id, dto)
 	if err != nil {
 		return err
 	}
@@ -430,7 +430,7 @@ func (h *Handler) DeleteFinishedGoodsLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeleteFinishedGoodsLog(c.Context(), id); err != nil {
+	if err := uc.DeleteFinishedGoodsLog(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Pemeriksaan produk jadi berhasil dihapus", fiber.Map{"id": id})

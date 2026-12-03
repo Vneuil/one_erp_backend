@@ -9,6 +9,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/qc/delivery/http"
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
 	"github.com/divinecoid/one-backend/internal/modules/qc/infrastructure"
+	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
 )
@@ -21,7 +22,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 	tenantMgr.RegisterSchema(tenantMgr.SchemaMigrator{
 		Name: "qc",
 		Migrate: func(tenantDB *gorm.DB) error {
-			return tenantDB.AutoMigrate(
+			if err := tenantDB.AutoMigrate(
 				&domain.QCParameter{},
 				&domain.QCInspection{},
 				&domain.QCInspectionItem{},
@@ -51,12 +52,52 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 				&domain.LiquidSugarProcessingLog{},
 				&domain.LiquidSugarFinishedGoodsLog{},
 				&domain.LiquidSugarWashVerification{},
-			)
+			); err != nil {
+				return err
+			}
+
+			seqTables := []struct {
+				table  string
+				column string
+			}{
+				{"qc_inspections", "inspection_no"},
+				{"qc_personal_hygiene_checks", "document_no"},
+				{"qc_preop_sanitation_checks", "document_no"},
+				{"qc_packaging_quality_checks", "document_no"},
+				{"qc_supplier_armada_checks", "document_no"},
+				{"qc_raw_material_incoming_checks", "document_no"},
+				{"qc_sieving_monitoring_logs", "document_no"},
+				{"qc_magnet_trap_logs", "document_no"},
+				{"qc_mesh_bolt_monitoring_logs", "document_no"},
+				{"qc_filter_mesh_monitoring_logs", "document_no"},
+				{"qc_brontol_blade_monitoring_logs", "document_no"},
+				{"qc_oven_monitoring_logs", "document_no"},
+				{"qc_needle_monitoring_logs", "document_no"},
+				{"qc_scissor_monitoring_logs", "document_no"},
+				{"qc_metal_detector_cleaning_logs", "document_no"},
+				{"qc_metal_detector_verification_logs", "document_no"},
+				{"qc_finished_goods_inspection_logs", "document_no"},
+				{"qc_packaging_label_checks", "document_no"},
+				{"qc_container_checklists", "document_no"},
+				{"qc_brontol_reports", "report_no"},
+				{"qc_reject_return_reports", "return_no"},
+				{"qc_sterilization_temp_logs", "document_no"},
+				{"qc_liquid_packaging_visual_checks", "document_no"},
+				{"qc_liquid_sugar_processing_logs", "document_no"},
+				{"qc_liquid_sugar_finished_goods_logs", "document_no"},
+				{"qc_liquid_sugar_wash_verifications", "document_no"},
+			}
+			for _, st := range seqTables {
+				if err := docseq.SyncTable(tenantDB, st.table, st.column); err != nil {
+					return err
+				}
+			}
+			return nil
 		},
 		Seed: func(tenantDB *gorm.DB) error {
 			repo := infrastructure.NewQCRepository(tenantDB)
 			uc := application.NewQCUseCase(repo)
-			return uc.SeedDefaultParameters(context.Background())
+			return uc.SeedDefaultParameters(docseq.WithDB(context.Background(), tenantDB))
 		},
 	})
 

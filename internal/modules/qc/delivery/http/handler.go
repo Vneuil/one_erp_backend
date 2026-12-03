@@ -15,7 +15,9 @@ import (
 	"github.com/google/uuid"
 )
 
-type Handler struct{}
+type Handler struct {
+	resolveFn func(c *fiber.Ctx) (application.QCUseCase, error)
+}
 
 func NewHandler() *Handler {
 	return &Handler{}
@@ -30,6 +32,9 @@ func parseID(c *fiber.Ctx, param string) (uuid.UUID, error) {
 }
 
 func (h *Handler) resolve(c *fiber.Ctx) (application.QCUseCase, error) {
+	if h.resolveFn != nil {
+		return h.resolveFn(c)
+	}
 	tenantDB := middleware.TenantDB(c)
 	if tenantDB == nil {
 		return nil, apperrors.NewBadRequest("No active company. Please select or provision a company first.")
@@ -56,7 +61,7 @@ func (h *Handler) ListParameters(c *fiber.Ctx) error {
 	}
 	processCode := c.Query("processCode")
 
-	params, err := uc.ListParameters(c.Context(), productID, processCode)
+	params, err := uc.ListParameters(c.UserContext(), productID, processCode)
 	if err != nil {
 		return err
 	}
@@ -72,7 +77,7 @@ func (h *Handler) GetParameter(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	param, err := uc.GetParameterByID(c.Context(), id)
+	param, err := uc.GetParameterByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -88,7 +93,7 @@ func (h *Handler) CreateParameter(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload data tidak valid")
 	}
-	created, err := uc.CreateParameter(c.Context(), dto)
+	created, err := uc.CreateParameter(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -108,7 +113,7 @@ func (h *Handler) UpdateParameter(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload data tidak valid")
 	}
-	updated, err := uc.UpdateParameter(c.Context(), id, dto)
+	updated, err := uc.UpdateParameter(c.UserContext(), id, dto)
 	if err != nil {
 		return err
 	}
@@ -124,7 +129,7 @@ func (h *Handler) DeleteParameter(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeleteParameter(c.Context(), id); err != nil {
+	if err := uc.DeleteParameter(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Parameter QC berhasil dihapus", fiber.Map{"id": id})
@@ -190,7 +195,7 @@ func (h *Handler) ListInspections(c *fiber.Ctx) error {
 		}
 	}
 
-	items, total, err := uc.ListInspections(c.Context(), filter)
+	items, total, err := uc.ListInspections(c.UserContext(), filter)
 	if err != nil {
 		return err
 	}
@@ -215,7 +220,7 @@ func (h *Handler) GetInspection(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	insp, err := uc.GetInspectionByID(c.Context(), id)
+	insp, err := uc.GetInspectionByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -244,7 +249,7 @@ func (h *Handler) CreateInspection(c *fiber.Ctx) error {
 		inspectorName = "System"
 	}
 
-	created, err := uc.CreateInspection(c.Context(), inspectorID, inspectorName, dto)
+	created, err := uc.CreateInspection(c.UserContext(), inspectorID, inspectorName, dto)
 	if err != nil {
 		return err
 	}
@@ -273,7 +278,7 @@ func (h *Handler) VoidInspection(c *fiber.Ctx) error {
 		actorID = uuid.New()
 	}
 
-	voided, err := uc.VoidInspection(c.Context(), id, actorID, dto)
+	voided, err := uc.VoidInspection(c.UserContext(), id, actorID, dto)
 	if err != nil {
 		return err
 	}
@@ -285,7 +290,7 @@ func (h *Handler) GetStats(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	stats, err := uc.GetStats(c.Context())
+	stats, err := uc.GetStats(c.UserContext())
 	if err != nil {
 		return err
 	}
@@ -303,7 +308,7 @@ func (h *Handler) ListHygieneChecks(c *fiber.Ctx) error {
 	}
 	date := c.Query("date")
 	line := c.Query("line")
-	checks, err := uc.ListHygieneChecks(c.Context(), date, line)
+	checks, err := uc.ListHygieneChecks(c.UserContext(), date, line)
 	if err != nil {
 		return err
 	}
@@ -327,7 +332,7 @@ func (h *Handler) CreateHygieneCheck(c *fiber.Ctx) error {
 			dto.InspectorName = "Adin (QC)"
 		}
 	}
-	check, err := uc.CreateHygieneCheck(c.Context(), dto)
+	check, err := uc.CreateHygieneCheck(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -343,7 +348,7 @@ func (h *Handler) DeleteHygieneCheck(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeleteHygieneCheck(c.Context(), id); err != nil {
+	if err := uc.DeleteHygieneCheck(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Catatan personal hygiene berhasil dihapus", fiber.Map{"id": id})
@@ -360,7 +365,7 @@ func (h *Handler) ListPreOpChecks(c *fiber.Ctx) error {
 	}
 	date := c.Query("date")
 	room := c.Query("room")
-	checks, err := uc.ListPreOpChecks(c.Context(), date, room)
+	checks, err := uc.ListPreOpChecks(c.UserContext(), date, room)
 	if err != nil {
 		return err
 	}
@@ -384,7 +389,7 @@ func (h *Handler) CreatePreOpCheck(c *fiber.Ctx) error {
 			dto.InspectorName = "Adin (QC)"
 		}
 	}
-	check, err := uc.CreatePreOpCheck(c.Context(), dto)
+	check, err := uc.CreatePreOpCheck(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -400,7 +405,7 @@ func (h *Handler) DeletePreOpCheck(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeletePreOpCheck(c.Context(), id); err != nil {
+	if err := uc.DeletePreOpCheck(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Catatan sarana pra-operasional berhasil dihapus", fiber.Map{"id": id})
@@ -417,7 +422,7 @@ func (h *Handler) ListPackagingChecks(c *fiber.Ctx) error {
 	}
 	month := c.Query("month")
 	lbmNo := c.Query("lbmNo")
-	checks, err := uc.ListPackagingChecks(c.Context(), month, lbmNo)
+	checks, err := uc.ListPackagingChecks(c.UserContext(), month, lbmNo)
 	if err != nil {
 		return err
 	}
@@ -433,7 +438,7 @@ func (h *Handler) GetPackagingCheck(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	check, err := uc.GetPackagingCheckByID(c.Context(), id)
+	check, err := uc.GetPackagingCheckByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -457,7 +462,7 @@ func (h *Handler) CreatePackagingCheck(c *fiber.Ctx) error {
 			dto.QCName = "Staff QC"
 		}
 	}
-	check, err := uc.CreatePackagingCheck(c.Context(), dto)
+	check, err := uc.CreatePackagingCheck(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -477,7 +482,7 @@ func (h *Handler) UpdatePackagingCheck(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload update kemasan tidak valid")
 	}
-	check, err := uc.UpdatePackagingCheck(c.Context(), id, dto)
+	check, err := uc.UpdatePackagingCheck(c.UserContext(), id, dto)
 	if err != nil {
 		return err
 	}
@@ -493,7 +498,7 @@ func (h *Handler) DeletePackagingCheck(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeletePackagingCheck(c.Context(), id); err != nil {
+	if err := uc.DeletePackagingCheck(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Pemeriksaan kemasan berhasil dihapus", fiber.Map{"id": id})
@@ -510,7 +515,7 @@ func (h *Handler) ListArmadaChecks(c *fiber.Ctx) error {
 	}
 	date := c.Query("date")
 	lbmNo := c.Query("lbmNo")
-	checks, err := uc.ListArmadaChecks(c.Context(), date, lbmNo)
+	checks, err := uc.ListArmadaChecks(c.UserContext(), date, lbmNo)
 	if err != nil {
 		return err
 	}
@@ -526,7 +531,7 @@ func (h *Handler) GetArmadaCheck(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	check, err := uc.GetArmadaCheckByID(c.Context(), id)
+	check, err := uc.GetArmadaCheckByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -550,7 +555,7 @@ func (h *Handler) CreateArmadaCheck(c *fiber.Ctx) error {
 			dto.QCName = "Staff QC"
 		}
 	}
-	check, err := uc.CreateArmadaCheck(c.Context(), dto)
+	check, err := uc.CreateArmadaCheck(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -570,7 +575,7 @@ func (h *Handler) UpdateArmadaCheck(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload update checklist armada tidak valid")
 	}
-	check, err := uc.UpdateArmadaCheck(c.Context(), id, dto)
+	check, err := uc.UpdateArmadaCheck(c.UserContext(), id, dto)
 	if err != nil {
 		return err
 	}
@@ -586,7 +591,7 @@ func (h *Handler) DeleteArmadaCheck(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeleteArmadaCheck(c.Context(), id); err != nil {
+	if err := uc.DeleteArmadaCheck(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Checklist armada berhasil dihapus", fiber.Map{"id": id})
@@ -604,7 +609,7 @@ func (h *Handler) ListIncomingChecks(c *fiber.Ctx) error {
 	month := c.Query("month")
 	date := c.Query("date")
 	lbmNo := c.Query("lbmNo")
-	checks, err := uc.ListIncomingChecks(c.Context(), month, date, lbmNo)
+	checks, err := uc.ListIncomingChecks(c.UserContext(), month, date, lbmNo)
 	if err != nil {
 		return err
 	}
@@ -620,7 +625,7 @@ func (h *Handler) GetIncomingCheck(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	check, err := uc.GetIncomingCheckByID(c.Context(), id)
+	check, err := uc.GetIncomingCheckByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -644,7 +649,7 @@ func (h *Handler) CreateIncomingCheck(c *fiber.Ctx) error {
 			dto.QCName = "Staff QC"
 		}
 	}
-	check, err := uc.CreateIncomingCheck(c.Context(), dto)
+	check, err := uc.CreateIncomingCheck(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -664,7 +669,7 @@ func (h *Handler) UpdateIncomingCheck(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload update pemeriksaan bahan datang tidak valid")
 	}
-	check, err := uc.UpdateIncomingCheck(c.Context(), id, dto)
+	check, err := uc.UpdateIncomingCheck(c.UserContext(), id, dto)
 	if err != nil {
 		return err
 	}
@@ -680,7 +685,7 @@ func (h *Handler) DeleteIncomingCheck(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeleteIncomingCheck(c.Context(), id); err != nil {
+	if err := uc.DeleteIncomingCheck(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Pemeriksaan bahan datang berhasil dihapus", fiber.Map{"id": id})
@@ -713,7 +718,7 @@ func (h *Handler) ListSievingLogs(c *fiber.Ctx) error {
 	category := c.Query("category")
 	machineNo := c.Query("machineNo")
 	batchNo := c.Query("batchNo")
-	list, err := uc.ListSievingLogs(c.Context(), month, category, machineNo, batchNo)
+	list, err := uc.ListSievingLogs(c.UserContext(), month, category, machineNo, batchNo)
 	if err != nil {
 		return err
 	}
@@ -729,7 +734,7 @@ func (h *Handler) GetSievingLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	item, err := uc.GetSievingLogByID(c.Context(), id)
+	item, err := uc.GetSievingLogByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -745,7 +750,7 @@ func (h *Handler) CreateSievingLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload monitoring proses ayak tidak valid")
 	}
-	item, err := uc.CreateSievingLog(c.Context(), dto)
+	item, err := uc.CreateSievingLog(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -765,7 +770,7 @@ func (h *Handler) UpdateSievingLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload update monitoring proses ayak tidak valid")
 	}
-	item, err := uc.UpdateSievingLog(c.Context(), id, dto)
+	item, err := uc.UpdateSievingLog(c.UserContext(), id, dto)
 	if err != nil {
 		return err
 	}
@@ -781,7 +786,7 @@ func (h *Handler) DeleteSievingLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeleteSievingLog(c.Context(), id); err != nil {
+	if err := uc.DeleteSievingLog(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Monitoring proses ayak berhasil dihapus", fiber.Map{"id": id})
@@ -799,7 +804,7 @@ func (h *Handler) ListMagnetTrapLogs(c *fiber.Ctx) error {
 	month := c.Query("month")
 	room := c.Query("room")
 	machineNo := c.Query("machineNo")
-	list, err := uc.ListMagnetTrapLogs(c.Context(), month, room, machineNo)
+	list, err := uc.ListMagnetTrapLogs(c.UserContext(), month, room, machineNo)
 	if err != nil {
 		return err
 	}
@@ -815,7 +820,7 @@ func (h *Handler) GetMagnetTrapLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	item, err := uc.GetMagnetTrapLogByID(c.Context(), id)
+	item, err := uc.GetMagnetTrapLogByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -831,7 +836,7 @@ func (h *Handler) CreateMagnetTrapLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload catatan magnet trap tidak valid")
 	}
-	item, err := uc.CreateMagnetTrapLog(c.Context(), dto)
+	item, err := uc.CreateMagnetTrapLog(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -851,7 +856,7 @@ func (h *Handler) UpdateMagnetTrapLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload update catatan magnet trap tidak valid")
 	}
-	item, err := uc.UpdateMagnetTrapLog(c.Context(), id, dto)
+	item, err := uc.UpdateMagnetTrapLog(c.UserContext(), id, dto)
 	if err != nil {
 		return err
 	}
@@ -867,7 +872,7 @@ func (h *Handler) DeleteMagnetTrapLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeleteMagnetTrapLog(c.Context(), id); err != nil {
+	if err := uc.DeleteMagnetTrapLog(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Catatan magnet trap berhasil dihapus", fiber.Map{"id": id})
@@ -887,7 +892,7 @@ func (h *Handler) ListMeshBoltLogs(c *fiber.Ctx) error {
 	machineNo := c.Query("machineNo")
 	formType := c.Query("formType")
 	stageCategory := c.Query("stageCategory")
-	list, err := uc.ListMeshBoltLogs(c.Context(), month, room, machineNo, formType, stageCategory)
+	list, err := uc.ListMeshBoltLogs(c.UserContext(), month, room, machineNo, formType, stageCategory)
 	if err != nil {
 		return err
 	}
@@ -903,7 +908,7 @@ func (h *Handler) GetMeshBoltLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	item, err := uc.GetMeshBoltLogByID(c.Context(), id)
+	item, err := uc.GetMeshBoltLogByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -919,7 +924,7 @@ func (h *Handler) CreateMeshBoltLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload monitoring mur & baut tidak valid")
 	}
-	item, err := uc.CreateMeshBoltLog(c.Context(), dto)
+	item, err := uc.CreateMeshBoltLog(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -939,7 +944,7 @@ func (h *Handler) UpdateMeshBoltLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload update monitoring mur & baut tidak valid")
 	}
-	item, err := uc.UpdateMeshBoltLog(c.Context(), id, dto)
+	item, err := uc.UpdateMeshBoltLog(c.UserContext(), id, dto)
 	if err != nil {
 		return err
 	}
@@ -955,7 +960,7 @@ func (h *Handler) DeleteMeshBoltLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeleteMeshBoltLog(c.Context(), id); err != nil {
+	if err := uc.DeleteMeshBoltLog(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Monitoring mur & baut berhasil dihapus", fiber.Map{"id": id})
@@ -973,7 +978,7 @@ func (h *Handler) ListOvenLogs(c *fiber.Ctx) error {
 	month := c.Query("month")
 	ovenNo := c.Query("ovenNo")
 	batchNo := c.Query("batchNo")
-	list, err := uc.ListOvenLogs(c.Context(), month, ovenNo, batchNo)
+	list, err := uc.ListOvenLogs(c.UserContext(), month, ovenNo, batchNo)
 	if err != nil {
 		return err
 	}
@@ -989,7 +994,7 @@ func (h *Handler) GetOvenLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	item, err := uc.GetOvenLogByID(c.Context(), id)
+	item, err := uc.GetOvenLogByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -1005,7 +1010,7 @@ func (h *Handler) CreateOvenLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload monitoring proses oven tidak valid")
 	}
-	item, err := uc.CreateOvenLog(c.Context(), dto)
+	item, err := uc.CreateOvenLog(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -1025,7 +1030,7 @@ func (h *Handler) UpdateOvenLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload update monitoring oven tidak valid")
 	}
-	item, err := uc.UpdateOvenLog(c.Context(), id, dto)
+	item, err := uc.UpdateOvenLog(c.UserContext(), id, dto)
 	if err != nil {
 		return err
 	}
@@ -1041,7 +1046,7 @@ func (h *Handler) DeleteOvenLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeleteOvenLog(c.Context(), id); err != nil {
+	if err := uc.DeleteOvenLog(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Monitoring proses oven berhasil dihapus", fiber.Map{"id": id})
@@ -1059,7 +1064,7 @@ func (h *Handler) ListFilterMeshLogs(c *fiber.Ctx) error {
 	month := c.Query("month")
 	category := c.Query("category")
 	location := c.Query("location")
-	list, err := uc.ListFilterMeshLogs(c.Context(), month, category, location)
+	list, err := uc.ListFilterMeshLogs(c.UserContext(), month, category, location)
 	if err != nil {
 		return err
 	}
@@ -1075,7 +1080,7 @@ func (h *Handler) GetFilterMeshLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	item, err := uc.GetFilterMeshLogByID(c.Context(), id)
+	item, err := uc.GetFilterMeshLogByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -1091,7 +1096,7 @@ func (h *Handler) CreateFilterMeshLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload monitoring proses penyaringan tidak valid")
 	}
-	item, err := uc.CreateFilterMeshLog(c.Context(), dto)
+	item, err := uc.CreateFilterMeshLog(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -1111,7 +1116,7 @@ func (h *Handler) UpdateFilterMeshLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload update monitoring proses penyaringan tidak valid")
 	}
-	item, err := uc.UpdateFilterMeshLog(c.Context(), id, dto)
+	item, err := uc.UpdateFilterMeshLog(c.UserContext(), id, dto)
 	if err != nil {
 		return err
 	}
@@ -1127,7 +1132,7 @@ func (h *Handler) DeleteFilterMeshLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeleteFilterMeshLog(c.Context(), id); err != nil {
+	if err := uc.DeleteFilterMeshLog(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Monitoring proses penyaringan berhasil dihapus", fiber.Map{"id": id})
@@ -1144,7 +1149,7 @@ func (h *Handler) ListBrontolBladeLogs(c *fiber.Ctx) error {
 	}
 	month := c.Query("month")
 	productCode := c.Query("productCode")
-	list, err := uc.ListBrontolBladeLogs(c.Context(), month, productCode)
+	list, err := uc.ListBrontolBladeLogs(c.UserContext(), month, productCode)
 	if err != nil {
 		return err
 	}
@@ -1160,7 +1165,7 @@ func (h *Handler) GetBrontolBladeLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	item, err := uc.GetBrontolBladeLogByID(c.Context(), id)
+	item, err := uc.GetBrontolBladeLogByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -1176,7 +1181,7 @@ func (h *Handler) CreateBrontolBladeLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload monitoring bilah pisau tidak valid")
 	}
-	item, err := uc.CreateBrontolBladeLog(c.Context(), dto)
+	item, err := uc.CreateBrontolBladeLog(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -1196,7 +1201,7 @@ func (h *Handler) UpdateBrontolBladeLog(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Payload update monitoring bilah pisau tidak valid")
 	}
-	item, err := uc.UpdateBrontolBladeLog(c.Context(), id, dto)
+	item, err := uc.UpdateBrontolBladeLog(c.UserContext(), id, dto)
 	if err != nil {
 		return err
 	}
@@ -1212,7 +1217,7 @@ func (h *Handler) DeleteBrontolBladeLog(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeleteBrontolBladeLog(c.Context(), id); err != nil {
+	if err := uc.DeleteBrontolBladeLog(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Monitoring bilah pisau berhasil dihapus", fiber.Map{"id": id})

@@ -84,3 +84,26 @@ func TestTenantIsolationAndConcurrency(t *testing.T) {
 		t.Fatalf("expected SO-001-1126 for tenant 2, got %q", nT2)
 	}
 }
+
+func TestSyncTableValidation(t *testing.T) {
+	if err := SyncTable(nil, "qc_metal_detector_verification_logs", "document_no"); err != nil {
+		t.Fatalf("expected nil for valid identifier with nil db, got %v", err)
+	}
+
+	invalidCases := []struct {
+		table  string
+		column string
+	}{
+		{"bad;table", "document_no"},
+		{"qc_table", "bad;col"},
+		{"123table", "document_no"},
+		{"", "document_no"},
+		{"qc_table", ""},
+		{"QC_Table", "document_no"},
+	}
+	for _, tc := range invalidCases {
+		if err := SyncTable(nil, tc.table, tc.column); err == nil {
+			t.Errorf("expected error for invalid identifier %q.%q, got nil", tc.table, tc.column)
+		}
+	}
+}

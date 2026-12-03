@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -195,4 +196,51 @@ func NextSeq(ctx context.Context, scope any, prefix string, dateStr string) (int
 func Next(ctx context.Context, scope any, prefix string, dateStr string) (string, error) {
 	_, formatted, err := NextSeq(ctx, scope, prefix, dateStr)
 	return formatted, err
+}
+
+var safeIdentRe = regexp.MustCompile("^[a-z_][a-z0-9_]*$")
+
+// SyncTable advances document_sequences for tenantKey='default' to at least the
+// maximum existing <PREFIX>-<SEQ>-<MMYY> number present in tableName.columnName.
+// It scans all rows (including soft-deleted ones, since unique indexes cover them)
+// and is idempotent via GREATEST().
+func SyncTable(db *gorm.DB, tableName, columnName string) error {
+	if !safeIdentRe.MatchString(tableName) || !safeIdentRe.MatchString(columnName) {
+		return fmt.Errorf("docseq: invalid identifier %q.%q", tableName, columnName)
+	}
+	if db == nil {
+		return nil
+	}
+	if !db.Migrator().HasTable(&DocumentSequence{}) || !db.Migrator().HasTable(tableName) {
+		return nil
+	}
+
+	query := fmt.Sprintf(`
+		WITH matched AS (
+			SELECT regexp_match(UPPER(TRIM("%s")), '^([A-Z0-9]{1,20})-([0-9]{1,9})-((0[1-9]|1[0-2])[0-9]{2})$') AS m
+			FROM "%s"
+			WHERE "%s" IS NOT NULL
+		),
+		parsed AS (
+			SELECT
+				m[1] AS prefix,
+				m[2]::bigint AS seq_num,
+				m[3] AS period_mmyy
+			FROM matched
+			WHERE m IS NOT NULL
+		)
+		INSERT INTO document_sequences (tenant_key, prefix, period_mmyy, last_seq, updated_at)
+		SELECT 'default', prefix, period_mmyy, MAX(seq_num), NOW()
+		FROM parsed
+		GROUP BY prefix, period_mmyy
+		ON CONFLICT (tenant_key, prefix, period_mmyy)
+		DO UPDATE SET
+			last_seq = GREATEST(document_sequences.last_seq, EXCLUDED.last_seq),
+			updated_at = NOW()
+	`, columnName, tableName, columnName)
+
+	if err := db.Exec(query).Error; err != nil {
+		return fmt.Errorf("docseq: sync %s.%s: %w", tableName, columnName, err)
+	}
+	return nil
 }

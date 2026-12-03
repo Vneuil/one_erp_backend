@@ -19,7 +19,7 @@ func (h *Handler) ListPackagingLabelChecks(c *fiber.Ctx) error {
 	month := c.Query("month")
 	batchNo := c.Query("batchNo")
 	decision := c.Query("decision")
-	list, err := uc.ListPackagingLabelChecks(c.Context(), month, batchNo, decision)
+	list, err := uc.ListPackagingLabelChecks(c.UserContext(), month, batchNo, decision)
 	if err != nil {
 		return err
 	}
@@ -35,7 +35,7 @@ func (h *Handler) GetPackagingLabelCheck(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	item, err := uc.GetPackagingLabelCheckByID(c.Context(), id)
+	item, err := uc.GetPackagingLabelCheckByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -51,7 +51,7 @@ func (h *Handler) CreatePackagingLabelCheck(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Format payload tidak valid: " + err.Error())
 	}
-	item, err := uc.CreatePackagingLabelCheck(c.Context(), dto)
+	item, err := uc.CreatePackagingLabelCheck(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func (h *Handler) UpdatePackagingLabelCheck(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Format payload tidak valid: " + err.Error())
 	}
-	item, err := uc.UpdatePackagingLabelCheck(c.Context(), id, dto)
+	item, err := uc.UpdatePackagingLabelCheck(c.UserContext(), id, dto)
 	if err != nil {
 		return err
 	}
@@ -87,7 +87,7 @@ func (h *Handler) DeletePackagingLabelCheck(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeletePackagingLabelCheck(c.Context(), id); err != nil {
+	if err := uc.DeletePackagingLabelCheck(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Pemeriksaan label kemasan PLK berhasil dihapus", fiber.Map{"id": id})
@@ -106,7 +106,7 @@ func (h *Handler) ListContainerChecklists(c *fiber.Ctx) error {
 	containerNo := c.Query("containerNo")
 	destination := c.Query("destination")
 	decision := c.Query("decision")
-	list, err := uc.ListContainerChecklists(c.Context(), month, containerNo, destination, decision)
+	list, err := uc.ListContainerChecklists(c.UserContext(), month, containerNo, destination, decision)
 	if err != nil {
 		return err
 	}
@@ -122,7 +122,7 @@ func (h *Handler) GetContainerChecklist(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	item, err := uc.GetContainerChecklistByID(c.Context(), id)
+	item, err := uc.GetContainerChecklistByID(c.UserContext(), id)
 	if err != nil {
 		return err
 	}
@@ -138,7 +138,7 @@ func (h *Handler) CreateContainerChecklist(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Format payload tidak valid: " + err.Error())
 	}
-	item, err := uc.CreateContainerChecklist(c.Context(), dto)
+	item, err := uc.CreateContainerChecklist(c.UserContext(), dto)
 	if err != nil {
 		return err
 	}
@@ -158,7 +158,7 @@ func (h *Handler) UpdateContainerChecklist(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Format payload tidak valid: " + err.Error())
 	}
-	item, err := uc.UpdateContainerChecklist(c.Context(), id, dto)
+	item, err := uc.UpdateContainerChecklist(c.UserContext(), id, dto)
 	if err != nil {
 		return err
 	}
@@ -174,7 +174,7 @@ func (h *Handler) DeleteContainerChecklist(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := uc.DeleteContainerChecklist(c.Context(), id); err != nil {
+	if err := uc.DeleteContainerChecklist(c.UserContext(), id); err != nil {
 		return err
 	}
 	return response.OK(c, "Checklist kontainer CCO berhasil dihapus", fiber.Map{"id": id})
