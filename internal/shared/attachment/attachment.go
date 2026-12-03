@@ -75,7 +75,7 @@ type Stored struct {
 // Save validates and writes an upload to object storage.
 func Save(ctx context.Context, store storage.Storage, prefix, filename string, content []byte) (*Stored, error) {
 	if store == nil || !store.Enabled() {
-		return nil, apperrors.NewServiceUnavailable("File storage is not configured. Set R2 credentials or LOCAL_STORAGE_DIR in the backend environment.")
+		return nil, apperrors.NewServiceUnavailable("Penyimpanan berkas belum dikonfigurasi. Silakan hubungi administrator.")
 	}
 	f, err := Check(filename, content)
 	if err != nil {

@@ -379,7 +379,7 @@ func readUpload(fh *multipart.FileHeader) ([]byte, error) {
 // UploadAttachment uploads a certification proof file to Cloudflare R2 or local storage.
 func (h *Handler) UploadAttachment(c *fiber.Ctx) error {
 	if h.store == nil || !h.store.Enabled() {
-		return apperrors.NewServiceUnavailable("File storage is not configured. Please ensure R2 credentials or LOCAL_STORAGE_DIR are set.")
+		return apperrors.NewServiceUnavailable("Penyimpanan berkas belum dikonfigurasi. Silakan hubungi administrator.")
 	}
 
 	fh, err := c.FormFile("file")

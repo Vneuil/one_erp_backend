@@ -81,7 +81,7 @@ func (uc *driveUseCase) UploadFile(ctx context.Context, dto UploadFileDTO) (*Fil
 	}
 
 	if len(dto.Content) > 0 && !uc.storage.Enabled() {
-		return nil, apperrors.NewServiceUnavailable("File storage is not configured. Please set R2 credentials in the backend .env file.")
+		return nil, apperrors.NewServiceUnavailable("Penyimpanan berkas belum dikonfigurasi. Silakan hubungi administrator.")
 	}
 
 	f := &domain.File{
@@ -128,7 +128,7 @@ func (uc *driveUseCase) DownloadFile(ctx context.Context, id uuid.UUID) (*FileDo
 
 	if f.StorageKey != "" {
 		if !uc.storage.Enabled() {
-			return nil, apperrors.NewServiceUnavailable("File storage is not configured. Please set R2 credentials in the backend .env file.")
+			return nil, apperrors.NewServiceUnavailable("Penyimpanan berkas belum dikonfigurasi. Silakan hubungi administrator.")
 		}
 		data, err := uc.storage.Download(ctx, f.StorageKey)
 		if err != nil {

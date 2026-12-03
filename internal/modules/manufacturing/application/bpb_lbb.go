@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -375,6 +376,10 @@ func (uc *manufacturingUseCase) ApproveRequisitionByWarehouse(ctx context.Contex
 		return txRepo.UpdateRequisition(ctx, req)
 	})
 	if err != nil {
+		var appErr *apperrors.AppError
+		if errors.As(err, &appErr) {
+			return nil, appErr
+		}
 		return nil, apperrors.NewInternal(err, "Gagal memproses ACC Gudang")
 	}
 

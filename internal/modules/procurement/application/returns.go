@@ -168,7 +168,7 @@ func (uc *procurementUseCase) CreatePurchaseReturn(ctx context.Context, dto Crea
 				Reason: "Purchase Return", Reference: gr.ReceiptNo,
 			}); err != nil {
 				uc.restock(ctx, gr, lines[:moved])
-				return nil, apperrors.NewBadRequest("Cannot return product " + l.ProductID.String() + ": " + err.Error())
+				return nil, apperrors.NewBadRequest("Gagal memproses retur produk: " + apperrors.SafeMessage(err, "stok produk tidak mencukupi"))
 			}
 			moved++
 		}

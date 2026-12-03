@@ -37,7 +37,7 @@ func (h *Handler) CreateBrontolReport(c *fiber.Ctx) error {
 
 	var dto application.CreateBrontolReportDTO
 	if err := c.BodyParser(&dto); err != nil {
-		return apperrors.NewBadRequest("Payload data laporan brontol tidak valid: " + err.Error())
+		return apperrors.ParseBodyError(err)
 	}
 
 	item, err := uc.CreateBrontolReport(c.UserContext(), dto)
@@ -78,7 +78,7 @@ func (h *Handler) UpdateBrontolReport(c *fiber.Ctx) error {
 
 	var dto application.UpdateBrontolReportDTO
 	if err := c.BodyParser(&dto); err != nil {
-		return apperrors.NewBadRequest("Payload update tidak valid: " + err.Error())
+		return apperrors.ParseBodyError(err)
 	}
 
 	item, err := uc.UpdateBrontolReport(c.UserContext(), id, dto)
@@ -149,7 +149,7 @@ func (h *Handler) CreateRejectReturn(c *fiber.Ctx) error {
 
 	var dto application.CreateRejectReturnDTO
 	if err := c.BodyParser(&dto); err != nil {
-		return apperrors.NewBadRequest("Payload laporan retur tidak valid: " + err.Error())
+		return apperrors.ParseBodyError(err)
 	}
 
 	ret, err := uc.CreateRejectReturn(c.UserContext(), brontolID, dto)
@@ -207,7 +207,7 @@ func (h *Handler) UpdateRejectReturn(c *fiber.Ctx) error {
 
 	var dto application.UpdateRejectReturnDTO
 	if err := c.BodyParser(&dto); err != nil {
-		return apperrors.NewBadRequest("Payload update retur tidak valid: " + err.Error())
+		return apperrors.ParseBodyError(err)
 	}
 
 	ret, err := uc.UpdateRejectReturn(c.UserContext(), id, dto)

@@ -1,8 +1,10 @@
 package errors
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 // AppError represents a standardized application error
@@ -58,7 +60,7 @@ func NewNotFound(message string) *AppError {
 
 func NewUnauthorized(message string) *AppError {
 	if message == "" {
-		message = "Unauthorized access"
+		message = "Sesi Anda tidak valid atau telah berakhir. Silakan login kembali."
 	}
 	return &AppError{
 		StatusCode: http.StatusUnauthorized,
@@ -69,7 +71,7 @@ func NewUnauthorized(message string) *AppError {
 
 func NewForbidden(message string) *AppError {
 	if message == "" {
-		message = "Access forbidden"
+		message = "Anda tidak memiliki izin untuk melakukan tindakan ini."
 	}
 	return &AppError{
 		StatusCode: http.StatusForbidden,
@@ -87,7 +89,7 @@ func NewConflict(message string) *AppError {
 }
 
 func NewValidation(details any, message ...string) *AppError {
-	msg := "Validation failed"
+	msg := "Data yang dimasukkan tidak valid. Silakan periksa kembali formulir Anda."
 	if len(message) > 0 && message[0] != "" {
 		msg = message[0]
 	}
@@ -101,7 +103,7 @@ func NewValidation(details any, message ...string) *AppError {
 
 func NewServiceUnavailable(message string) *AppError {
 	if message == "" {
-		message = "Service unavailable"
+		message = "Layanan sedang tidak tersedia sementara. Silakan coba lagi nanti."
 	}
 	return &AppError{
 		StatusCode: http.StatusServiceUnavailable,
@@ -112,7 +114,7 @@ func NewServiceUnavailable(message string) *AppError {
 
 func NewPaymentRequired(message string) *AppError {
 	if message == "" {
-		message = "Payment required"
+		message = "Masa berlaku langganan perusahaan Anda telah berakhir. Silakan perpanjang langganan untuk melanjutkan."
 	}
 	return &AppError{
 		StatusCode: http.StatusPaymentRequired,
@@ -122,7 +124,7 @@ func NewPaymentRequired(message string) *AppError {
 }
 
 func NewInternal(rawErr error, message ...string) *AppError {
-	msg := "Internal server error"
+	msg := "Terjadi kesalahan pada server. Silakan coba lagi beberapa saat."
 	if len(message) > 0 && message[0] != "" {
 		msg = message[0]
 	}
@@ -132,4 +134,20 @@ func NewInternal(rawErr error, message ...string) *AppError {
 		Message:    msg,
 		RawError:   rawErr,
 	}
+}
+
+// SafeMessage extracts a user-facing message from err only when err is a
+// client-level (non-5xx) AppError; otherwise it returns fallback so internal
+// or raw errors never leak into user messages.
+func SafeMessage(err error, fallback string) string {
+	if err == nil {
+		return fallback
+	}
+	var appErr *AppError
+	if errors.As(err, &appErr) {
+		if appErr.StatusCode < http.StatusInternalServerError && strings.TrimSpace(appErr.Message) != "" {
+			return appErr.Message
+		}
+	}
+	return fallback
 }

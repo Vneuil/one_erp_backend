@@ -5,6 +5,7 @@ import (
 
 	"github.com/divinecoid/one-backend/internal/foundation/license"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
+	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -28,10 +29,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router) {
 func (h *Handler) GetSubscription(c *fiber.Ctx) error {
 	companyID, err := uuid.Parse(c.Params("companyId"))
 	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"success": false,
-			"message": "Invalid company ID",
-		})
+		return apperrors.NewBadRequest("Format ID perusahaan tidak valid.")
 	}
 
 	var sub license.PlatformSubscription
@@ -59,10 +57,7 @@ func (h *Handler) GetSubscription(c *fiber.Ctx) error {
 		}
 		_ = h.db.WithContext(c.UserContext()).Create(&sub).Error
 	} else if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"success": false,
-			"message": "Failed to query subscription",
-		})
+		return apperrors.NewInternal(err, "Failed to query subscription")
 	}
 
 	return response.OK(c, "Subscription retrieved", sub)
@@ -75,10 +70,7 @@ type choosePlanRequest struct {
 func (h *Handler) ChoosePlan(c *fiber.Ctx) error {
 	companyID, err := uuid.Parse(c.Params("companyId"))
 	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"success": false,
-			"message": "Invalid company ID",
-		})
+		return apperrors.NewBadRequest("Format ID perusahaan tidak valid.")
 	}
 
 	var req choosePlanRequest
@@ -110,10 +102,7 @@ func (h *Handler) ChoosePlan(c *fiber.Ctx) error {
 			UpdatedAt:          now,
 		}
 		if err := h.db.WithContext(c.UserContext()).Create(&sub).Error; err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-				"success": false,
-				"message": "Failed to create subscription",
-			})
+			return apperrors.NewInternal(err, "Failed to create subscription")
 		}
 	} else if err == nil {
 		sub.PlanDurationMonths = req.PlanDurationMonths
@@ -130,10 +119,7 @@ func (h *Handler) ChoosePlan(c *fiber.Ctx) error {
 func (h *Handler) CreatePayment(c *fiber.Ctx) error {
 	companyID, err := uuid.Parse(c.Params("companyId"))
 	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"success": false,
-			"message": "Invalid company ID",
-		})
+		return apperrors.NewBadRequest("Format ID perusahaan tidak valid.")
 	}
 
 	var sub license.PlatformSubscription

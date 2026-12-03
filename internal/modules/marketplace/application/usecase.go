@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -129,22 +130,23 @@ func (uc *marketplaceUseCase) resolveProduct(ctx context.Context, sku, name stri
 
 func (uc *marketplaceUseCase) LazadaConnectURL(ctx context.Context, state string) (string, error) {
 	if !uc.lazada.Enabled() {
-		return "", apperrors.NewServiceUnavailable("Lazada integration is not configured (LAZADA_APP_KEY/LAZADA_APP_SECRET missing). Please contact support.")
+		return "", apperrors.NewServiceUnavailable("Integrasi Lazada belum dikonfigurasi. Silakan hubungi administrator.")
 	}
 	return uc.lazada.AuthorizeURL(uc.lazadaCfg.RedirectURI, state), nil
 }
 
 func (uc *marketplaceUseCase) LazadaHandleCallback(ctx context.Context, code string) (*ConnectionResponseDTO, error) {
 	if !uc.lazada.Enabled() {
-		return nil, apperrors.NewServiceUnavailable("Lazada integration is not configured.")
+		return nil, apperrors.NewServiceUnavailable("Integrasi Lazada belum dikonfigurasi. Silakan hubungi administrator.")
 	}
 	if code == "" {
-		return nil, apperrors.NewBadRequest("Missing authorization code")
+		return nil, apperrors.NewBadRequest("Kode otorisasi Lazada tidak ditemukan. Silakan ulangi proses koneksi.")
 	}
 
 	tokenResp, err := uc.lazada.ExchangeCode(ctx, code)
 	if err != nil {
-		return nil, apperrors.NewServiceUnavailable("Failed to exchange Lazada authorization code: " + err.Error())
+		slog.Warn("failed to exchange Lazada authorization code", "error", err)
+		return nil, apperrors.NewServiceUnavailable("Gagal menghubungkan akun Lazada. Silakan coba otorisasi ulang.")
 	}
 
 	now := time.Now()
@@ -178,10 +180,10 @@ func (uc *marketplaceUseCase) LazadaHandleCallback(ctx context.Context, code str
 // never optimistically.
 func (uc *marketplaceUseCase) ConnectBlibli(ctx context.Context, businessPartnerCode, mtaUsername, apiSellerKey, signatureKey string) (*ConnectionResponseDTO, error) {
 	if !uc.blibli.Enabled() {
-		return nil, apperrors.NewServiceUnavailable("Blibli integration is not configured (BLIBLI_API_CLIENT_ID/BLIBLI_API_CLIENT_SECRET missing). Please contact support.")
+		return nil, apperrors.NewServiceUnavailable("Integrasi Blibli belum dikonfigurasi. Silakan hubungi administrator.")
 	}
 	if businessPartnerCode == "" || mtaUsername == "" || apiSellerKey == "" {
-		return nil, apperrors.NewBadRequest("Business Partner Code, MTA Username and API Seller Key are required")
+		return nil, apperrors.NewBadRequest("Kode Partner Bisnis, Username MTA, dan API Seller Key wajib diisi.")
 	}
 
 	creds := infrastructure.BlibliCredentials{
@@ -191,7 +193,8 @@ func (uc *marketplaceUseCase) ConnectBlibli(ctx context.Context, businessPartner
 		SignatureKey:        signatureKey,
 	}
 	if err := uc.blibli.TestConnection(ctx, creds); err != nil {
-		return nil, apperrors.NewBadRequest("Could not verify Blibli credentials: " + err.Error())
+		slog.Warn("failed to verify Blibli credentials", "error", err)
+		return nil, apperrors.NewBadRequest("Kredensial Blibli tidak valid atau gagal diverifikasi. Periksa kembali API Key Anda.")
 	}
 
 	now := time.Now()
@@ -226,22 +229,23 @@ func (uc *marketplaceUseCase) ListConnections(ctx context.Context) ([]Connection
 
 func (uc *marketplaceUseCase) TikTokConnectURL(ctx context.Context, state string) (string, error) {
 	if !uc.tiktok.Enabled() {
-		return "", apperrors.NewServiceUnavailable("TikTok Shop integration is not configured (TIKTOK_SHOP_APP_KEY/TIKTOK_SHOP_APP_SECRET missing). Please contact support.")
+		return "", apperrors.NewServiceUnavailable("Integrasi TikTok Shop belum dikonfigurasi. Silakan hubungi administrator.")
 	}
 	return uc.tiktok.AuthorizeURL(state), nil
 }
 
 func (uc *marketplaceUseCase) TikTokHandleCallback(ctx context.Context, authCode string) (*ConnectionResponseDTO, error) {
 	if !uc.tiktok.Enabled() {
-		return nil, apperrors.NewServiceUnavailable("TikTok Shop integration is not configured.")
+		return nil, apperrors.NewServiceUnavailable("Integrasi TikTok Shop belum dikonfigurasi. Silakan hubungi administrator.")
 	}
 	if authCode == "" {
-		return nil, apperrors.NewBadRequest("Missing authorization code")
+		return nil, apperrors.NewBadRequest("Kode otorisasi TikTok Shop tidak ditemukan. Silakan ulangi proses koneksi.")
 	}
 
 	tokenResp, err := uc.tiktok.ExchangeCode(ctx, authCode)
 	if err != nil {
-		return nil, apperrors.NewServiceUnavailable("Failed to exchange TikTok Shop authorization code: " + err.Error())
+		slog.Warn("failed to exchange TikTok Shop authorization code", "error", err)
+		return nil, apperrors.NewServiceUnavailable("Gagal menghubungkan akun TikTok Shop. Silakan coba otorisasi ulang.")
 	}
 
 	// shop_cipher is required on every order/product API call, so resolve
@@ -250,7 +254,8 @@ func (uc *marketplaceUseCase) TikTokHandleCallback(ctx context.Context, authCode
 	shopName = tokenResp.Data.SellerName
 	shops, err := uc.tiktok.GetAuthorizedShops(ctx, tokenResp.Data.AccessToken)
 	if err != nil {
-		return nil, apperrors.NewServiceUnavailable("Failed to fetch authorized TikTok Shop shops: " + err.Error())
+		slog.Warn("failed to fetch authorized TikTok Shop shops", "error", err)
+		return nil, apperrors.NewServiceUnavailable("Gagal mengambil daftar toko TikTok Shop yang diotorisasi. Silakan coba lagi.")
 	}
 	if len(shops) == 0 {
 		return nil, apperrors.NewBadRequest("No TikTok Shop shop was authorized for this app")
@@ -283,22 +288,23 @@ func (uc *marketplaceUseCase) TikTokHandleCallback(ctx context.Context, authCode
 
 func (uc *marketplaceUseCase) ShopeeConnectURLWithRedirect(ctx context.Context, redirectURI string) (string, error) {
 	if !uc.shopee.Enabled() {
-		return "", apperrors.NewServiceUnavailable("Shopee integration is not configured (SHOPEE_PARTNER_ID/SHOPEE_PARTNER_KEY missing). Please contact support.")
+		return "", apperrors.NewServiceUnavailable("Integrasi Shopee belum dikonfigurasi. Silakan hubungi administrator.")
 	}
 	return uc.shopee.AuthorizeURL(redirectURI), nil
 }
 
 func (uc *marketplaceUseCase) ShopeeHandleCallback(ctx context.Context, code string, shopID int64) (*ConnectionResponseDTO, error) {
 	if !uc.shopee.Enabled() {
-		return nil, apperrors.NewServiceUnavailable("Shopee integration is not configured.")
+		return nil, apperrors.NewServiceUnavailable("Integrasi Shopee belum dikonfigurasi. Silakan hubungi administrator.")
 	}
 	if code == "" || shopID == 0 {
-		return nil, apperrors.NewBadRequest("Missing authorization code or shop_id")
+		return nil, apperrors.NewBadRequest("Kode otorisasi atau ID toko Shopee tidak ditemukan. Silakan ulangi proses koneksi.")
 	}
 
 	tokenResp, err := uc.shopee.ExchangeCode(ctx, code, shopID)
 	if err != nil {
-		return nil, apperrors.NewServiceUnavailable("Failed to exchange Shopee authorization code: " + err.Error())
+		slog.Warn("failed to exchange Shopee authorization code", "error", err)
+		return nil, apperrors.NewServiceUnavailable("Gagal menghubungkan akun Shopee. Silakan coba otorisasi ulang.")
 	}
 
 	now := time.Now()
@@ -348,7 +354,8 @@ func (uc *marketplaceUseCase) Sync(ctx context.Context, platform domain.Platform
 		var refreshErr error
 		accessToken, refreshErr = uc.ensureFreshToken(ctx, conn)
 		if refreshErr != nil {
-			return nil, apperrors.NewServiceUnavailable("Failed to refresh marketplace access token: " + refreshErr.Error())
+			slog.Warn("failed to refresh marketplace access token", "platform", platform, "error", refreshErr)
+			return nil, apperrors.NewServiceUnavailable("Sesi koneksi marketplace telah berakhir. Silakan hubungkan ulang akun marketplace Anda.")
 		}
 	}
 
@@ -358,12 +365,14 @@ func (uc *marketplaceUseCase) Sync(ctx context.Context, platform domain.Platform
 	case domain.PlatformTikTokShop:
 		if err := uc.syncTikTokProducts(ctx, conn, accessToken, result); err != nil {
 			uc.recordSyncError(ctx, conn, err)
-			return nil, apperrors.NewServiceUnavailable("Failed to sync TikTok Shop products: " + err.Error())
+			slog.Warn("failed to sync TikTok Shop products", "error", err)
+			return nil, apperrors.NewServiceUnavailable("Gagal menyinkronkan data produk dari TikTok Shop. Silakan coba lagi beberapa saat.")
 		}
 		orders, err := uc.tiktok.SearchRecentOrders(ctx, accessToken, conn.ShopCipher, syncLookbackWindow)
 		if err != nil {
 			uc.recordSyncError(ctx, conn, err)
-			return nil, apperrors.NewServiceUnavailable("Failed to fetch TikTok Shop orders: " + err.Error())
+			slog.Warn("failed to fetch TikTok Shop orders", "error", err)
+			return nil, apperrors.NewServiceUnavailable("Gagal mengambil data pesanan dari TikTok Shop. Silakan coba lagi beberapa saat.")
 		}
 		result.OrdersFetched = len(orders)
 		for _, o := range orders {
@@ -383,7 +392,8 @@ func (uc *marketplaceUseCase) Sync(ctx context.Context, platform domain.Platform
 		orders, err := uc.shopee.ListRecentOrders(ctx, accessToken, shopID, syncLookbackWindow)
 		if err != nil {
 			uc.recordSyncError(ctx, conn, err)
-			return nil, apperrors.NewServiceUnavailable("Failed to fetch Shopee orders: " + err.Error())
+			slog.Warn("failed to fetch Shopee orders", "error", err)
+			return nil, apperrors.NewServiceUnavailable("Gagal mengambil data pesanan dari Shopee. Silakan coba lagi beberapa saat.")
 		}
 		result.OrdersFetched = len(orders)
 		for _, o := range orders {
@@ -408,7 +418,8 @@ func (uc *marketplaceUseCase) Sync(ctx context.Context, platform domain.Platform
 		orders, err := uc.blibli.ListRecentOrders(ctx, creds, syncLookbackWindow)
 		if err != nil {
 			uc.recordSyncError(ctx, conn, err)
-			return nil, apperrors.NewServiceUnavailable("Failed to fetch Blibli orders: " + err.Error())
+			slog.Warn("failed to fetch Blibli orders", "error", err)
+			return nil, apperrors.NewServiceUnavailable("Gagal mengambil data pesanan dari Blibli. Silakan coba lagi beberapa saat.")
 		}
 		result.OrdersFetched = len(orders)
 		for _, o := range orders {
@@ -427,7 +438,8 @@ func (uc *marketplaceUseCase) Sync(ctx context.Context, platform domain.Platform
 		orders, err := uc.lazada.ListRecentOrders(ctx, accessToken, syncLookbackWindow)
 		if err != nil {
 			uc.recordSyncError(ctx, conn, err)
-			return nil, apperrors.NewServiceUnavailable("Failed to fetch Lazada orders: " + err.Error())
+			slog.Warn("failed to fetch Lazada orders", "error", err)
+			return nil, apperrors.NewServiceUnavailable("Gagal mengambil data pesanan dari Lazada. Silakan coba lagi beberapa saat.")
 		}
 		result.OrdersFetched = len(orders)
 		for _, o := range orders {
@@ -481,7 +493,8 @@ func (uc *marketplaceUseCase) MarkOrderReadyToShip(ctx context.Context, salesOrd
 	if sync.Platform != domain.PlatformBlibli {
 		accessToken, err = uc.ensureFreshToken(ctx, conn)
 		if err != nil {
-			return nil, apperrors.NewServiceUnavailable("Failed to refresh marketplace access token: " + err.Error())
+			slog.Warn("failed to refresh marketplace access token", "platform", sync.Platform, "error", err)
+			return nil, apperrors.NewServiceUnavailable("Sesi koneksi marketplace telah berakhir. Silakan hubungkan ulang akun marketplace Anda.")
 		}
 	}
 
@@ -489,21 +502,24 @@ func (uc *marketplaceUseCase) MarkOrderReadyToShip(ctx context.Context, salesOrd
 	case domain.PlatformTikTokShop:
 		order, err := uc.tiktok.GetOrder(ctx, accessToken, conn.ShopCipher, sync.MarketplaceOrderID)
 		if err != nil {
-			return nil, apperrors.NewServiceUnavailable("Failed to fetch TikTok Shop order: " + err.Error())
+			slog.Warn("failed to fetch TikTok Shop order", "orderId", sync.MarketplaceOrderID, "error", err)
+			return nil, apperrors.NewServiceUnavailable("Gagal mengambil detail pesanan dari TikTok Shop. Silakan coba lagi beberapa saat.")
 		}
 		if len(order.Packages) == 0 {
-			return nil, apperrors.NewBadRequest("TikTok Shop order has no fulfillment package to ship yet")
+			return nil, apperrors.NewBadRequest("Pesanan TikTok Shop ini belum memiliki paket yang siap dikirim.")
 		}
 		for _, pkg := range order.Packages {
 			if err := uc.tiktok.ShipPackage(ctx, accessToken, conn.ShopCipher, pkg.ID); err != nil {
-				return nil, apperrors.NewServiceUnavailable("Failed to mark TikTok Shop package ready to ship: " + err.Error())
+				slog.Warn("failed to mark TikTok Shop package ready to ship", "packageId", pkg.ID, "error", err)
+				return nil, apperrors.NewServiceUnavailable("Gagal memproses pengiriman pesanan di TikTok Shop. Silakan coba lagi beberapa saat.")
 			}
 		}
 
 	case domain.PlatformShopee:
 		shopID, _ := strconv.ParseInt(conn.ShopID, 10, 64)
 		if err := uc.shopee.ShipOrder(ctx, accessToken, shopID, sync.MarketplaceOrderID); err != nil {
-			return nil, apperrors.NewServiceUnavailable("Failed to mark Shopee order ready to ship: " + err.Error())
+			slog.Warn("failed to mark Shopee order ready to ship", "orderSn", sync.MarketplaceOrderID, "error", err)
+			return nil, apperrors.NewServiceUnavailable("Gagal memproses pengiriman pesanan di Shopee. Silakan coba lagi beberapa saat.")
 		}
 
 	case domain.PlatformLazada:
@@ -513,7 +529,8 @@ func (uc *marketplaceUseCase) MarkOrderReadyToShip(ctx context.Context, salesOrd
 		}
 		items, err := uc.lazada.GetOrderItems(ctx, accessToken, orderID)
 		if err != nil {
-			return nil, apperrors.NewServiceUnavailable("Failed to fetch Lazada order items: " + err.Error())
+			slog.Warn("failed to fetch Lazada order items", "orderId", orderID, "error", err)
+			return nil, apperrors.NewServiceUnavailable("Gagal mengambil rincian pesanan dari Lazada. Silakan coba lagi beberapa saat.")
 		}
 		ids := make([]int64, 0, len(items))
 		for _, it := range items {
@@ -522,10 +539,11 @@ func (uc *marketplaceUseCase) MarkOrderReadyToShip(ctx context.Context, salesOrd
 			}
 		}
 		if len(ids) == 0 {
-			return nil, apperrors.NewBadRequest("Lazada order has no item IDs to mark ready to ship")
+			return nil, apperrors.NewBadRequest("Pesanan Lazada ini belum memiliki item yang dapat diproses untuk dikirim.")
 		}
 		if err := uc.lazada.SetReadyToShip(ctx, accessToken, ids); err != nil {
-			return nil, apperrors.NewServiceUnavailable("Failed to mark Lazada order ready to ship: " + err.Error())
+			slog.Warn("failed to mark Lazada order ready to ship", "orderId", orderID, "error", err)
+			return nil, apperrors.NewServiceUnavailable("Gagal memproses pengiriman pesanan di Lazada. Silakan coba lagi beberapa saat.")
 		}
 
 	case domain.PlatformBlibli:
@@ -540,7 +558,8 @@ func (uc *marketplaceUseCase) MarkOrderReadyToShip(ctx context.Context, salesOrd
 		// look the order back up to mark every item under it ready.
 		orders, err := uc.blibli.ListRecentOrders(ctx, creds, syncLookbackWindow)
 		if err != nil {
-			return nil, apperrors.NewServiceUnavailable("Failed to fetch Blibli order: " + err.Error())
+			slog.Warn("failed to fetch Blibli order", "orderNo", sync.MarketplaceOrderID, "error", err)
+			return nil, apperrors.NewServiceUnavailable("Gagal mengambil detail pesanan dari Blibli. Silakan coba lagi beberapa saat.")
 		}
 		found := false
 		for _, o := range orders {
@@ -549,7 +568,8 @@ func (uc *marketplaceUseCase) MarkOrderReadyToShip(ctx context.Context, salesOrd
 			}
 			found = true
 			if err := uc.blibli.MarkReadyToShip(ctx, creds, o.OrderNo, o.OrderItemNo); err != nil {
-				return nil, apperrors.NewServiceUnavailable("Failed to mark Blibli order ready to ship: " + err.Error())
+				slog.Warn("failed to mark Blibli order ready to ship", "orderNo", o.OrderNo, "error", err)
+				return nil, apperrors.NewServiceUnavailable("Gagal memproses pengiriman pesanan di Blibli. Silakan coba lagi beberapa saat.")
 			}
 		}
 		if !found {

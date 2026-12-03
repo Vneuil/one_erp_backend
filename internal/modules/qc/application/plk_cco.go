@@ -2,16 +2,31 @@ package application
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"strings"
 	"time"
 
-	"github.com/divinecoid/one-backend/internal/shared/docseq"
-	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
+	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
+
+func wrapPLKCCOError(err error, notFoundMsg, internalMsg string) error {
+	if err == nil {
+		return nil
+	}
+	var appErr *apperrors.AppError
+	if errors.As(err, &appErr) {
+		return appErr
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return apperrors.NewNotFound(notFoundMsg)
+	}
+	return apperrors.NewInternal(err, internalMsg)
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PLK: Packaging Label Check (Form QC-016-PLK. 01 Revisi 01)
@@ -260,7 +275,7 @@ func (uc *qcUseCase) CreatePackagingLabelCheck(ctx context.Context, dto CreatePa
 	}
 
 	if err := uc.repo.CreatePackagingLabelCheck(ctx, log); err != nil {
-		return nil, fmt.Errorf("gagal membuat laporan PLK: %w", err)
+		return nil, apperrors.NewInternal(err, "gagal membuat laporan PLK")
 	}
 
 	if overall == "ditolak" || hasRejected {
@@ -299,17 +314,25 @@ func (uc *qcUseCase) CreatePackagingLabelCheck(ctx context.Context, dto CreatePa
 }
 
 func (uc *qcUseCase) GetPackagingLabelCheckByID(ctx context.Context, id uuid.UUID) (*domain.PackagingLabelCheckLog, error) {
-	return uc.repo.GetPackagingLabelCheckByID(ctx, id)
+	item, err := uc.repo.GetPackagingLabelCheckByID(ctx, id)
+	if err != nil {
+		return nil, wrapPLKCCOError(err, "Laporan pemeriksaan label kemasan (PLK) tidak ditemukan.", "gagal memuat laporan PLK")
+	}
+	return item, nil
 }
 
 func (uc *qcUseCase) ListPackagingLabelChecks(ctx context.Context, month string, batchNo string, decision string) ([]domain.PackagingLabelCheckLog, error) {
-	return uc.repo.ListPackagingLabelChecks(ctx, month, batchNo, decision)
+	items, err := uc.repo.ListPackagingLabelChecks(ctx, month, batchNo, decision)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "gagal memuat daftar laporan PLK")
+	}
+	return items, nil
 }
 
 func (uc *qcUseCase) UpdatePackagingLabelCheck(ctx context.Context, id uuid.UUID, dto UpdatePackagingLabelCheckDTO) (*domain.PackagingLabelCheckLog, error) {
 	existing, err := uc.repo.GetPackagingLabelCheckByID(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, wrapPLKCCOError(err, "Laporan pemeriksaan label kemasan (PLK) tidak ditemukan.", "gagal memuat laporan PLK")
 	}
 
 	if existing.DocumentCode == "" {
@@ -371,14 +394,17 @@ func (uc *qcUseCase) UpdatePackagingLabelCheck(ctx context.Context, id uuid.UUID
 	existing.UpdatedAt = time.Now()
 
 	if err := uc.repo.UpdatePackagingLabelCheck(ctx, existing); err != nil {
-		return nil, fmt.Errorf("gagal memperbarui laporan PLK: %w", err)
+		return nil, apperrors.NewInternal(err, "gagal memperbarui laporan PLK")
 	}
 
 	return existing, nil
 }
 
 func (uc *qcUseCase) DeletePackagingLabelCheck(ctx context.Context, id uuid.UUID) error {
-	return uc.repo.DeletePackagingLabelCheck(ctx, id)
+	if err := uc.repo.DeletePackagingLabelCheck(ctx, id); err != nil {
+		return wrapPLKCCOError(err, "Laporan pemeriksaan label kemasan (PLK) tidak ditemukan.", "gagal menghapus laporan PLK")
+	}
+	return nil
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -576,24 +602,32 @@ func (uc *qcUseCase) CreateContainerChecklist(ctx context.Context, dto CreateCon
 	}
 
 	if err := uc.repo.CreateContainerChecklist(ctx, log); err != nil {
-		return nil, fmt.Errorf("gagal membuat checklist container CCO: %w", err)
+		return nil, apperrors.NewInternal(err, "gagal membuat checklist container CCO")
 	}
 
 	return log, nil
 }
 
 func (uc *qcUseCase) GetContainerChecklistByID(ctx context.Context, id uuid.UUID) (*domain.ContainerChecklistLog, error) {
-	return uc.repo.GetContainerChecklistByID(ctx, id)
+	item, err := uc.repo.GetContainerChecklistByID(ctx, id)
+	if err != nil {
+		return nil, wrapPLKCCOError(err, "Checklist kontainer (CCO) tidak ditemukan.", "gagal memuat checklist container CCO")
+	}
+	return item, nil
 }
 
 func (uc *qcUseCase) ListContainerChecklists(ctx context.Context, month string, containerNo string, destination string, decision string) ([]domain.ContainerChecklistLog, error) {
-	return uc.repo.ListContainerChecklists(ctx, month, containerNo, destination, decision)
+	items, err := uc.repo.ListContainerChecklists(ctx, month, containerNo, destination, decision)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "gagal memuat daftar checklist container CCO")
+	}
+	return items, nil
 }
 
 func (uc *qcUseCase) UpdateContainerChecklist(ctx context.Context, id uuid.UUID, dto UpdateContainerChecklistDTO) (*domain.ContainerChecklistLog, error) {
 	existing, err := uc.repo.GetContainerChecklistByID(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, wrapPLKCCOError(err, "Checklist kontainer (CCO) tidak ditemukan.", "gagal memuat checklist container CCO")
 	}
 
 	if dto.CheckDate != "" {
@@ -742,12 +776,15 @@ func (uc *qcUseCase) UpdateContainerChecklist(ctx context.Context, id uuid.UUID,
 	existing.UpdatedAt = time.Now()
 
 	if err := uc.repo.UpdateContainerChecklist(ctx, existing); err != nil {
-		return nil, fmt.Errorf("gagal memperbarui checklist container CCO: %w", err)
+		return nil, apperrors.NewInternal(err, "gagal memperbarui checklist container CCO")
 	}
 
 	return existing, nil
 }
 
 func (uc *qcUseCase) DeleteContainerChecklist(ctx context.Context, id uuid.UUID) error {
-	return uc.repo.DeleteContainerChecklist(ctx, id)
+	if err := uc.repo.DeleteContainerChecklist(ctx, id); err != nil {
+		return wrapPLKCCOError(err, "Checklist kontainer (CCO) tidak ditemukan.", "gagal menghapus checklist container CCO")
+	}
+	return nil
 }

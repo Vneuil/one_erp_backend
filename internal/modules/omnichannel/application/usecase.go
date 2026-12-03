@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -132,7 +133,8 @@ func (u *omnichannelUseCase) ConnectWhatsApp(ctx context.Context, companyID uuid
 	}
 
 	if err := u.verifyWhatsAppCredentials(ctx, phoneNumberID, accessToken); err != nil {
-		return nil, apperrors.NewBadRequest("Could not verify WhatsApp credentials: " + err.Error())
+		slog.Warn("WhatsApp credential verification failed", "phoneNumberId", phoneNumberID)
+		return nil, apperrors.NewBadRequest("Gagal memverifikasi kredensial WhatsApp. Pastikan Phone Number ID dan Access Token sudah benar.")
 	}
 
 	now := time.Now()
@@ -282,11 +284,13 @@ func (u *omnichannelUseCase) SendMessage(ctx context.Context, conversationID uui
 		switch {
 		case tenantConn != nil && tenantConn.Status == "connected" && tenantConn.PhoneNumberID != "" && tenantConn.AccessToken != "":
 			if err := u.notifier.SendWhatsAppWithCredentials(ctx, tenantConn.PhoneNumberID, tenantConn.AccessToken, u.apiVersion(), conv.ExternalContactID, content); err != nil {
-				return nil, apperrors.NewServiceUnavailable("Failed to send WhatsApp message: " + err.Error())
+				slog.Warn("failed to send WhatsApp message with tenant credentials", "conversationId", conv.ID, "error", err)
+				return nil, apperrors.NewServiceUnavailable("Gagal mengirim pesan WhatsApp. Periksa status integrasi WhatsApp Anda dan coba lagi.")
 			}
 		case u.notifier.WhatsAppEnabled():
 			if err := u.notifier.SendWhatsApp(ctx, conv.ExternalContactID, content); err != nil {
-				return nil, apperrors.NewServiceUnavailable("Failed to send WhatsApp message: " + err.Error())
+				slog.Warn("failed to send WhatsApp message", "conversationId", conv.ID, "error", err)
+				return nil, apperrors.NewServiceUnavailable("Gagal mengirim pesan WhatsApp. Periksa status integrasi WhatsApp Anda dan coba lagi.")
 			}
 		default:
 			return nil, apperrors.NewServiceUnavailable("WhatsApp is not connected. Configure it in Settings > Integration.")

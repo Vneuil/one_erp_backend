@@ -2,12 +2,16 @@ package application
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/manufacturing/domain"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 type lhpLstMockRepo struct {
@@ -184,8 +188,9 @@ func TestLHPAndLSTFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateLSTFromLHP failed: %v", err)
 	}
-	if lst.ReportNo != "LST-001-1126" {
-		t.Errorf("expected reportNo LST-001-1126, got %s", lst.ReportNo)
+	expectedLSTNo := "LST-001-" + time.Now().Format("0106")
+	if lst.ReportNo != expectedLSTNo {
+		t.Errorf("expected reportNo %s, got %s", expectedLSTNo, lst.ReportNo)
 	}
 	if len(lst.Items) != 1 {
 		t.Fatalf("expected 1 LST item, got %d", len(lst.Items))
@@ -211,4 +216,95 @@ func TestLHPAndLSTFlow(t *testing.T) {
 	if acceptedLST.Status != "accepted_warehouse" {
 		t.Errorf("expected status accepted_warehouse, got %s", acceptedLST.Status)
 	}
+}
+
+func TestLHPValidationAndNotFoundErrors(t *testing.T) {
+	repo := newLhpLstMockRepo()
+	uc := &manufacturingUseCase{repo: repo}
+	ctx := context.Background()
+
+	t.Run("UnitPcs 0 returns 400 friendly error", func(t *testing.T) {
+		_, err := uc.CreateLHP(ctx, CreateLHPInput{
+			PackingDate: "2026-12-03",
+			Items: []CreateLHPItemInput{
+				{
+					ProductName:     "Organic Coconut Sugar 25kg",
+					BatchNo:         "BATCH-001",
+					UnitPcs:         0,
+					WeightPerPackKg: 25,
+				},
+			},
+		})
+		var appErr *apperrors.AppError
+		if !errors.As(err, &appErr) {
+			t.Fatalf("expected AppError, got %T: %v", err, err)
+		}
+		if appErr.StatusCode != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400", appErr.StatusCode)
+		}
+		if !strings.Contains(appErr.Message, "Unit (Pcs) masih 0") {
+			t.Fatalf("unexpected message: %q", appErr.Message)
+		}
+	})
+
+	t.Run("WeightPerPackKg 0 returns 400", func(t *testing.T) {
+		_, err := uc.CreateLHP(ctx, CreateLHPInput{
+			PackingDate: "2026-12-03",
+			Items: []CreateLHPItemInput{
+				{
+					ProductName:     "Organic Coconut Sugar 25kg",
+					BatchNo:         "BATCH-001",
+					UnitPcs:         10,
+					WeightPerPackKg: 0,
+				},
+			},
+		})
+		var appErr *apperrors.AppError
+		if !errors.As(err, &appErr) || appErr.StatusCode != http.StatusBadRequest {
+			t.Fatalf("expected 400 AppError, got %v", err)
+		}
+	})
+
+	t.Run("Empty items returns 400", func(t *testing.T) {
+		_, err := uc.CreateLHP(ctx, CreateLHPInput{
+			PackingDate: "2026-12-03",
+			Items:       nil,
+		})
+		var appErr *apperrors.AppError
+		if !errors.As(err, &appErr) || appErr.StatusCode != http.StatusBadRequest {
+			t.Fatalf("expected 400 AppError, got %v", err)
+		}
+	})
+
+	t.Run("Missing LHP returns 404", func(t *testing.T) {
+		missingID := uuid.New()
+		if _, err := uc.GetLHP(ctx, missingID); err == nil {
+			t.Fatal("expected error for missing LHP")
+		} else {
+			var appErr *apperrors.AppError
+			if !errors.As(err, &appErr) || appErr.StatusCode != http.StatusNotFound {
+				t.Fatalf("expected 404 AppError, got %v", err)
+			}
+		}
+
+		if _, err := uc.GenerateLSTFromLHP(ctx, missingID, "tester"); err == nil {
+			t.Fatal("expected error for GenerateLSTFromLHP missing LHP")
+		} else {
+			var appErr *apperrors.AppError
+			if !errors.As(err, &appErr) || appErr.StatusCode != http.StatusNotFound {
+				t.Fatalf("expected 404 AppError, got %v", err)
+			}
+		}
+	})
+
+	t.Run("Raw gorm.ErrRecordNotFound maps to 404", func(t *testing.T) {
+		if err := wrapNotFoundOrInternal(gorm.ErrRecordNotFound, "LHP tidak ditemukan", "failed"); err == nil {
+			t.Fatal("expected error")
+		} else {
+			var appErr *apperrors.AppError
+			if !errors.As(err, &appErr) || appErr.StatusCode != http.StatusNotFound {
+				t.Fatalf("expected 404 AppError, got %v", err)
+			}
+		}
+	})
 }

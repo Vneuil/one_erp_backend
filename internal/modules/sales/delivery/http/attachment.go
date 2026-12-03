@@ -33,7 +33,7 @@ func readUpload(fh *multipart.FileHeader) ([]byte, error) {
 // UploadAttachment uploads a document/file for a sales order to Cloudflare R2.
 func (h *Handler) UploadAttachment(c *fiber.Ctx) error {
 	if h.store == nil || !h.store.Enabled() {
-		return apperrors.NewServiceUnavailable("File storage is not configured. Please ensure R2 credentials are set.")
+		return apperrors.NewServiceUnavailable("Penyimpanan berkas belum dikonfigurasi. Silakan hubungi administrator.")
 	}
 
 	fh, err := c.FormFile("file")

@@ -186,7 +186,7 @@ func (s *Service) DecideCorrection(ctx context.Context, id uuid.UUID, approve bo
 func (s *Service) applyCorrection(ctx context.Context, v *domain.AttendanceCorrection) error {
 	in, err := parseClock(v.Date, v.ClockIn)
 	if err != nil {
-		return apperrors.NewBadRequest(err.Error())
+		return apperrors.NewBadRequest("Format tanggal atau jam masuk tidak valid. Gunakan format JJ:MM (contoh: 08:00).")
 	}
 	shiftStart := ""
 	if a, _ := s.repo.GetAssignment(ctx, v.NIP, v.Date); a != nil {
@@ -196,7 +196,7 @@ func (s *Service) applyCorrection(ctx context.Context, v *domain.AttendanceCorre
 	}
 	status, err := clockStatus(in, shiftStart)
 	if err != nil {
-		return apperrors.NewBadRequest(err.Error())
+		return apperrors.NewBadRequest("Format jam shift tidak valid. Silakan periksa pengaturan jadwal kerja.")
 	}
 	att, err := s.hrm.FindAttendanceByNIPAndDate(ctx, v.NIP, v.Date)
 	if err != nil {
@@ -211,7 +211,7 @@ func (s *Service) applyCorrection(ctx context.Context, v *domain.AttendanceCorre
 	if v.ClockOut != "" {
 		out, err := parseClock(v.Date, v.ClockOut)
 		if err != nil {
-			return apperrors.NewBadRequest(err.Error())
+			return apperrors.NewBadRequest("Format tanggal atau jam keluar tidak valid. Gunakan format JJ:MM (contoh: 17:00).")
 		}
 		att.ClockOut, att.ClockOutAt = v.ClockOut+" WIB", &out
 		att.WorkMinutes = int(out.Sub(in).Minutes())

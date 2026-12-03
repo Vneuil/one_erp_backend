@@ -58,7 +58,7 @@ func (h *Handler) CreateLHP(c *fiber.Ctx) error {
 	}
 	var input application.CreateLHPInput
 	if err := c.BodyParser(&input); err != nil {
-		return apperrors.NewBadRequest("invalid payload: " + err.Error())
+		return apperrors.ParseBodyError(err)
 	}
 
 	claims := middleware.CurrentUser(c)
@@ -88,7 +88,7 @@ func (h *Handler) UpdateLHP(c *fiber.Ctx) error {
 	}
 	var input application.UpdateLHPInput
 	if err := c.BodyParser(&input); err != nil {
-		return apperrors.NewBadRequest("invalid payload: " + err.Error())
+		return apperrors.ParseBodyError(err)
 	}
 	updated, err := uc.UpdateLHP(h.ctx(c), id, input)
 	if err != nil {
@@ -183,7 +183,7 @@ func (h *Handler) CreateLST(c *fiber.Ctx) error {
 	}
 	var input application.CreateLSTInput
 	if err := c.BodyParser(&input); err != nil {
-		return apperrors.NewBadRequest("invalid payload: " + err.Error())
+		return apperrors.ParseBodyError(err)
 	}
 
 	claims := middleware.CurrentUser(c)
@@ -210,7 +210,7 @@ func (h *Handler) UpdateLST(c *fiber.Ctx) error {
 	}
 	var input application.UpdateLSTInput
 	if err := c.BodyParser(&input); err != nil {
-		return apperrors.NewBadRequest("invalid payload: " + err.Error())
+		return apperrors.ParseBodyError(err)
 	}
 	updated, err := uc.UpdateLST(h.ctx(c), id, input)
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
 	"github.com/gofiber/fiber/v2/middleware/requestid"
+	"gorm.io/gorm"
 )
 
 // recordServerError captures a 500-class failure into logstore so it shows
@@ -121,13 +122,98 @@ func Recover() fiber.Handler {
 					c,
 					http.StatusInternalServerError,
 					"INTERNAL_ERROR",
-					"An unexpected error occurred",
+					"Terjadi kesalahan sistem yang tidak terduga. Silakan coba lagi beberapa saat.",
 					nil,
 				)
 			}
 		}()
 		return c.Next()
 	}
+}
+
+const defaultServerErrorMessage = "Terjadi kesalahan pada server. Silakan coba lagi beberapa saat."
+
+func defaultMessageForStatus(status int) string {
+	switch status {
+	case http.StatusBadRequest:
+		return "Permintaan tidak valid. Silakan periksa kembali data Anda."
+	case http.StatusUnauthorized:
+		return "Sesi Anda telah berakhir. Silakan login kembali."
+	case http.StatusForbidden:
+		return "Anda tidak memiliki izin untuk melakukan tindakan ini."
+	case http.StatusNotFound:
+		return "Data atau halaman yang diminta tidak ditemukan."
+	case http.StatusMethodNotAllowed:
+		return "Tindakan tidak diizinkan."
+	case http.StatusConflict:
+		return "Data bertentangan dengan data yang sudah ada. Silakan periksa kembali."
+	case http.StatusRequestEntityTooLarge:
+		return "Ukuran berkas atau data terlalu besar. Maksimal 10 MB."
+	case http.StatusUnprocessableEntity:
+		return "Data yang dimasukkan tidak valid. Silakan periksa kembali formulir Anda."
+	case http.StatusTooManyRequests:
+		return "Terlalu banyak permintaan. Silakan tunggu sebentar lalu coba lagi."
+	case http.StatusServiceUnavailable:
+		return "Layanan sedang tidak tersedia sementara. Silakan coba lagi nanti."
+	default:
+		if status >= 500 {
+			return defaultServerErrorMessage
+		}
+		return "Permintaan tidak dapat diproses. Silakan coba lagi."
+	}
+}
+
+func sanitizeClientErrorMessage(status int, msg string) string {
+	trimmed := strings.TrimSpace(msg)
+	if trimmed == "" {
+		return defaultMessageForStatus(status)
+	}
+
+	lower := strings.ToLower(trimmed)
+
+	// Normalize common technical body-parser boilerplate messages.
+	if lower == "invalid request body" ||
+		lower == "invalid payload" ||
+		lower == "invalid webhook payload" ||
+		strings.HasPrefix(lower, "invalid request body:") ||
+		strings.HasPrefix(lower, "invalid payload:") ||
+		(strings.HasPrefix(lower, "payload ") && strings.HasSuffix(lower, "tidak valid")) {
+		return "Format data yang dikirim tidak valid. Silakan periksa kembali isian formulir Anda."
+	}
+
+	if lower == "invalid query parameters" {
+		return "Parameter pencarian atau filter tidak valid."
+	}
+
+	// Normalize raw UUID/ID format errors (e.g. "Invalid order ID format", "Invalid id").
+	if lower == "invalid id" ||
+		lower == "invalid company id" ||
+		(strings.HasPrefix(lower, "invalid ") && strings.HasSuffix(lower, " format")) {
+		return "Format identitas data tidak valid. Silakan muat ulang halaman dan coba lagi."
+	}
+
+	// Catch raw Go/JSON/SQL/GORM leak signatures if any slip into a 4xx/5xx AppError.
+	leakTokens := []string{
+		"json:",
+		"cannot unmarshal",
+		"sqlstate",
+		"pq:",
+		"gorm",
+		"invalid uuid length",
+		"strconv.",
+		"dial tcp",
+		"unexpected eof",
+	}
+	for _, tok := range leakTokens {
+		if strings.Contains(lower, tok) {
+			if status >= 500 {
+				return defaultServerErrorMessage
+			}
+			return "Format data atau proses tidak dapat diproses. Silakan periksa kembali isian Anda."
+		}
+	}
+
+	return trimmed
 }
 
 // ErrorHandler is the global Fiber error handler
@@ -141,23 +227,34 @@ func ErrorHandler(c *fiber.Ctx, err error) error {
 		if appErr.StatusCode >= 500 {
 			msg := appErr.Message
 			if appErr.RawError != nil {
-				slog.Error("app internal error", "error", appErr.RawError, "path", c.Path())
+				slog.Error("app internal error", "error", appErr.RawError, "message", appErr.Message, "path", c.Path())
 				msg = fmt.Sprintf("%s: %v", appErr.Message, appErr.RawError)
+			} else {
+				slog.Error("app internal error", "message", appErr.Message, "path", c.Path())
 			}
 			recordServerError(c, appErr.StatusCode, msg)
 		}
-		return response.Error(c, appErr.StatusCode, appErr.ErrorCode, appErr.Message, appErr.Details)
+		if appErr.StatusCode == http.StatusInternalServerError {
+			return response.Error(c, appErr.StatusCode, appErr.ErrorCode, defaultServerErrorMessage, nil)
+		}
+		clientMsg := sanitizeClientErrorMessage(appErr.StatusCode, appErr.Message)
+		return response.Error(c, appErr.StatusCode, appErr.ErrorCode, clientMsg, appErr.Details)
 	}
 
 	var fiberErr *fiber.Error
 	if errors.As(err, &fiberErr) {
 		if fiberErr.Code >= 500 {
+			slog.Error("fiber error", "status", fiberErr.Code, "error", fiberErr.Message, "path", c.Path())
 			recordServerError(c, fiberErr.Code, fiberErr.Message)
 		}
-		return response.Error(c, fiberErr.Code, "HTTP_ERROR", fiberErr.Message, nil)
+		return response.Error(c, fiberErr.Code, "HTTP_ERROR", defaultMessageForStatus(fiberErr.Code), nil)
+	}
+
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return response.Error(c, http.StatusNotFound, "NOT_FOUND", "Data tidak ditemukan.", nil)
 	}
 
 	slog.Error("unhandled error", "error", err, "path", c.Path())
 	recordServerError(c, http.StatusInternalServerError, err.Error())
-	return response.Error(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Internal server error", nil)
+	return response.Error(c, http.StatusInternalServerError, "INTERNAL_ERROR", defaultServerErrorMessage, nil)
 }

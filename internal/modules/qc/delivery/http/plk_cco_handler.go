@@ -49,7 +49,7 @@ func (h *Handler) CreatePackagingLabelCheck(c *fiber.Ctx) error {
 	}
 	var dto application.CreatePackagingLabelCheckDTO
 	if err := c.BodyParser(&dto); err != nil {
-		return apperrors.NewBadRequest("Format payload tidak valid: " + err.Error())
+		return apperrors.ParseBodyError(err)
 	}
 	item, err := uc.CreatePackagingLabelCheck(c.UserContext(), dto)
 	if err != nil {
@@ -69,7 +69,7 @@ func (h *Handler) UpdatePackagingLabelCheck(c *fiber.Ctx) error {
 	}
 	var dto application.UpdatePackagingLabelCheckDTO
 	if err := c.BodyParser(&dto); err != nil {
-		return apperrors.NewBadRequest("Format payload tidak valid: " + err.Error())
+		return apperrors.ParseBodyError(err)
 	}
 	item, err := uc.UpdatePackagingLabelCheck(c.UserContext(), id, dto)
 	if err != nil {
@@ -136,7 +136,7 @@ func (h *Handler) CreateContainerChecklist(c *fiber.Ctx) error {
 	}
 	var dto application.CreateContainerChecklistDTO
 	if err := c.BodyParser(&dto); err != nil {
-		return apperrors.NewBadRequest("Format payload tidak valid: " + err.Error())
+		return apperrors.ParseBodyError(err)
 	}
 	item, err := uc.CreateContainerChecklist(c.UserContext(), dto)
 	if err != nil {
@@ -156,7 +156,7 @@ func (h *Handler) UpdateContainerChecklist(c *fiber.Ctx) error {
 	}
 	var dto application.UpdateContainerChecklistDTO
 	if err := c.BodyParser(&dto); err != nil {
-		return apperrors.NewBadRequest("Format payload tidak valid: " + err.Error())
+		return apperrors.ParseBodyError(err)
 	}
 	item, err := uc.UpdateContainerChecklist(c.UserContext(), id, dto)
 	if err != nil {

@@ -28,17 +28,17 @@ const ContextKeyTenantDB = "tenantDB"
 func parseAndSetClaims(c *fiber.Ctx, jwtSecret string) error {
 	authHeader := c.Get("Authorization")
 	if authHeader == "" {
-		return errors.NewUnauthorized("Missing Authorization header")
+		return errors.NewUnauthorized("Sesi login diperlukan. Silakan login terlebih dahulu.")
 	}
 
 	parts := strings.SplitN(authHeader, " ", 2)
 	if len(parts) != 2 || !strings.EqualFold(parts[0], "bearer") {
-		return errors.NewUnauthorized("Invalid Authorization header format. Expected Bearer <token>")
+		return errors.NewUnauthorized("Format sesi login tidak valid. Silakan login kembali.")
 	}
 
 	claims, err := utils.ParseJWT(parts[1], jwtSecret)
 	if err != nil {
-		return errors.NewUnauthorized("Invalid or expired authentication token")
+		return errors.NewUnauthorized("Sesi Anda telah berakhir. Silakan login kembali.")
 	}
 
 	c.Locals(ContextKeyUser, claims)

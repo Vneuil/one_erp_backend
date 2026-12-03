@@ -151,7 +151,7 @@ func (uc *meetingsUseCase) AddNote(ctx context.Context, meetingID uuid.UUID, dto
 // notes, which remain unaffected by AI configuration.
 func (uc *meetingsUseCase) GenerateAINote(ctx context.Context, meetingID uuid.UUID, audioBytes []byte, audioFilename string) (*MeetingNoteResponseDTO, error) {
 	if !uc.ai.Enabled() {
-		return nil, apperrors.NewServiceUnavailable("AI note generation is not configured. Please set OPENAI_API_KEY in the backend .env file.")
+		return nil, apperrors.NewServiceUnavailable("Fitur catatan rapat AI belum dikonfigurasi. Silakan hubungi administrator.")
 	}
 
 	m, err := uc.repo.GetMeetingByID(ctx, meetingID)
@@ -181,7 +181,7 @@ func (uc *meetingsUseCase) GenerateAINote(ctx context.Context, meetingID uuid.UU
 	}
 	if err != nil {
 		slog.Warn("AI meeting note generation failed", "meetingId", m.ID, "error", err)
-		return nil, apperrors.NewServiceUnavailable("AI note generation failed: " + err.Error())
+		return nil, apperrors.NewServiceUnavailable("Gagal membuat ringkasan rapat otomatis. Silakan coba lagi beberapa saat.")
 	}
 
 	n := &domain.MeetingNote{

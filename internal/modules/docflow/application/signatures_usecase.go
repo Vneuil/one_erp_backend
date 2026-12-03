@@ -46,7 +46,7 @@ func (uc *signaturesUseCase) UploadDocument(ctx context.Context, dto UploadDocum
 	}
 
 	if len(dto.Content) > 0 && !uc.storage.Enabled() {
-		return nil, apperrors.NewServiceUnavailable("File storage is not configured. Please set R2 credentials in the backend .env file.")
+		return nil, apperrors.NewServiceUnavailable("Penyimpanan berkas belum dikonfigurasi. Silakan hubungi administrator.")
 	}
 
 	d := &domain.SignatureDocument{
@@ -84,7 +84,7 @@ func (uc *signaturesUseCase) DownloadDocument(ctx context.Context, id uuid.UUID)
 
 	if d.StorageKey != "" {
 		if !uc.storage.Enabled() {
-			return nil, apperrors.NewServiceUnavailable("File storage is not configured. Please set R2 credentials in the backend .env file.")
+			return nil, apperrors.NewServiceUnavailable("Penyimpanan berkas belum dikonfigurasi. Silakan hubungi administrator.")
 		}
 		data, err := uc.storage.Download(ctx, d.StorageKey)
 		if err != nil {

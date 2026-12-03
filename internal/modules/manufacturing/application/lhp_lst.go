@@ -2,13 +2,17 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
-	"github.com/divinecoid/one-backend/internal/shared/docseq"
-	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/divinecoid/one-backend/internal/modules/manufacturing/domain"
+	"github.com/divinecoid/one-backend/internal/shared/docseq"
+	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // DTOs for LHP (PRO-002-LHP)
@@ -115,11 +119,82 @@ func (uc *manufacturingUseCase) generateLSTNumber(ctx context.Context, handoverD
 	return docseq.Next(ctx, uc.repo, "LST", handoverDate)
 }
 
+func wrapNotFoundOrInternal(err error, notFoundMsg, internalMsg string) error {
+	if err == nil {
+		return nil
+	}
+	var appErr *apperrors.AppError
+	if errors.As(err, &appErr) {
+		return appErr
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return apperrors.NewNotFound(notFoundMsg)
+	}
+	return apperrors.NewInternal(err, internalMsg)
+}
+
+func validateLHPItems(items []CreateLHPItemInput) error {
+	if len(items) == 0 {
+		return apperrors.NewBadRequest("Gagal menyimpan. Minimal harus ada 1 item produk.")
+	}
+	for i, it := range items {
+		suffix := ""
+		if len(items) > 1 {
+			suffix = fmt.Sprintf(" pada item #%d", i+1)
+		}
+		if strings.TrimSpace(it.ProductName) == "" {
+			return apperrors.NewBadRequest("Gagal menyimpan. Nama produk" + suffix + " wajib diisi.")
+		}
+		if strings.TrimSpace(it.BatchNo) == "" {
+			return apperrors.NewBadRequest("Gagal menyimpan. Nomor batch" + suffix + " wajib diisi.")
+		}
+		if it.UnitPcs <= 0 {
+			return apperrors.NewBadRequest("Gagal menyimpan. Unit (Pcs)" + suffix + " masih 0. Jumlah unit harus lebih dari 0.")
+		}
+		if it.WeightPerPackKg <= 0 {
+			return apperrors.NewBadRequest("Gagal menyimpan. Berat per kemasan (Kg)" + suffix + " harus lebih dari 0.")
+		}
+		if it.RemainingStockKg < 0 {
+			return apperrors.NewBadRequest("Gagal menyimpan. Sisa bahan (Kg)" + suffix + " tidak boleh bernilai negatif.")
+		}
+	}
+	return nil
+}
+
+func validateLSTItems(items []CreateLSTItemInput) error {
+	if len(items) == 0 {
+		return apperrors.NewBadRequest("Gagal menyimpan. Minimal harus ada 1 item barang serah terima.")
+	}
+	for i, it := range items {
+		suffix := ""
+		if len(items) > 1 {
+			suffix = fmt.Sprintf(" pada item #%d", i+1)
+		}
+		if strings.TrimSpace(it.ItemName) == "" {
+			return apperrors.NewBadRequest("Gagal menyimpan. Nama barang" + suffix + " wajib diisi.")
+		}
+		if it.QuantityPcs <= 0 {
+			return apperrors.NewBadRequest("Gagal menyimpan. Jumlah (Pcs)" + suffix + " masih 0. Jumlah harus lebih dari 0.")
+		}
+		if it.UnitKg <= 0 {
+			return apperrors.NewBadRequest("Gagal menyimpan. Berat total (Kg)" + suffix + " harus lebih dari 0.")
+		}
+	}
+	return nil
+}
+
 // LHP Use Case methods
 func (uc *manufacturingUseCase) CreateLHP(ctx context.Context, input CreateLHPInput) (*domain.ProductionOutputReport, error) {
+	if strings.TrimSpace(input.PackingDate) == "" {
+		return nil, apperrors.NewBadRequest("Gagal menyimpan. Tanggal packing wajib diisi.")
+	}
+	if err := validateLHPItems(input.Items); err != nil {
+		return nil, err
+	}
+
 	reportNo, err := uc.generateLHPNumber(ctx, input.PackingDate)
 	if err != nil {
-		return nil, fmt.Errorf("failed to generate LHP number: %w", err)
+		return nil, apperrors.NewInternal(err, "failed to generate LHP number")
 	}
 
 	fairtrade := input.FairtradeStatus
@@ -191,24 +266,37 @@ func (uc *manufacturingUseCase) CreateLHP(ctx context.Context, input CreateLHPIn
 	}
 
 	if err := uc.repo.CreateLHP(ctx, report); err != nil {
-		return nil, fmt.Errorf("failed to create LHP: %w", err)
+		return nil, apperrors.NewInternal(err, "failed to create LHP")
 	}
 
 	return report, nil
 }
 
 func (uc *manufacturingUseCase) GetLHP(ctx context.Context, id uuid.UUID) (*domain.ProductionOutputReport, error) {
-	return uc.repo.GetLHPByID(ctx, id)
+	rep, err := uc.repo.GetLHPByID(ctx, id)
+	if err != nil {
+		return nil, wrapNotFoundOrInternal(err, "Laporan Hasil Produksi tidak ditemukan.", "failed to get LHP")
+	}
+	return rep, nil
 }
 
 func (uc *manufacturingUseCase) ListLHP(ctx context.Context, orderID *uuid.UUID, batchNo, status string) ([]domain.ProductionOutputReport, error) {
-	return uc.repo.ListLHP(ctx, orderID, batchNo, status)
+	reps, err := uc.repo.ListLHP(ctx, orderID, batchNo, status)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "failed to list LHP")
+	}
+	return reps, nil
 }
 
 func (uc *manufacturingUseCase) UpdateLHP(ctx context.Context, id uuid.UUID, input UpdateLHPInput) (*domain.ProductionOutputReport, error) {
 	existing, err := uc.repo.GetLHPByID(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, wrapNotFoundOrInternal(err, "Laporan Hasil Produksi tidak ditemukan.", "failed to get LHP")
+	}
+	if len(input.Items) > 0 {
+		if err := validateLHPItems(input.Items); err != nil {
+			return nil, err
+		}
 	}
 
 	if input.FairtradeStatus != "" {
@@ -288,21 +376,31 @@ func (uc *manufacturingUseCase) UpdateLHP(ctx context.Context, id uuid.UUID, inp
 	existing.UpdatedAt = time.Now()
 
 	if err := uc.repo.UpdateLHP(ctx, existing); err != nil {
-		return nil, fmt.Errorf("failed to update LHP: %w", err)
+		return nil, apperrors.NewInternal(err, "failed to update LHP")
 	}
 
 	return existing, nil
 }
 
 func (uc *manufacturingUseCase) DeleteLHP(ctx context.Context, id uuid.UUID) error {
-	return uc.repo.DeleteLHP(ctx, id)
+	if err := uc.repo.DeleteLHP(ctx, id); err != nil {
+		return wrapNotFoundOrInternal(err, "Laporan Hasil Produksi tidak ditemukan.", "failed to delete LHP")
+	}
+	return nil
 }
 
 // LST Use Case methods
 func (uc *manufacturingUseCase) CreateLST(ctx context.Context, input CreateLSTInput) (*domain.HandoverReport, error) {
+	if strings.TrimSpace(input.HandoverDate) == "" {
+		return nil, apperrors.NewBadRequest("Gagal menyimpan. Tanggal serah terima wajib diisi.")
+	}
+	if err := validateLSTItems(input.Items); err != nil {
+		return nil, err
+	}
+
 	reportNo, err := uc.generateLSTNumber(ctx, input.HandoverDate)
 	if err != nil {
-		return nil, fmt.Errorf("failed to generate LST number: %w", err)
+		return nil, apperrors.NewInternal(err, "failed to generate LST number")
 	}
 
 	fairtrade := input.FairtradeStatus
@@ -369,24 +467,37 @@ func (uc *manufacturingUseCase) CreateLST(ctx context.Context, input CreateLSTIn
 	}
 
 	if err := uc.repo.CreateLST(ctx, report); err != nil {
-		return nil, fmt.Errorf("failed to create LST: %w", err)
+		return nil, apperrors.NewInternal(err, "failed to create LST")
 	}
 
 	return report, nil
 }
 
 func (uc *manufacturingUseCase) GetLST(ctx context.Context, id uuid.UUID) (*domain.HandoverReport, error) {
-	return uc.repo.GetLSTByID(ctx, id)
+	rep, err := uc.repo.GetLSTByID(ctx, id)
+	if err != nil {
+		return nil, wrapNotFoundOrInternal(err, "Laporan Serah Terima tidak ditemukan.", "failed to get LST")
+	}
+	return rep, nil
 }
 
 func (uc *manufacturingUseCase) ListLST(ctx context.Context, lhpID *uuid.UUID, batchNo, status string) ([]domain.HandoverReport, error) {
-	return uc.repo.ListLST(ctx, lhpID, batchNo, status)
+	reps, err := uc.repo.ListLST(ctx, lhpID, batchNo, status)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "failed to list LST")
+	}
+	return reps, nil
 }
 
 func (uc *manufacturingUseCase) UpdateLST(ctx context.Context, id uuid.UUID, input UpdateLSTInput) (*domain.HandoverReport, error) {
 	existing, err := uc.repo.GetLSTByID(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, wrapNotFoundOrInternal(err, "Laporan Serah Terima tidak ditemukan.", "failed to get LST")
+	}
+	if len(input.Items) > 0 {
+		if err := validateLSTItems(input.Items); err != nil {
+			return nil, err
+		}
 	}
 
 	if input.FairtradeStatus != "" {
@@ -453,7 +564,7 @@ func (uc *manufacturingUseCase) UpdateLST(ctx context.Context, id uuid.UUID, inp
 	existing.UpdatedAt = time.Now()
 
 	if err := uc.repo.UpdateLST(ctx, existing); err != nil {
-		return nil, fmt.Errorf("failed to update LST: %w", err)
+		return nil, apperrors.NewInternal(err, "failed to update LST")
 	}
 
 	return existing, nil
@@ -462,7 +573,7 @@ func (uc *manufacturingUseCase) UpdateLST(ctx context.Context, id uuid.UUID, inp
 func (uc *manufacturingUseCase) VerifyLSTByQC(ctx context.Context, id uuid.UUID, qcName string) (*domain.HandoverReport, error) {
 	existing, err := uc.repo.GetLSTByID(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, wrapNotFoundOrInternal(err, "Laporan Serah Terima tidak ditemukan.", "failed to get LST")
 	}
 	today := time.Now().Format("2006-01-02")
 	existing.VerifiedByQC = qcName
@@ -471,7 +582,7 @@ func (uc *manufacturingUseCase) VerifyLSTByQC(ctx context.Context, id uuid.UUID,
 	existing.UpdatedAt = time.Now()
 
 	if err := uc.repo.UpdateLST(ctx, existing); err != nil {
-		return nil, err
+		return nil, apperrors.NewInternal(err, "failed to verify LST")
 	}
 	return existing, nil
 }
@@ -479,7 +590,7 @@ func (uc *manufacturingUseCase) VerifyLSTByQC(ctx context.Context, id uuid.UUID,
 func (uc *manufacturingUseCase) AcceptLSTByWarehouse(ctx context.Context, id uuid.UUID, warehouseName string) (*domain.HandoverReport, error) {
 	existing, err := uc.repo.GetLSTByID(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, wrapNotFoundOrInternal(err, "Laporan Serah Terima tidak ditemukan.", "failed to get LST")
 	}
 	today := time.Now().Format("2006-01-02")
 	existing.ReceivedByWarehouse = warehouseName
@@ -488,20 +599,29 @@ func (uc *manufacturingUseCase) AcceptLSTByWarehouse(ctx context.Context, id uui
 	existing.UpdatedAt = time.Now()
 
 	if err := uc.repo.UpdateLST(ctx, existing); err != nil {
-		return nil, err
+		return nil, apperrors.NewInternal(err, "failed to accept LST by warehouse")
 	}
 	return existing, nil
 }
 
 func (uc *manufacturingUseCase) DeleteLST(ctx context.Context, id uuid.UUID) error {
-	return uc.repo.DeleteLST(ctx, id)
+	if err := uc.repo.DeleteLST(ctx, id); err != nil {
+		return wrapNotFoundOrInternal(err, "Laporan Serah Terima tidak ditemukan.", "failed to delete LST")
+	}
+	return nil
 }
 
 // Generate LST from existing LHP
 func (uc *manufacturingUseCase) GenerateLSTFromLHP(ctx context.Context, lhpID uuid.UUID, createdBy string) (*domain.HandoverReport, error) {
 	lhp, err := uc.repo.GetLHPByID(ctx, lhpID)
 	if err != nil {
-		return nil, fmt.Errorf("LHP not found: %w", err)
+		return nil, wrapNotFoundOrInternal(err, "Laporan Hasil Produksi tidak ditemukan.", "failed to get LHP")
+	}
+	if lhp.Status == "transferred" {
+		return nil, apperrors.NewConflict("Laporan Hasil Produksi ini sudah diserahterimakan ke LST.")
+	}
+	if len(lhp.Items) == 0 {
+		return nil, apperrors.NewBadRequest("Tidak dapat membuat LST karena LHP tidak memiliki item barang.")
 	}
 
 	var items []CreateLSTItemInput

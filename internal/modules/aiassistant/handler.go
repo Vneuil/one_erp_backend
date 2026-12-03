@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 
@@ -185,7 +186,8 @@ func (h *Handler) Chat(c *fiber.Ctx) error {
 	}
 	reply, err := Complete(c.UserContext(), s.Provider, s.Model, key, system, in.Messages, tools, exec)
 	if err != nil {
-		return apperrors.NewBadRequest(err.Error())
+		slog.Warn("AI assistant completion failed", "provider", s.Provider, "error", err)
+		return apperrors.NewServiceUnavailable("Asisten AI sedang tidak dapat merespons. Periksa pengaturan koneksi AI atau coba lagi beberapa saat.")
 	}
 	return response.OK(c, "OK", fiber.Map{"reply": reply})
 }

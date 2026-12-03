@@ -24,7 +24,7 @@ type Module struct {
 func requireInternalToken(expectedToken string) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		if expectedToken == "" {
-			return apperrors.NewServiceUnavailable("Internal provisioning is not configured (INTERNAL_PROVISIONING_TOKEN missing)")
+			return apperrors.NewServiceUnavailable("Layanan provisioning internal belum dikonfigurasi. Silakan hubungi administrator.")
 		}
 		if c.Get("X-Internal-Token") != expectedToken {
 			return apperrors.NewUnauthorized("Invalid internal token")

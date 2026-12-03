@@ -214,7 +214,7 @@ func (uc *posUseCase) Checkout(ctx context.Context, dto CheckoutDTO) (*POSTransa
 			uc.compensate(ctx, warehouse, taken, orderNo)
 			order.Status, order.PaymentStatus = "Cancelled", "Unpaid"
 			_ = uc.salesRepo.UpdateOrder(ctx, order)
-			return nil, apperrors.NewBadRequest("The sale could not be completed and stock was restored: " + err.Error())
+			return nil, apperrors.NewBadRequest("Transaksi penjualan dibatalkan dan stok dikembalikan: " + apperrors.SafeMessage(err, "stok produk tidak mencukupi"))
 		}
 		taken = append(taken, l)
 	}
