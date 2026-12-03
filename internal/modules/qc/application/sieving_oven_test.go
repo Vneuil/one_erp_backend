@@ -326,6 +326,88 @@ func TestMagnetTrapCMT_GaussThreshold(t *testing.T) {
 	}
 }
 
+func TestMagnetTrapCMT_DynamicGaussPoints(t *testing.T) {
+	repo := newMockSievingOvenRepo()
+	uc := NewQCUseCase(repo)
+	ctx := context.Background()
+
+	// 1. Single point
+	single, err := uc.CreateMagnetTrapLog(ctx, CreateMagnetTrapLogDTO{
+		MachineNo:      "Mesin Ayak 01",
+		CheckDate:      "2026-03-02",
+		Room:           "Ayak Mentah",
+		PICResponsible: "Mandor Ayak",
+		PICName:        "Operator 1",
+		GaussPoints:    []float64{710},
+	})
+	if err != nil {
+		t.Fatalf("error creating single-point magnet trap log: %v", err)
+	}
+	if single.GaussAverage != 710 {
+		t.Errorf("expected GaussAverage 710, got %v", single.GaussAverage)
+	}
+	if !single.IsPowerSufficient {
+		t.Errorf("expected IsPowerSufficient true, got false")
+	}
+	if len(single.GaussPoints) != 1 || single.GaussPoint1 != 710 || single.GaussPoint2 != 0 || single.GaussPoint3 != 0 {
+		t.Errorf("unexpected gauss points/legacy sync: %+v", single)
+	}
+
+	// 2. Three equal points
+	three, err := uc.CreateMagnetTrapLog(ctx, CreateMagnetTrapLogDTO{
+		MachineNo:      "Mesin Ayak 01",
+		CheckDate:      "2026-03-02",
+		Room:           "Ayak Mentah",
+		PICResponsible: "Mandor Ayak",
+		PICName:        "Operator 1",
+		GaussPoints:    []float64{710, 710, 710},
+	})
+	if err != nil {
+		t.Fatalf("error creating 3-point magnet trap log: %v", err)
+	}
+	if three.GaussAverage != 710 || !three.IsPowerSufficient {
+		t.Errorf("expected avg 710 and sufficient=true, got avg=%v sufficient=%v", three.GaussAverage, three.IsPowerSufficient)
+	}
+
+	// 3. Five points
+	five, err := uc.CreateMagnetTrapLog(ctx, CreateMagnetTrapLogDTO{
+		MachineNo:      "Mesin Ayak 01",
+		CheckDate:      "2026-03-02",
+		Room:           "Ayak Mentah",
+		PICResponsible: "Mandor Ayak",
+		PICName:        "Operator 1",
+		GaussPoints:    []float64{710, 720, 730, 740, 750},
+	})
+	if err != nil {
+		t.Fatalf("error creating 5-point magnet trap log: %v", err)
+	}
+	if five.GaussAverage != 730 || !five.IsPowerSufficient || len(five.GaussPoints) != 5 {
+		t.Errorf("expected avg 730, sufficient=true, len=5; got avg=%v sufficient=%v len=%d", five.GaussAverage, five.IsPowerSufficient, len(five.GaussPoints))
+	}
+
+	// 4. Four points with 4th point < 700
+	fourLow, err := uc.CreateMagnetTrapLog(ctx, CreateMagnetTrapLogDTO{
+		MachineNo:      "Mesin Ayak 01",
+		CheckDate:      "2026-03-02",
+		Room:           "Ayak Mentah",
+		PICResponsible: "Mandor Ayak",
+		PICName:        "Operator 1",
+		GaussPoints:    []float64{720, 710, 715, 680},
+	})
+	if err != nil {
+		t.Fatalf("error creating 4-point low magnet trap log: %v", err)
+	}
+	if fourLow.GaussAverage != 706.25 {
+		t.Errorf("expected GaussAverage 706.25, got %v", fourLow.GaussAverage)
+	}
+	if fourLow.IsPowerSufficient {
+		t.Errorf("expected IsPowerSufficient false, got true")
+	}
+	if fourLow.OverallStatus != "warning" {
+		t.Errorf("expected OverallStatus warning, got %s", fourLow.OverallStatus)
+	}
+}
+
 func TestMeshBoltMNM_BoltCountIntegrity(t *testing.T) {
 	repo := newMockSievingOvenRepo()
 	uc := NewQCUseCase(repo)

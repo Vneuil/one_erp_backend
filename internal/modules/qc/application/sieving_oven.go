@@ -263,6 +263,47 @@ func (uc *qcUseCase) DeleteSievingLog(ctx context.Context, id uuid.UUID) error {
 // Magnet Trap (CMT — Form QC-038-CMT)
 // ─────────────────────────────────────────────────────────────────────────────
 
+func calculateMagnetTrapGauss(points []float64) (float64, bool) {
+	if len(points) == 0 {
+		return 0, false
+	}
+	var sum float64
+	powerSufficient := true
+	for _, p := range points {
+		sum += p
+		if p < 700.0 {
+			powerSufficient = false
+		}
+	}
+	avg := math.Round((sum/float64(len(points)))*100) / 100
+	return avg, powerSufficient
+}
+
+func syncLegacyGaussPoints(item *domain.MagnetTrapLog, points []float64) {
+	copied := make([]float64, len(points))
+	copy(copied, points)
+	item.GaussPoints = copied
+
+	item.GaussPoint1 = 0
+	item.GaussPoint2 = 0
+	item.GaussPoint3 = 0
+	if len(copied) > 0 {
+		item.GaussPoint1 = copied[0]
+	}
+	if len(copied) > 1 {
+		item.GaussPoint2 = copied[1]
+	}
+	if len(copied) > 2 {
+		item.GaussPoint3 = copied[2]
+	}
+}
+
+func ensureMagnetTrapGaussPoints(item *domain.MagnetTrapLog) {
+	if len(item.GaussPoints) == 0 {
+		item.GaussPoints = []float64{item.GaussPoint1, item.GaussPoint2, item.GaussPoint3}
+	}
+}
+
 func (uc *qcUseCase) CreateMagnetTrapLog(ctx context.Context, dto CreateMagnetTrapLogDTO) (*domain.MagnetTrapLog, error) {
 	if strings.TrimSpace(dto.MachineNo) == "" {
 		return nil, apperrors.NewBadRequest("Nomor mesin wajib diisi")
@@ -298,11 +339,15 @@ func (uc *qcUseCase) CreateMagnetTrapLog(ctx context.Context, dto CreateMagnetTr
 	}
 
 	// Gauss meter calculations (mT)
-	avg := (dto.GaussPoint1 + dto.GaussPoint2 + dto.GaussPoint3) / 3.0
-	avg = math.Round(avg*100) / 100
+	var points []float64
+	if len(dto.GaussPoints) > 0 {
+		points = make([]float64, len(dto.GaussPoints))
+		copy(points, dto.GaussPoints)
+	} else {
+		points = []float64{dto.GaussPoint1, dto.GaussPoint2, dto.GaussPoint3}
+	}
 
-	// Critical Threshold: Standard >= 700 mT (>= 7000 Gauss). If any point < 700, alert!
-	powerSufficient := dto.GaussPoint1 >= 700.0 && dto.GaussPoint2 >= 700.0 && dto.GaussPoint3 >= 700.0
+	avg, powerSufficient := calculateMagnetTrapGauss(points)
 
 	status := "cleared"
 	if !powerSufficient {
@@ -328,9 +373,6 @@ func (uc *qcUseCase) CreateMagnetTrapLog(ctx context.Context, dto CreateMagnetTr
 		ProductionStepID:   dto.ProductionStepID,
 		BatchNo:            dto.BatchNo,
 		IsClean:            isClean,
-		GaussPoint1:        dto.GaussPoint1,
-		GaussPoint2:        dto.GaussPoint2,
-		GaussPoint3:        dto.GaussPoint3,
 		GaussAverage:       avg,
 		IsPowerSufficient:  powerSufficient,
 		ForeignMatterFound: dto.ForeignMatterFound,
@@ -344,6 +386,7 @@ func (uc *qcUseCase) CreateMagnetTrapLog(ctx context.Context, dto CreateMagnetTr
 		OverallStatus:      status,
 		Notes:              dto.Notes,
 	}
+	syncLegacyGaussPoints(item, points)
 
 	if err := uc.repo.CreateMagnetTrapLog(ctx, item); err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal mencatat pemakaian magnet trap")
@@ -382,6 +425,7 @@ func (uc *qcUseCase) GetMagnetTrapLogByID(ctx context.Context, id uuid.UUID) (*d
 	if err != nil {
 		return nil, apperrors.NewNotFound("Data pemakaian magnet trap tidak ditemukan")
 	}
+	ensureMagnetTrapGaussPoints(item)
 	return item, nil
 }
 
@@ -389,6 +433,9 @@ func (uc *qcUseCase) ListMagnetTrapLogs(ctx context.Context, month string, room 
 	list, err := uc.repo.ListMagnetTrapLogs(ctx, month, room, machineNo)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal mengambil daftar pemakaian magnet trap")
+	}
+	for i := range list {
+		ensureMagnetTrapGaussPoints(&list[i])
 	}
 	return list, nil
 }
@@ -426,19 +473,32 @@ func (uc *qcUseCase) UpdateMagnetTrapLog(ctx context.Context, id uuid.UUID, dto 
 	if dto.IsClean != nil {
 		item.IsClean = *dto.IsClean
 	}
-	if dto.GaussPoint1 != nil {
-		item.GaussPoint1 = *dto.GaussPoint1
-	}
-	if dto.GaussPoint2 != nil {
-		item.GaussPoint2 = *dto.GaussPoint2
-	}
-	if dto.GaussPoint3 != nil {
-		item.GaussPoint3 = *dto.GaussPoint3
+	if len(dto.GaussPoints) > 0 {
+		syncLegacyGaussPoints(item, dto.GaussPoints)
+	} else if dto.GaussPoint1 != nil || dto.GaussPoint2 != nil || dto.GaussPoint3 != nil {
+		if dto.GaussPoint1 != nil {
+			item.GaussPoint1 = *dto.GaussPoint1
+		}
+		if dto.GaussPoint2 != nil {
+			item.GaussPoint2 = *dto.GaussPoint2
+		}
+		if dto.GaussPoint3 != nil {
+			item.GaussPoint3 = *dto.GaussPoint3
+		}
+		if len(item.GaussPoints) >= 3 {
+			item.GaussPoints[0] = item.GaussPoint1
+			item.GaussPoints[1] = item.GaussPoint2
+			item.GaussPoints[2] = item.GaussPoint3
+		} else {
+			item.GaussPoints = []float64{item.GaussPoint1, item.GaussPoint2, item.GaussPoint3}
+		}
 	}
 
-	avg := (item.GaussPoint1 + item.GaussPoint2 + item.GaussPoint3) / 3.0
-	item.GaussAverage = math.Round(avg*100) / 100
-	item.IsPowerSufficient = item.GaussPoint1 >= 700.0 && item.GaussPoint2 >= 700.0 && item.GaussPoint3 >= 700.0
+	effectivePoints := item.GaussPoints
+	if len(effectivePoints) == 0 {
+		effectivePoints = []float64{item.GaussPoint1, item.GaussPoint2, item.GaussPoint3}
+	}
+	item.GaussAverage, item.IsPowerSufficient = calculateMagnetTrapGauss(effectivePoints)
 
 	if dto.ForeignMatterFound != "" {
 		item.ForeignMatterFound = dto.ForeignMatterFound

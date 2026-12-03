@@ -571,10 +571,11 @@ type CreateMagnetTrapLogDTO struct {
 	ProductionStepID  *uuid.UUID `json:"productionStepId,omitempty"`
 	BatchNo           string     `json:"batchNo,omitempty"`
 
-	IsClean            *bool   `json:"isClean,omitempty"`
-	GaussPoint1        float64 `json:"gaussPoint1"`
-	GaussPoint2        float64 `json:"gaussPoint2"`
-	GaussPoint3        float64 `json:"gaussPoint3"`
+	IsClean            *bool     `json:"isClean,omitempty"`
+	GaussPoint1        float64   `json:"gaussPoint1"`
+	GaussPoint2        float64   `json:"gaussPoint2"`
+	GaussPoint3        float64   `json:"gaussPoint3"`
+	GaussPoints        []float64 `json:"gaussPoints,omitempty"`
 	ForeignMatterFound string  `json:"foreignMatterFound,omitempty"`
 	Issues             string  `json:"issues,omitempty"`
 	ActionTaken        string  `json:"actionTaken,omitempty"`
@@ -595,10 +596,11 @@ type UpdateMagnetTrapLogDTO struct {
 	ProductionStepID  *uuid.UUID `json:"productionStepId,omitempty"`
 	BatchNo           string     `json:"batchNo,omitempty"`
 
-	IsClean            *bool   `json:"isClean,omitempty"`
-	GaussPoint1        *float64 `json:"gaussPoint1,omitempty"`
-	GaussPoint2        *float64 `json:"gaussPoint2,omitempty"`
-	GaussPoint3        *float64 `json:"gaussPoint3,omitempty"`
+	IsClean            *bool     `json:"isClean,omitempty"`
+	GaussPoint1        *float64  `json:"gaussPoint1,omitempty"`
+	GaussPoint2        *float64  `json:"gaussPoint2,omitempty"`
+	GaussPoint3        *float64  `json:"gaussPoint3,omitempty"`
+	GaussPoints        []float64 `json:"gaussPoints,omitempty"`
 	ForeignMatterFound string   `json:"foreignMatterFound,omitempty"`
 	Issues             string   `json:"issues,omitempty"`
 	ActionTaken        string   `json:"actionTaken,omitempty"`

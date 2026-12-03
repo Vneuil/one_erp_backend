@@ -356,12 +356,13 @@ type MagnetTrapLog struct {
 	BatchNo            string     `gorm:"type:varchar(100);index" json:"batchNo,omitempty"`
 
 	// Evaluasi Magnet
-	IsClean            bool    `gorm:"not null;default:true" json:"isClean"` // true (√ bersih), false (x kotor)
-	GaussPoint1        float64 `gorm:"type:decimal(8,2);not null;default:0" json:"gaussPoint1"` // mT
-	GaussPoint2        float64 `gorm:"type:decimal(8,2);not null;default:0" json:"gaussPoint2"` // mT
-	GaussPoint3        float64 `gorm:"type:decimal(8,2);not null;default:0" json:"gaussPoint3"` // mT
-	GaussAverage       float64 `gorm:"type:decimal(8,2);not null;default:0" json:"gaussAverage"` // mT
-	IsPowerSufficient  bool    `gorm:"not null;default:true" json:"isPowerSufficient"` // true jika >= 700 mT
+	IsClean            bool      `gorm:"not null;default:true" json:"isClean"` // true (√ bersih), false (x kotor)
+	GaussPoint1        float64   `gorm:"type:decimal(8,2);not null;default:0" json:"gaussPoint1"` // mT
+	GaussPoint2        float64   `gorm:"type:decimal(8,2);not null;default:0" json:"gaussPoint2"` // mT
+	GaussPoint3        float64   `gorm:"type:decimal(8,2);not null;default:0" json:"gaussPoint3"` // mT
+	GaussPoints        []float64 `gorm:"type:text;serializer:json" json:"gaussPoints,omitempty"`
+	GaussAverage       float64   `gorm:"type:decimal(8,2);not null;default:0" json:"gaussAverage"` // mT
+	IsPowerSufficient  bool      `gorm:"not null;default:true" json:"isPowerSufficient"` // true jika >= 700 mT
 
 	ForeignMatterFound string     `gorm:"type:text" json:"foreignMatterFound,omitempty"`
 	Issues             string     `gorm:"type:text" json:"issues,omitempty"`
