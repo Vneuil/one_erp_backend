@@ -901,6 +901,7 @@ func mapPackagingCheckToDTO(c *domain.PackagingQualityCheck) PackagingCheckRespo
 	return PackagingCheckResponseDTO{
 		ID:              c.ID,
 		DocumentNo:      c.DocumentNo,
+		FairtradeStatus: c.FairtradeStatus,
 		CheckMonth:      c.CheckMonth,
 		GoodsReceiptID:  c.GoodsReceiptID,
 		LBMNo:           c.LBMNo,
@@ -916,6 +917,7 @@ func mapPackagingCheckToDTO(c *domain.PackagingQualityCheck) PackagingCheckRespo
 		SampleQty:       c.SampleQty,
 		PassedQty:       c.PassedQty,
 		PassedCondition: c.PassedCondition,
+		PassedSpec:      c.PassedSpec,
 		FailedQty:       c.FailedQty,
 		FailedCondition: c.FailedCondition,
 		OverallStatus:   c.OverallStatus,
@@ -935,8 +937,8 @@ func mapPackagingCheckToDTO(c *domain.PackagingQualityCheck) PackagingCheckRespo
 }
 
 func (uc *qcUseCase) CreatePackagingCheck(ctx context.Context, dto CreatePackagingCheckDTO) (*PackagingCheckResponseDTO, error) {
-	if strings.TrimSpace(dto.CheckMonth) == "" || strings.TrimSpace(dto.SupplierName) == "" || strings.TrimSpace(dto.ItemName) == "" {
-		return nil, apperrors.NewBadRequest("Bulan, supplier, dan nama barang wajib diisi")
+	if strings.TrimSpace(dto.CheckMonth) == "" || strings.TrimSpace(dto.SupplierName) == "" || strings.TrimSpace(dto.ItemName) == "" || strings.TrimSpace(dto.MaterialType) == "" {
+		return nil, apperrors.NewBadRequest("Bulan, supplier, nama barang, dan jenis bahan wajib diisi")
 	}
 
 	overallStatus := computePBKStatus(dto.PassedQty, dto.FailedQty)
@@ -957,29 +959,31 @@ func (uc *qcUseCase) CreatePackagingCheck(ctx context.Context, dto CreatePackagi
 	check := &domain.PackagingQualityCheck{
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
-		CheckMonth:      dto.CheckMonth,
-		GoodsReceiptID:  dto.GoodsReceiptID,
-		LBMNo:           dto.LBMNo,
-		CheckDate:       dto.CheckDate,
-		SupplierID:      dto.SupplierID,
-		SupplierName:    dto.SupplierName,
-		ItemName:        dto.ItemName,
-		ItemCode:        dto.ItemCode,
-		MaterialType:    dto.MaterialType,
-		BaseColor:       dto.BaseColor,
-		Dimension:       dto.Dimension,
-		TotalQty:        dto.TotalQty,
-		SampleQty:       dto.SampleQty,
-		PassedQty:       dto.PassedQty,
-		PassedCondition: dto.PassedCondition,
-		FailedQty:       dto.FailedQty,
-		FailedCondition: dto.FailedCondition,
-		OverallStatus:   overallStatus,
-		QCName:          dto.QCName,
-		QCDate:          qcDate,
-		QAName:          dto.QAName,
-		QADate:          qaDate,
-		Notes:           dto.Notes,
+		FairtradeStatus:    strings.TrimSpace(dto.FairtradeStatus),
+		CheckMonth:         dto.CheckMonth,
+		GoodsReceiptID:     dto.GoodsReceiptID,
+		LBMNo:              dto.LBMNo,
+		CheckDate:          dto.CheckDate,
+		SupplierID:         dto.SupplierID,
+		SupplierName:       dto.SupplierName,
+		ItemName:           dto.ItemName,
+		ItemCode:           dto.ItemCode,
+		MaterialType:       strings.TrimSpace(dto.MaterialType),
+		BaseColor:          dto.BaseColor,
+		Dimension:          dto.Dimension,
+		TotalQty:           dto.TotalQty,
+		SampleQty:          dto.SampleQty,
+		PassedQty:          dto.PassedQty,
+		PassedCondition:    dto.PassedCondition,
+		PassedSpec:         strings.TrimSpace(dto.PassedSpec),
+		FailedQty:          dto.FailedQty,
+		FailedCondition:    dto.FailedCondition,
+		OverallStatus:      overallStatus,
+		QCName:             dto.QCName,
+		QCDate:             qcDate,
+		QAName:             dto.QAName,
+		QADate:             qaDate,
+		Notes:              dto.Notes,
 	}
 
 	if err := uc.repo.CreatePackagingCheck(ctx, check); err != nil {
@@ -1049,6 +1053,9 @@ func (uc *qcUseCase) UpdatePackagingCheck(ctx context.Context, id uuid.UUID, dto
 		return nil, err
 	}
 
+	if dto.FairtradeStatus != nil {
+		check.FairtradeStatus = strings.TrimSpace(*dto.FairtradeStatus)
+	}
 	if dto.CheckMonth != "" {
 		check.CheckMonth = dto.CheckMonth
 	}
@@ -1073,8 +1080,8 @@ func (uc *qcUseCase) UpdatePackagingCheck(ctx context.Context, id uuid.UUID, dto
 	if dto.ItemCode != "" {
 		check.ItemCode = dto.ItemCode
 	}
-	if dto.MaterialType != "" {
-		check.MaterialType = dto.MaterialType
+	if strings.TrimSpace(dto.MaterialType) != "" {
+		check.MaterialType = strings.TrimSpace(dto.MaterialType)
 	}
 	if dto.BaseColor != "" {
 		check.BaseColor = dto.BaseColor
@@ -1090,6 +1097,9 @@ func (uc *qcUseCase) UpdatePackagingCheck(ctx context.Context, id uuid.UUID, dto
 	}
 	check.PassedQty = dto.PassedQty
 	check.PassedCondition = dto.PassedCondition
+	if dto.PassedSpec != nil {
+		check.PassedSpec = strings.TrimSpace(*dto.PassedSpec)
+	}
 	check.FailedQty = dto.FailedQty
 	check.FailedCondition = dto.FailedCondition
 	check.OverallStatus = computePBKStatus(check.PassedQty, check.FailedQty)

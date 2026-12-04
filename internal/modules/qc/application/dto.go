@@ -201,6 +201,7 @@ type UpdatePreOpCheckDTO struct {
 // ─── PBK (Packaging Quality Check) DTOs ──────────────────────────────────────
 
 type CreatePackagingCheckDTO struct {
+	FairtradeStatus string     `json:"fairtradeStatus,omitempty"` // FAIRTRADE, NON FAIRTRADE, or empty
 	CheckMonth      string     `json:"checkMonth" validate:"required"` // YYYY-MM
 	GoodsReceiptID  *uuid.UUID `json:"goodsReceiptId,omitempty"`
 	LBMNo           string     `json:"lbmNo,omitempty"`
@@ -209,13 +210,14 @@ type CreatePackagingCheckDTO struct {
 	SupplierName    string     `json:"supplierName" validate:"required"`
 	ItemName        string     `json:"itemName" validate:"required"`
 	ItemCode        string     `json:"itemCode,omitempty"`
-	MaterialType    string     `json:"materialType" validate:"required"` // plastik, kardus, jerigen, pallet_plastik, pallet_kayu
+	MaterialType    string     `json:"materialType" validate:"required"` // freetext
 	BaseColor       string     `json:"baseColor,omitempty"`
 	Dimension       string     `json:"dimension,omitempty"`
 	TotalQty        int        `json:"totalQty" validate:"required,min=1"`
 	SampleQty       int        `json:"sampleQty" validate:"required,min=1"`
 	PassedQty       int        `json:"passedQty"`
 	PassedCondition string     `json:"passedCondition,omitempty"`
+	PassedSpec      string     `json:"passedSpec,omitempty"`
 	FailedQty       int        `json:"failedQty"`
 	FailedCondition string     `json:"failedCondition,omitempty"`
 	QCName          string     `json:"qcName,omitempty"`
@@ -224,6 +226,7 @@ type CreatePackagingCheckDTO struct {
 }
 
 type UpdatePackagingCheckDTO struct {
+	FairtradeStatus *string    `json:"fairtradeStatus,omitempty"`
 	CheckMonth      string     `json:"checkMonth,omitempty"`
 	GoodsReceiptID  *uuid.UUID `json:"goodsReceiptId,omitempty"`
 	LBMNo           string     `json:"lbmNo,omitempty"`
@@ -239,6 +242,7 @@ type UpdatePackagingCheckDTO struct {
 	SampleQty       int        `json:"sampleQty,omitempty"`
 	PassedQty       int        `json:"passedQty"`
 	PassedCondition string     `json:"passedCondition,omitempty"`
+	PassedSpec      *string    `json:"passedSpec,omitempty"`
 	FailedQty       int        `json:"failedQty"`
 	FailedCondition string     `json:"failedCondition,omitempty"`
 	QCName          string     `json:"qcName,omitempty"`
@@ -249,6 +253,7 @@ type UpdatePackagingCheckDTO struct {
 type PackagingCheckResponseDTO struct {
 	ID              uuid.UUID  `json:"id"`
 	DocumentNo      string     `json:"documentNo"`
+	FairtradeStatus string     `json:"fairtradeStatus,omitempty"`
 	CheckMonth      string     `json:"checkMonth"`
 	GoodsReceiptID  *uuid.UUID `json:"goodsReceiptId,omitempty"`
 	LBMNo           string     `json:"lbmNo,omitempty"`
@@ -264,6 +269,7 @@ type PackagingCheckResponseDTO struct {
 	SampleQty       int        `json:"sampleQty"`
 	PassedQty       int        `json:"passedQty"`
 	PassedCondition string     `json:"passedCondition,omitempty"`
+	PassedSpec      string     `json:"passedSpec,omitempty"`
 	FailedQty       int        `json:"failedQty"`
 	FailedCondition string     `json:"failedCondition,omitempty"`
 	OverallStatus   string     `json:"overallStatus"`

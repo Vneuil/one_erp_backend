@@ -158,11 +158,12 @@ func (PreOpSanitationCheck) TableName() string {
 	return "qc_preop_sanitation_checks"
 }
 
-// PackagingQualityCheck records incoming packaging material inspection (QC-003-PBK)
+// PackagingQualityCheck records incoming packaging material inspection (QC-003-PBK Revisi 03)
 type PackagingQualityCheck struct {
 	types.BaseEntity
 	types.DocumentLockFields
 	DocumentNo      string     `gorm:"type:varchar(50);index" json:"documentNo"`
+	FairtradeStatus string     `gorm:"type:varchar(30);default:''" json:"fairtradeStatus,omitempty"` // FAIRTRADE, NON FAIRTRADE, or empty
 	CheckMonth      string     `gorm:"type:varchar(7);not null;index" json:"checkMonth"` // YYYY-MM
 	GoodsReceiptID  *uuid.UUID `gorm:"type:uuid;index" json:"goodsReceiptId,omitempty"`
 	LBMNo           string     `gorm:"type:varchar(50);index" json:"lbmNo,omitempty"`
@@ -171,13 +172,14 @@ type PackagingQualityCheck struct {
 	SupplierName    string     `gorm:"type:varchar(255);not null" json:"supplierName"`
 	ItemName        string     `gorm:"type:varchar(255);not null" json:"itemName"`
 	ItemCode        string     `gorm:"type:varchar(100)" json:"itemCode,omitempty"`
-	MaterialType    string     `gorm:"type:varchar(50);not null" json:"materialType"` // plastik, kardus, jerigen, pallet_plastik, pallet_kayu
+	MaterialType    string     `gorm:"type:varchar(150);not null" json:"materialType"` // freetext: Plastik, Kardus, Jerigen, Pallet, dll.
 	BaseColor       string     `gorm:"type:varchar(100)" json:"baseColor,omitempty"`
 	Dimension       string     `gorm:"type:varchar(100)" json:"dimension,omitempty"`
 	TotalQty        int        `gorm:"not null" json:"totalQty"`
 	SampleQty       int        `gorm:"not null" json:"sampleQty"`
 	PassedQty       int        `gorm:"not null;default:0" json:"passedQty"`
 	PassedCondition string     `gorm:"type:text" json:"passedCondition,omitempty"`
+	PassedSpec      string     `gorm:"type:varchar(150)" json:"passedSpec,omitempty"`
 	FailedQty       int        `gorm:"not null;default:0" json:"failedQty"`
 	FailedCondition string     `gorm:"type:text" json:"failedCondition,omitempty"`
 	OverallStatus   string     `gorm:"type:varchar(20);not null;default:'passed'" json:"overallStatus"` // passed, failed, partial

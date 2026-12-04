@@ -331,3 +331,112 @@ func TestIncomingCheckPBDRev05Lifecycle(t *testing.T) {
 		t.Errorf("expected color score 3 (Dark Brown), got %d / %s", updated.ColorScore, updated.ColorAppearance)
 	}
 }
+
+type mockPBKRepo struct {
+	domain.QCRepository
+	checks map[uuid.UUID]*domain.PackagingQualityCheck
+}
+
+func newMockPBKRepo() *mockPBKRepo {
+	return &mockPBKRepo{checks: make(map[uuid.UUID]*domain.PackagingQualityCheck)}
+}
+
+func (m *mockPBKRepo) CreatePackagingCheck(_ context.Context, check *domain.PackagingQualityCheck) error {
+	if check.ID == uuid.Nil {
+		check.ID = uuid.New()
+	}
+	m.checks[check.ID] = check
+	return nil
+}
+
+func (m *mockPBKRepo) GetPackagingCheckByID(_ context.Context, id uuid.UUID) (*domain.PackagingQualityCheck, error) {
+	return m.checks[id], nil
+}
+
+func (m *mockPBKRepo) ListPackagingChecks(_ context.Context, month string, _ string) ([]domain.PackagingQualityCheck, error) {
+	var out []domain.PackagingQualityCheck
+	for _, c := range m.checks {
+		if month != "" && c.CheckMonth != month {
+			continue
+		}
+		out = append(out, *c)
+	}
+	return out, nil
+}
+
+func (m *mockPBKRepo) UpdatePackagingCheck(_ context.Context, check *domain.PackagingQualityCheck) error {
+	m.checks[check.ID] = check
+	return nil
+}
+
+func (m *mockPBKRepo) CreateBrontolReport(_ context.Context, _ *domain.BrontolReport) error {
+	return nil
+}
+
+func (m *mockPBKRepo) CreateRejectReturnReport(_ context.Context, _ *domain.RejectReturnReport) error {
+	return nil
+}
+
+func TestPackagingCheckPBKRevisi03Lifecycle(t *testing.T) {
+	repo := newMockPBKRepo()
+	uc := NewQCUseCase(repo)
+	ctx := context.Background()
+
+	created, err := uc.CreatePackagingCheck(ctx, CreatePackagingCheckDTO{
+		FairtradeStatus: "NON FAIRTRADE",
+		CheckMonth:      "2026-12",
+		CheckDate:       "2026-12-04",
+		SupplierName:    "PT Kemasan Jaya",
+		ItemName:        "Karung Kraft Liner",
+		ItemCode:        "KMS-KRF-025",
+		MaterialType:    "Kertas Kraft Multiwall + Inner PE",
+		BaseColor:       "Coklat",
+		Dimension:       "45 x 75 cm",
+		TotalQty:        500,
+		SampleQty:       13,
+		PassedQty:       500,
+		PassedCondition: "Bersih, utuh",
+		PassedSpec:      "Sesuai Spek",
+		FailedQty:       0,
+		QCName:          "Adin",
+		QAName:          "Mario",
+	})
+	if err != nil {
+		t.Fatalf("CreatePackagingCheck error: %v", err)
+	}
+	if created.MaterialType != "Kertas Kraft Multiwall + Inner PE" {
+		t.Errorf("expected freetext MaterialType preserved, got %q", created.MaterialType)
+	}
+	if created.PassedSpec != "Sesuai Spek" || created.FairtradeStatus != "NON FAIRTRADE" {
+		t.Errorf("unexpected PassedSpec/FairtradeStatus: %q / %q", created.PassedSpec, created.FairtradeStatus)
+	}
+	if created.LBMNo != "" {
+		t.Errorf("expected empty LBMNo, got %q", created.LBMNo)
+	}
+
+	listed, err := uc.ListPackagingChecks(ctx, "2026-12", "")
+	if err != nil || len(listed) != 1 {
+		t.Fatalf("ListPackagingChecks expected 1, got %d (err=%v)", len(listed), err)
+	}
+
+	newSpec := "Ketebalan 120 gsm OK"
+	newFt := ""
+	updated, err := uc.UpdatePackagingCheck(ctx, created.ID, UpdatePackagingCheckDTO{
+		FairtradeStatus: &newFt,
+		MaterialType:    "Plastik HDPE Food Grade",
+		PassedQty:       495,
+		PassedCondition: "Bersih, utuh",
+		PassedSpec:      &newSpec,
+		FailedQty:       5,
+		FailedCondition: "Sobek bagian lipatan",
+	})
+	if err != nil {
+		t.Fatalf("UpdatePackagingCheck error: %v", err)
+	}
+	if updated.MaterialType != "Plastik HDPE Food Grade" || updated.PassedSpec != newSpec || updated.FairtradeStatus != "" {
+		t.Errorf("unexpected updated PBK fields: %+v", updated)
+	}
+	if updated.OverallStatus != "partial" {
+		t.Errorf("expected partial status, got %s", updated.OverallStatus)
+	}
+}
