@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
+	"github.com/divinecoid/one-backend/internal/shared/doclock"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/divinecoid/one-backend/internal/shared/types"
@@ -255,6 +256,7 @@ func (uc *qcUseCase) CreatePackagingLabelCheck(ctx context.Context, dto CreatePa
 
 	log := &domain.PackagingLabelCheckLog{
 		BaseEntity:           types.BaseEntity{ID: logID, CreatedAt: time.Now(), UpdatedAt: time.Now()},
+		DocumentLockFields:   types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:           docNo,
 		DocumentCode:         "QC-016-PLK",
 		RevisionCode:         "01",
@@ -334,6 +336,9 @@ func (uc *qcUseCase) UpdatePackagingLabelCheck(ctx context.Context, id uuid.UUID
 	if err != nil {
 		return nil, wrapPLKCCOError(err, "Laporan pemeriksaan label kemasan (PLK) tidak ditemukan.", "gagal memuat laporan PLK")
 	}
+	if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+		return nil, err
+	}
 
 	if existing.DocumentCode == "" {
 		existing.DocumentCode = "QC-016-PLK"
@@ -401,6 +406,11 @@ func (uc *qcUseCase) UpdatePackagingLabelCheck(ctx context.Context, id uuid.UUID
 }
 
 func (uc *qcUseCase) DeletePackagingLabelCheck(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetPackagingLabelCheckByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	if err := uc.repo.DeletePackagingLabelCheck(ctx, id); err != nil {
 		return wrapPLKCCOError(err, "Laporan pemeriksaan label kemasan (PLK) tidak ditemukan.", "gagal menghapus laporan PLK")
 	}
@@ -551,6 +561,7 @@ func (uc *qcUseCase) CreateContainerChecklist(ctx context.Context, dto CreateCon
 
 	log := &domain.ContainerChecklistLog{
 		BaseEntity:            types.BaseEntity{ID: uuid.New()},
+		DocumentLockFields:    types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:            docNo,
 		CheckDate:             dto.CheckDate,
 		CheckMonth:            month,
@@ -628,6 +639,9 @@ func (uc *qcUseCase) UpdateContainerChecklist(ctx context.Context, id uuid.UUID,
 	existing, err := uc.repo.GetContainerChecklistByID(ctx, id)
 	if err != nil {
 		return nil, wrapPLKCCOError(err, "Checklist kontainer (CCO) tidak ditemukan.", "gagal memuat checklist container CCO")
+	}
+	if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if dto.CheckDate != "" {
@@ -783,6 +797,11 @@ func (uc *qcUseCase) UpdateContainerChecklist(ctx context.Context, id uuid.UUID,
 }
 
 func (uc *qcUseCase) DeleteContainerChecklist(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetContainerChecklistByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	if err := uc.repo.DeleteContainerChecklist(ctx, id); err != nil {
 		return wrapPLKCCOError(err, "Checklist kontainer (CCO) tidak ditemukan.", "gagal menghapus checklist container CCO")
 	}

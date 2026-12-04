@@ -98,7 +98,6 @@ type TaxInvoice struct {
 	CancelReason string     `gorm:"type:varchar(500)" json:"cancelReason,omitempty"`
 	Notes        string     `gorm:"type:varchar(500)" json:"notes,omitempty"`
 	IssuedAt     *time.Time `json:"issuedAt,omitempty"`
-	CreatedBy    string     `gorm:"type:varchar(255)" json:"createdBy,omitempty"`
 
 	Lines []TaxInvoiceLine `gorm:"foreignKey:TaxInvoiceID" json:"lines,omitempty"`
 }

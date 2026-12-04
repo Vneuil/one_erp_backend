@@ -287,9 +287,9 @@ func (uc *inventoryUseCase) AdjustStock(ctx context.Context, dto AdjustStockDTO)
 			Balance:     level.Quantity,
 			Reference:   dto.Reference,
 			Reason:      dto.Reason,
-			CreatedBy:   dto.CreatedBy,
 			BatchNo:     batchNo,
 		}
+		movement.CreatedBy = dto.CreatedBy
 		if err := txRepo.CreateMovement(ctx, movement); err != nil {
 			return apperrors.NewInternal(err, "Failed to record stock movement")
 		}

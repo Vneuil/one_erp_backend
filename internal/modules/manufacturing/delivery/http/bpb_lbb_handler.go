@@ -203,3 +203,20 @@ func (h *Handler) DeleteLBBReport(c *fiber.Ctx) error {
 	}
 	return response.OK(c, "Laporan Permintaan Bahan Baku (LBB) berhasil dihapus", nil)
 }
+
+// PostLBBReport handles POST /api/v1/manufacturing/lbb/:id/post
+func (h *Handler) PostLBBReport(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	posted, err := uc.PostLBBReport(h.ctx(c), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Laporan Permintaan Bahan Baku (LBB) berhasil diposting (final)", posted)
+}

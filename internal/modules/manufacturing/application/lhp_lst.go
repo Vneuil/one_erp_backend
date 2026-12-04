@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/manufacturing/domain"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
+	"github.com/divinecoid/one-backend/internal/shared/doclock"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/divinecoid/one-backend/internal/shared/types"
@@ -259,7 +261,7 @@ func (uc *manufacturingUseCase) CreateLHP(ctx context.Context, input CreateLHPIn
 		ProductionSignDate: input.ProductionSignDate,
 		AdminPIC:           input.AdminPIC,
 		AdminSignDate:      input.AdminSignDate,
-		Status:             "completed",
+		Status:             types.DocStatusDraft,
 		TotalWeightKg:      totalWeight,
 		TotalQuantityPcs:   totalPcs,
 		Items:              items,
@@ -292,6 +294,9 @@ func (uc *manufacturingUseCase) UpdateLHP(ctx context.Context, id uuid.UUID, inp
 	existing, err := uc.repo.GetLHPByID(ctx, id)
 	if err != nil {
 		return nil, wrapNotFoundOrInternal(err, "Laporan Hasil Produksi tidak ditemukan.", "failed to get LHP")
+	}
+	if err := doclock.CheckModificationCtx(ctx, existing.Status); err != nil {
+		return nil, err
 	}
 	if len(input.Items) > 0 {
 		if err := validateLHPItems(input.Items); err != nil {
@@ -383,10 +388,36 @@ func (uc *manufacturingUseCase) UpdateLHP(ctx context.Context, id uuid.UUID, inp
 }
 
 func (uc *manufacturingUseCase) DeleteLHP(ctx context.Context, id uuid.UUID) error {
+	existing, err := uc.repo.GetLHPByID(ctx, id)
+	if err != nil {
+		return wrapNotFoundOrInternal(err, "Laporan Hasil Produksi tidak ditemukan.", "failed to get LHP")
+	}
+	if err := doclock.CheckModificationCtx(ctx, existing.Status); err != nil {
+		return err
+	}
 	if err := uc.repo.DeleteLHP(ctx, id); err != nil {
 		return wrapNotFoundOrInternal(err, "Laporan Hasil Produksi tidak ditemukan.", "failed to delete LHP")
 	}
 	return nil
+}
+
+func (uc *manufacturingUseCase) PostLHP(ctx context.Context, id uuid.UUID) (*domain.ProductionOutputReport, error) {
+	existing, err := uc.repo.GetLHPByID(ctx, id)
+	if err != nil {
+		return nil, wrapNotFoundOrInternal(err, "Laporan Hasil Produksi tidak ditemukan.", "failed to get LHP")
+	}
+	if doclock.IsDocumentFinal(existing.Status) {
+		return nil, apperrors.NewConflict("Laporan Hasil Produksi sudah diposting (final)")
+	}
+	now := time.Now()
+	existing.Status = types.DocStatusPosted
+	existing.PostedAt = &now
+	existing.PostedBy = actor.DisplayNameFrom(ctx)
+	existing.UpdatedAt = now
+	if err := uc.repo.UpdateLHP(ctx, existing); err != nil {
+		return nil, apperrors.NewInternal(err, "failed to post LHP")
+	}
+	return existing, nil
 }
 
 // LST Use Case methods
@@ -493,6 +524,9 @@ func (uc *manufacturingUseCase) UpdateLST(ctx context.Context, id uuid.UUID, inp
 	existing, err := uc.repo.GetLSTByID(ctx, id)
 	if err != nil {
 		return nil, wrapNotFoundOrInternal(err, "Laporan Serah Terima tidak ditemukan.", "failed to get LST")
+	}
+	if err := doclock.CheckModificationCtx(ctx, existing.Status); err != nil {
+		return nil, err
 	}
 	if len(input.Items) > 0 {
 		if err := validateLSTItems(input.Items); err != nil {
@@ -605,10 +639,36 @@ func (uc *manufacturingUseCase) AcceptLSTByWarehouse(ctx context.Context, id uui
 }
 
 func (uc *manufacturingUseCase) DeleteLST(ctx context.Context, id uuid.UUID) error {
+	existing, err := uc.repo.GetLSTByID(ctx, id)
+	if err != nil {
+		return wrapNotFoundOrInternal(err, "Laporan Serah Terima tidak ditemukan.", "failed to get LST")
+	}
+	if err := doclock.CheckModificationCtx(ctx, existing.Status); err != nil {
+		return err
+	}
 	if err := uc.repo.DeleteLST(ctx, id); err != nil {
 		return wrapNotFoundOrInternal(err, "Laporan Serah Terima tidak ditemukan.", "failed to delete LST")
 	}
 	return nil
+}
+
+func (uc *manufacturingUseCase) PostLST(ctx context.Context, id uuid.UUID) (*domain.HandoverReport, error) {
+	existing, err := uc.repo.GetLSTByID(ctx, id)
+	if err != nil {
+		return nil, wrapNotFoundOrInternal(err, "Laporan Serah Terima tidak ditemukan.", "failed to get LST")
+	}
+	if doclock.IsDocumentFinal(existing.Status) {
+		return nil, apperrors.NewConflict("Laporan Serah Terima sudah diposting (final)")
+	}
+	now := time.Now()
+	existing.Status = types.DocStatusPosted
+	existing.PostedAt = &now
+	existing.PostedBy = actor.DisplayNameFrom(ctx)
+	existing.UpdatedAt = now
+	if err := uc.repo.UpdateLST(ctx, existing); err != nil {
+		return nil, apperrors.NewInternal(err, "failed to post LST")
+	}
+	return existing, nil
 }
 
 // Generate LST from existing LHP

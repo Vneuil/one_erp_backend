@@ -8,8 +8,10 @@ import (
 	"strings"
 
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
+	"github.com/divinecoid/one-backend/internal/shared/doclock"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
 )
 
@@ -88,7 +90,8 @@ func (uc *qcUseCase) CreateSterilizationTempLog(ctx context.Context, dto CreateS
 	}
 
 	item := &domain.SterilizationTempLog{
-		DocumentNo:        docNo,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		DocumentNo:         docNo,
 		DocumentCode:      "QC-057-MSS",
 		Stage:             stage,
 		CheckMonth:        month,
@@ -142,6 +145,9 @@ func (uc *qcUseCase) UpdateSterilizationTempLog(ctx context.Context, id uuid.UUI
 	item, err := uc.repo.GetSterilizationTempLogByID(ctx, id)
 	if err != nil {
 		return nil, apperrors.NewNotFound("Data monitoring suhu sterilisasi tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, item.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if dto.Stage != "" {
@@ -216,6 +222,11 @@ func (uc *qcUseCase) UpdateSterilizationTempLog(ctx context.Context, id uuid.UUI
 }
 
 func (uc *qcUseCase) DeleteSterilizationTempLog(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetSterilizationTempLogByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	return uc.repo.DeleteSterilizationTempLog(ctx, id)
 }
 
@@ -254,6 +265,7 @@ func (uc *qcUseCase) CreateLiquidPackagingVisualCheck(ctx context.Context, dto C
 	}
 
 	item := &domain.LiquidPackagingVisualCheck{
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
 		DocumentCode:       "QC-041-PVK",
 		RevisionCode:       "01",
@@ -305,6 +317,9 @@ func (uc *qcUseCase) UpdateLiquidPackagingVisualCheck(ctx context.Context, id uu
 	item, err := uc.repo.GetLiquidPackagingVisualCheckByID(ctx, id)
 	if err != nil {
 		return nil, apperrors.NewNotFound("Data pengecekan visual kemasan tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, item.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if dto.CheckMonth != "" {
@@ -388,6 +403,11 @@ func (uc *qcUseCase) UpdateLiquidPackagingVisualCheck(ctx context.Context, id uu
 }
 
 func (uc *qcUseCase) DeleteLiquidPackagingVisualCheck(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetLiquidPackagingVisualCheckByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	return uc.repo.DeleteLiquidPackagingVisualCheck(ctx, id)
 }
 
@@ -425,6 +445,7 @@ func (uc *qcUseCase) CreateLiquidSugarProcessingLog(ctx context.Context, dto Cre
 	}
 
 	item := &domain.LiquidSugarProcessingLog{
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
 		DocumentCode:       "QC-014-MNC",
 		RevisionCode:       "01",
@@ -483,6 +504,9 @@ func (uc *qcUseCase) UpdateLiquidSugarProcessingLog(ctx context.Context, id uuid
 	item, err := uc.repo.GetLiquidSugarProcessingLogByID(ctx, id)
 	if err != nil {
 		return nil, apperrors.NewNotFound("Data monitoring pengolahan gula cair tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, item.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if dto.CheckMonth != "" {
@@ -580,6 +604,11 @@ func (uc *qcUseCase) UpdateLiquidSugarProcessingLog(ctx context.Context, id uuid
 }
 
 func (uc *qcUseCase) DeleteLiquidSugarProcessingLog(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetLiquidSugarProcessingLogByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	return uc.repo.DeleteLiquidSugarProcessingLog(ctx, id)
 }
 
@@ -637,7 +666,8 @@ func (uc *qcUseCase) CreateLiquidSugarFinishedGoodsLog(ctx context.Context, dto 
 	}
 
 	item := &domain.LiquidSugarFinishedGoodsLog{
-		DocumentNo:             docNo,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		DocumentNo:         docNo,
 		DocumentCode:           "QC-015-PJC",
 		RevisionCode:           "02",
 		CheckMonth:             month,
@@ -716,6 +746,9 @@ func (uc *qcUseCase) UpdateLiquidSugarFinishedGoodsLog(ctx context.Context, id u
 	item, err := uc.repo.GetLiquidSugarFinishedGoodsLogByID(ctx, id)
 	if err != nil {
 		return nil, apperrors.NewNotFound("Data pemeriksaan produk jadi gula cair tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, item.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if dto.CheckMonth != "" {
@@ -809,6 +842,11 @@ func (uc *qcUseCase) UpdateLiquidSugarFinishedGoodsLog(ctx context.Context, id u
 }
 
 func (uc *qcUseCase) DeleteLiquidSugarFinishedGoodsLog(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetLiquidSugarFinishedGoodsLogByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	return uc.repo.DeleteLiquidSugarFinishedGoodsLog(ctx, id)
 }
 
@@ -868,7 +906,8 @@ func (uc *qcUseCase) CreateLiquidSugarWashVerification(ctx context.Context, dto 
 	}
 
 	item := &domain.LiquidSugarWashVerification{
-		DocumentNo:               docNo,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		DocumentNo:         docNo,
 		DocumentCode:             "QC-055-VHC",
 		RevisionCode:             "00",
 		CheckMonth:               month,
@@ -920,6 +959,9 @@ func (uc *qcUseCase) UpdateLiquidSugarWashVerification(ctx context.Context, id u
 	item, err := uc.repo.GetLiquidSugarWashVerificationByID(ctx, id)
 	if err != nil {
 		return nil, apperrors.NewNotFound("Data verifikasi hasil cuci tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, item.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if dto.CheckMonth != "" {
@@ -996,6 +1038,11 @@ func (uc *qcUseCase) UpdateLiquidSugarWashVerification(ctx context.Context, id u
 }
 
 func (uc *qcUseCase) DeleteLiquidSugarWashVerification(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetLiquidSugarWashVerificationByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	return uc.repo.DeleteLiquidSugarWashVerification(ctx, id)
 }
 

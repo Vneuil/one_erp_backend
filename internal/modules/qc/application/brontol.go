@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
+	"github.com/divinecoid/one-backend/internal/shared/doclock"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
 )
 
@@ -36,6 +38,7 @@ func (uc *qcUseCase) CreateBrontolReport(ctx context.Context, dto CreateBrontolR
 	}
 
 	report := &domain.BrontolReport{
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		ReportNo:           reportNo,
 		DocumentCode:       "REP-013-KSB",
 		ReportDate:         dto.ReportDate,
@@ -105,7 +108,8 @@ func (uc *qcUseCase) CreateBrontolReport(ctx context.Context, dto CreateBrontolR
 		}
 
 		returnReport := &domain.RejectReturnReport{
-			BrontolReportID: report.ID,
+			DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+			BrontolReportID:    report.ID,
 			ReturnNo:        retNo,
 			DocumentCode:    "RET-REJECT-01",
 			ReturnDate:      retDTO.ReturnDate,
@@ -164,6 +168,9 @@ func (uc *qcUseCase) UpdateBrontolReport(ctx context.Context, id uuid.UUID, dto 
 	report, err := uc.repo.GetBrontolReportByID(ctx, id)
 	if err != nil {
 		return nil, apperrors.NewNotFound("Laporan brontol tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, report.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if dto.ReportDate != "" {
@@ -232,6 +239,11 @@ func (uc *qcUseCase) UpdateBrontolReport(ctx context.Context, id uuid.UUID, dto 
 
 // DeleteBrontolReport removes a brontol report
 func (uc *qcUseCase) DeleteBrontolReport(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetBrontolReportByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	return uc.repo.DeleteBrontolReport(ctx, id)
 }
 
@@ -265,7 +277,8 @@ func (uc *qcUseCase) CreateRejectReturn(ctx context.Context, brontolID uuid.UUID
 	}
 
 	ret := &domain.RejectReturnReport{
-		BrontolReportID: brontol.ID,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		BrontolReportID:    brontol.ID,
 		ReturnNo:        returnNo,
 		DocumentCode:    "RET-REJECT-01",
 		ReturnDate:      dto.ReturnDate,
@@ -323,6 +336,9 @@ func (uc *qcUseCase) UpdateRejectReturn(ctx context.Context, id uuid.UUID, dto U
 	ret, err := uc.repo.GetRejectReturnReportByID(ctx, id)
 	if err != nil {
 		return nil, apperrors.NewNotFound("Laporan retur tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, ret.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if dto.ReturnDate != "" {
@@ -396,6 +412,11 @@ func (uc *qcUseCase) UpdateRejectReturn(ctx context.Context, id uuid.UUID, dto U
 
 // DeleteRejectReturn removes a return report
 func (uc *qcUseCase) DeleteRejectReturn(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetRejectReturnReportByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	return uc.repo.DeleteRejectReturnReport(ctx, id)
 }
 

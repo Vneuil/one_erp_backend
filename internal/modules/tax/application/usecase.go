@@ -307,9 +307,10 @@ func (uc *taxUseCase) CreateFromSalesInvoice(ctx context.Context, in FromSalesIn
 		CounterpartyName: party.Name, CounterpartyNPWP: party.NPWP, CounterpartyNIK: party.NIK, CounterpartyAddress: party.Address, CounterpartyEmail: party.Email,
 		SourceType: domain.SourceSalesInvoice, SourceID: inv.ID, SourceReference: inv.Number,
 		TaxBase: inv.TaxBase, DPPOtherValue: inv.DPPOtherValue, VATRate: inv.VATRate, VATAmount: inv.VATAmt,
-		Notes: strings.TrimSpace(in.Notes), CreatedBy: actor.EmailFrom(ctx),
+		Notes: strings.TrimSpace(in.Notes),
 		Lines: allocateLines(srcLines, "Penjualan sesuai invoice "+inv.Number, inv.TaxBase, inv.DPPOtherValue, inv.VATAmt),
 	}
+	t.CreatedBy = actor.DisplayNameFrom(ctx)
 	return uc.save(ctx, t)
 }
 
@@ -374,9 +375,10 @@ func (uc *taxUseCase) CreateFromPurchaseInvoice(ctx context.Context, in FromPurc
 		CounterpartyName: party.Name, CounterpartyNPWP: party.NPWP, CounterpartyNIK: party.NIK, CounterpartyAddress: party.Address, CounterpartyEmail: party.Email,
 		SourceType: domain.SourcePurchaseInvoice, SourceID: inv.ID, SourceReference: inv.Number,
 		TaxBase: inv.TaxBase, DPPOtherValue: inv.DPPOtherValue, VATRate: inv.VATRate, VATAmount: inv.VATAmt,
-		Notes: strings.TrimSpace(in.Notes), CreatedBy: actor.EmailFrom(ctx),
+		Notes: strings.TrimSpace(in.Notes),
 		Lines: allocateLines(nil, "Pembelian sesuai invoice "+inv.Number, inv.TaxBase, inv.DPPOtherValue, inv.VATAmt),
 	}
+	t.CreatedBy = actor.DisplayNameFrom(ctx)
 	return uc.save(ctx, t)
 }
 
@@ -573,7 +575,7 @@ func (uc *taxUseCase) Replace(ctx context.Context, id uuid.UUID) (*domain.TaxInv
 	if old.Direction == domain.DirectionOutput {
 		t.TaxNumber = ""
 	}
-	t.CreatedBy = actor.EmailFrom(ctx)
+	t.CreatedBy = actor.DisplayNameFrom(ctx)
 	t.Lines = append([]domain.TaxInvoiceLine(nil), old.Lines...)
 	for i := range t.Lines {
 		t.Lines[i].BaseEntity = types.BaseEntity{}
@@ -679,9 +681,10 @@ func (uc *taxUseCase) CreateFromPOSTransaction(ctx context.Context, in FromPOSIn
 		CounterpartyName: name, CounterpartyNPWP: npwp, CounterpartyNIK: nik, CounterpartyAddress: strings.TrimSpace(in.BuyerAddress), CounterpartyEmail: strings.TrimSpace(in.BuyerEmail),
 		SourceType: domain.SourcePOSTransaction, SourceID: sale.ID, SourceReference: sale.Number,
 		TaxBase: base, VATRate: posRate(sale), VATAmount: sale.Tax,
-		Notes: strings.TrimSpace(in.Notes), CreatedBy: actor.EmailFrom(ctx),
+		Notes: strings.TrimSpace(in.Notes),
 		Lines: allocateLines(sale.Lines, "Penjualan kasir "+sale.Number, base, 0, sale.Tax),
 	}
+	t.CreatedBy = actor.DisplayNameFrom(ctx)
 	return uc.save(ctx, t)
 }
 

@@ -250,7 +250,8 @@ func (uc *inventoryUseCase) CreateStockDocument(ctx context.Context, dto CreateS
 	}
 
 	doc := &domain.StockDocument{Number: number, Type: dto.Type, Date: date, WarehouseID: dto.WarehouseID, Reference: strings.TrimSpace(dto.Reference), ProductionOrderID: dto.ProductionOrderID,
-		Reason: reason, Notes: strings.TrimSpace(dto.Notes), TotalValue: round2(total), CreatedBy: by, Lines: lines}
+		Reason: reason, Notes: strings.TrimSpace(dto.Notes), TotalValue: round2(total), Lines: lines}
+	doc.CreatedBy = by
 	doc.ID = uuid.New()
 	for i := range doc.Lines {
 		doc.Lines[i].ID, doc.Lines[i].DocumentID = uuid.New(), doc.ID

@@ -565,6 +565,26 @@ func (h *Handler) UpdateRequisitionStatus(c *fiber.Ctx) error {
 	return response.OK(c, "Status dokumen permintaan bahan berhasil diperbarui", fiber.Map{"id": id, "status": dto.Status})
 }
 
+func (h *Handler) UpdateRequisition(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.UpdateMaterialRequisitionDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Payload update permintaan bahan tidak valid")
+	}
+	updated, err := uc.UpdateRequisition(h.ctx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Dokumen permintaan bahan berhasil diperbarui", updated)
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Oven Logs (LHO) Handlers
 // ─────────────────────────────────────────────────────────────────────────────
@@ -621,6 +641,57 @@ func (h *Handler) CreateOvenLog(c *fiber.Ctx) error {
 		return err
 	}
 	return response.Created(c, "Laporan harian oven berhasil disimpan", created)
+}
+
+func (h *Handler) UpdateOvenLog(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.UpdateOvenLogDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Payload update laporan oven tidak valid")
+	}
+	updated, err := uc.UpdateOvenLog(h.ctx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Laporan harian oven berhasil diperbarui", updated)
+}
+
+func (h *Handler) DeleteOvenLog(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	if err := uc.DeleteOvenLog(h.ctx(c), id); err != nil {
+		return err
+	}
+	return response.OK(c, "Laporan harian oven berhasil dihapus", fiber.Map{"id": id})
+}
+
+func (h *Handler) PostOvenLog(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	posted, err := uc.PostOvenLog(h.ctx(c), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Laporan harian oven berhasil diposting (final)", posted)
 }
 
 func (h *Handler) GetForwardTraceability(c *fiber.Ctx) error {

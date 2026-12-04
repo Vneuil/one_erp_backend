@@ -2,24 +2,72 @@ package types
 
 import (
 	"math"
+	"strings"
 	"time"
 
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
+
+const (
+	DocStatusDraft  = "draft"
+	DocStatusPosted = "posted"
+)
+
+// DocumentLockFields tracks Draft -> Posted finalization state on operational documents.
+type DocumentLockFields struct {
+	DocumentStatus string     `gorm:"type:varchar(20);not null;default:'draft';index" json:"documentStatus"`
+	PostedAt       *time.Time `json:"postedAt,omitempty"`
+	PostedBy       string     `gorm:"type:varchar(255);default:''" json:"postedBy,omitempty"`
+}
+
+func (d *DocumentLockFields) IsPosted() bool {
+	return strings.EqualFold(strings.TrimSpace(d.DocumentStatus), DocStatusPosted)
+}
+
+func (d *DocumentLockFields) MarkPosted(actorName string) {
+	now := time.Now().UTC()
+	d.DocumentStatus = DocStatusPosted
+	d.PostedAt = &now
+	if name := strings.TrimSpace(actorName); name != "" {
+		d.PostedBy = name
+	}
+}
 
 // BaseEntity contains standard audit fields for all domain models
 type BaseEntity struct {
 	ID        uuid.UUID      `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
 	CreatedAt time.Time      `gorm:"not null" json:"createdAt"`
+	CreatedBy string         `gorm:"type:varchar(255);default:''" json:"createdBy,omitempty"`
 	UpdatedAt time.Time      `gorm:"not null" json:"updatedAt"`
+	UpdatedBy string         `gorm:"type:varchar(255);default:''" json:"updatedBy,omitempty"`
 	DeletedAt gorm.DeletedAt `gorm:"index" json:"deletedAt,omitempty"`
 }
 
-// BeforeCreate hook to generate UUID if not already provided
+// BeforeCreate hook generates a UUID if not provided and records CreatedBy from the request actor.
+// UpdatedBy is intentionally left empty on initial creation so the UI can distinguish unedited records.
 func (b *BaseEntity) BeforeCreate(tx *gorm.DB) error {
 	if b.ID == uuid.Nil {
 		b.ID = uuid.New()
+	}
+	if b.CreatedBy == "" && tx != nil && tx.Statement != nil && tx.Statement.Context != nil {
+		if name := actor.DisplayNameFrom(tx.Statement.Context); name != "" {
+			b.CreatedBy = name
+		}
+	}
+	return nil
+}
+
+// BeforeUpdate hook records UpdatedBy from the request actor without overwriting CreatedBy.
+func (b *BaseEntity) BeforeUpdate(tx *gorm.DB) error {
+	if tx != nil && tx.Statement != nil && tx.Statement.Context != nil {
+		if name := actor.DisplayNameFrom(tx.Statement.Context); name != "" {
+			b.UpdatedBy = name
+			if tx.Statement.Schema != nil {
+				tx.Statement.SetColumn("updated_by", name)
+			}
+		}
 	}
 	return nil
 }

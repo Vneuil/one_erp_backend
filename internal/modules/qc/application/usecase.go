@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
+	"github.com/divinecoid/one-backend/internal/shared/doclock"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
 )
 
@@ -31,13 +33,20 @@ type QCUseCase interface {
 
 	// Hygiene (CPH)
 	CreateHygieneCheck(ctx context.Context, dto CreateHygieneCheckDTO) (*domain.PersonalHygieneCheck, error)
+	GetHygieneCheckByID(ctx context.Context, id uuid.UUID) (*domain.PersonalHygieneCheck, error)
 	ListHygieneChecks(ctx context.Context, date string, line string) ([]domain.PersonalHygieneCheck, error)
+	UpdateHygieneCheck(ctx context.Context, id uuid.UUID, dto UpdateHygieneCheckDTO) (*domain.PersonalHygieneCheck, error)
 	DeleteHygieneCheck(ctx context.Context, id uuid.UUID) error
 
 	// Pre-Op Sanitation (SSO)
 	CreatePreOpCheck(ctx context.Context, dto CreatePreOpCheckDTO) (*domain.PreOpSanitationCheck, error)
+	GetPreOpCheckByID(ctx context.Context, id uuid.UUID) (*domain.PreOpSanitationCheck, error)
 	ListPreOpChecks(ctx context.Context, date string, room string) ([]domain.PreOpSanitationCheck, error)
+	UpdatePreOpCheck(ctx context.Context, id uuid.UUID, dto UpdatePreOpCheckDTO) (*domain.PreOpSanitationCheck, error)
 	DeletePreOpCheck(ctx context.Context, id uuid.UUID) error
+
+	// Post / Finalize any QC operational document (Draft -> Posted)
+	PostQCDocument(ctx context.Context, docType string, id uuid.UUID) (any, error)
 
 	// Packaging Quality Check (PBK — QC-003)
 	CreatePackagingCheck(ctx context.Context, dto CreatePackagingCheckDTO) (*PackagingCheckResponseDTO, error)
@@ -617,7 +626,8 @@ func (uc *qcUseCase) CreateHygieneCheck(ctx context.Context, dto CreateHygieneCh
 	}
 	isPassed := dto.WorkWearClean && dto.HairNet && dto.NailsClean && dto.NoJewelry && dto.WorkShoesClean && dto.HandWashing && dto.HealthFit
 	check := &domain.PersonalHygieneCheck{
-		DocumentNo:     docNo,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		DocumentNo:         docNo,
 		CheckDate:      dto.CheckDate,
 		Shift:          dto.Shift,
 		Line:           dto.Line,
@@ -640,6 +650,14 @@ func (uc *qcUseCase) CreateHygieneCheck(ctx context.Context, dto CreateHygieneCh
 	return check, nil
 }
 
+func (uc *qcUseCase) GetHygieneCheckByID(ctx context.Context, id uuid.UUID) (*domain.PersonalHygieneCheck, error) {
+	check, err := uc.repo.GetHygieneCheckByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewNotFound("Catatan personal hygiene (CPH) tidak ditemukan")
+	}
+	return check, nil
+}
+
 func (uc *qcUseCase) ListHygieneChecks(ctx context.Context, date string, line string) ([]domain.PersonalHygieneCheck, error) {
 	checks, err := uc.repo.ListHygieneChecks(ctx, date, line)
 	if err != nil {
@@ -648,7 +666,71 @@ func (uc *qcUseCase) ListHygieneChecks(ctx context.Context, date string, line st
 	return checks, nil
 }
 
+func (uc *qcUseCase) UpdateHygieneCheck(ctx context.Context, id uuid.UUID, dto UpdateHygieneCheckDTO) (*domain.PersonalHygieneCheck, error) {
+	check, err := uc.repo.GetHygieneCheckByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewNotFound("Catatan personal hygiene (CPH) tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, check.DocumentStatus); err != nil {
+		return nil, err
+	}
+
+	if dto.CheckDate != "" {
+		check.CheckDate = dto.CheckDate
+	}
+	if dto.Shift != "" {
+		check.Shift = dto.Shift
+	}
+	if dto.Line != "" {
+		check.Line = dto.Line
+	}
+	if dto.EmployeeName != "" {
+		check.EmployeeName = dto.EmployeeName
+	}
+	if dto.WorkWearClean != nil {
+		check.WorkWearClean = *dto.WorkWearClean
+	}
+	if dto.HairNet != nil {
+		check.HairNet = *dto.HairNet
+	}
+	if dto.NailsClean != nil {
+		check.NailsClean = *dto.NailsClean
+	}
+	if dto.NoJewelry != nil {
+		check.NoJewelry = *dto.NoJewelry
+	}
+	if dto.WorkShoesClean != nil {
+		check.WorkShoesClean = *dto.WorkShoesClean
+	}
+	if dto.HandWashing != nil {
+		check.HandWashing = *dto.HandWashing
+	}
+	if dto.HealthFit != nil {
+		check.HealthFit = *dto.HealthFit
+	}
+	check.IsPassed = check.WorkWearClean && check.HairNet && check.NailsClean && check.NoJewelry && check.WorkShoesClean && check.HandWashing && check.HealthFit
+	if dto.ActionTaken != "" {
+		check.ActionTaken = dto.ActionTaken
+	}
+	if dto.InspectorName != "" {
+		check.InspectorName = dto.InspectorName
+	}
+	if dto.Notes != "" {
+		check.Notes = dto.Notes
+	}
+
+	if err := uc.repo.UpdateHygieneCheck(ctx, check); err != nil {
+		return nil, apperrors.NewInternal(err)
+	}
+	return check, nil
+}
+
 func (uc *qcUseCase) DeleteHygieneCheck(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetHygieneCheckByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	if err := uc.repo.DeleteHygieneCheck(ctx, id); err != nil {
 		return apperrors.NewInternal(err)
 	}
@@ -670,6 +752,7 @@ func (uc *qcUseCase) CreatePreOpCheck(ctx context.Context, dto CreatePreOpCheckD
 		}
 	}
 	check := &domain.PreOpSanitationCheck{
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
 		CheckDate:          dto.CheckDate,
 		CheckTime:          dto.CheckTime,
@@ -694,6 +777,14 @@ func (uc *qcUseCase) CreatePreOpCheck(ctx context.Context, dto CreatePreOpCheckD
 	return check, nil
 }
 
+func (uc *qcUseCase) GetPreOpCheckByID(ctx context.Context, id uuid.UUID) (*domain.PreOpSanitationCheck, error) {
+	check, err := uc.repo.GetPreOpCheckByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewNotFound("Checklist sarana pra-operasi (SSO) tidak ditemukan")
+	}
+	return check, nil
+}
+
 func (uc *qcUseCase) ListPreOpChecks(ctx context.Context, date string, room string) ([]domain.PreOpSanitationCheck, error) {
 	checks, err := uc.repo.ListPreOpChecks(ctx, date, room)
 	if err != nil {
@@ -702,7 +793,83 @@ func (uc *qcUseCase) ListPreOpChecks(ctx context.Context, date string, room stri
 	return checks, nil
 }
 
+func (uc *qcUseCase) UpdatePreOpCheck(ctx context.Context, id uuid.UUID, dto UpdatePreOpCheckDTO) (*domain.PreOpSanitationCheck, error) {
+	check, err := uc.repo.GetPreOpCheckByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewNotFound("Checklist sarana pra-operasi (SSO) tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, check.DocumentStatus); err != nil {
+		return nil, err
+	}
+
+	if dto.CheckDate != "" {
+		check.CheckDate = dto.CheckDate
+	}
+	if dto.CheckTime != "" {
+		check.CheckTime = dto.CheckTime
+	}
+	if dto.Shift != "" {
+		check.Shift = dto.Shift
+	}
+	if dto.Room != "" {
+		check.Room = dto.Room
+	}
+	if dto.FloorClean != nil {
+		check.FloorClean = *dto.FloorClean
+	}
+	if dto.WallCeilingClean != nil {
+		check.WallCeilingClean = *dto.WallCeilingClean
+	}
+	if dto.EquipmentSanitized != nil {
+		check.EquipmentSanitized = *dto.EquipmentSanitized
+	}
+	if dto.TrashBinClosed != nil {
+		check.TrashBinClosed = *dto.TrashBinClosed
+	}
+	if dto.LightingProtected != nil {
+		check.LightingProtected = *dto.LightingProtected
+	}
+	if dto.PestControlIntact != nil {
+		check.PestControlIntact = *dto.PestControlIntact
+	}
+	if dto.GaussReading != nil {
+		check.GaussReading = dto.GaussReading
+	}
+	if dto.MetalTrapClean != nil {
+		check.MetalTrapClean = dto.MetalTrapClean
+	}
+	if dto.Status != "" {
+		check.Status = dto.Status
+	} else {
+		allOk := check.FloorClean && check.WallCeilingClean && check.EquipmentSanitized && check.TrashBinClosed && check.LightingProtected && check.PestControlIntact
+		if allOk {
+			check.Status = "approved"
+		} else {
+			check.Status = "action_required"
+		}
+	}
+	if dto.Notes != "" {
+		check.Notes = dto.Notes
+	}
+	if dto.InspectorName != "" {
+		check.InspectorName = dto.InspectorName
+	}
+	if dto.SupervisorName != "" {
+		check.SupervisorName = dto.SupervisorName
+	}
+
+	if err := uc.repo.UpdatePreOpCheck(ctx, check); err != nil {
+		return nil, apperrors.NewInternal(err)
+	}
+	return check, nil
+}
+
 func (uc *qcUseCase) DeletePreOpCheck(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetPreOpCheckByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	if err := uc.repo.DeletePreOpCheck(ctx, id); err != nil {
 		return apperrors.NewInternal(err)
 	}
@@ -721,6 +888,13 @@ func computePBKStatus(passedQty, failedQty int) string {
 		return "failed"
 	}
 	return "partial"
+}
+
+func defaultDocStatus(s string) string {
+	if s == "" {
+		return types.DocStatusDraft
+	}
+	return s
 }
 
 func mapPackagingCheckToDTO(c *domain.PackagingQualityCheck) PackagingCheckResponseDTO {
@@ -750,8 +924,13 @@ func mapPackagingCheckToDTO(c *domain.PackagingQualityCheck) PackagingCheckRespo
 		QAName:          c.QAName,
 		QADate:          c.QADate,
 		Notes:           c.Notes,
+		DocumentStatus:  defaultDocStatus(c.DocumentStatus),
+		PostedAt:        c.PostedAt,
+		PostedBy:        c.PostedBy,
 		CreatedAt:       c.CreatedAt,
+		CreatedBy:       c.CreatedBy,
 		UpdatedAt:       c.UpdatedAt,
+		UpdatedBy:       c.UpdatedBy,
 	}
 }
 
@@ -776,7 +955,8 @@ func (uc *qcUseCase) CreatePackagingCheck(ctx context.Context, dto CreatePackagi
 		return nil, apperrors.NewInternal(err, "Gagal membuat nomor dokumen PBK")
 	}
 	check := &domain.PackagingQualityCheck{
-		DocumentNo:      docNo,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		DocumentNo:         docNo,
 		CheckMonth:      dto.CheckMonth,
 		GoodsReceiptID:  dto.GoodsReceiptID,
 		LBMNo:           dto.LBMNo,
@@ -865,6 +1045,9 @@ func (uc *qcUseCase) UpdatePackagingCheck(ctx context.Context, id uuid.UUID, dto
 	if err != nil {
 		return nil, apperrors.NewNotFound("Pemeriksaan kemasan tidak ditemukan")
 	}
+	if err := doclock.CheckModificationCtx(ctx, check.DocumentStatus); err != nil {
+		return nil, err
+	}
 
 	if dto.CheckMonth != "" {
 		check.CheckMonth = dto.CheckMonth
@@ -937,6 +1120,11 @@ func (uc *qcUseCase) UpdatePackagingCheck(ctx context.Context, id uuid.UUID, dto
 }
 
 func (uc *qcUseCase) DeletePackagingCheck(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetPackagingCheckByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	if err := uc.repo.DeletePackagingCheck(ctx, id); err != nil {
 		return apperrors.NewInternal(err)
 	}
@@ -991,8 +1179,13 @@ func mapArmadaCheckToDTO(c *domain.SupplierArmadaCheck) ArmadaCheckResponseDTO {
 		QAName:            c.QAName,
 		QADate:            c.QADate,
 		Notes:             c.Notes,
+		DocumentStatus:    defaultDocStatus(c.DocumentStatus),
+		PostedAt:          c.PostedAt,
+		PostedBy:          c.PostedBy,
 		CreatedAt:         c.CreatedAt,
+		CreatedBy:         c.CreatedBy,
 		UpdatedAt:         c.UpdatedAt,
+		UpdatedBy:         c.UpdatedBy,
 	}
 }
 
@@ -1021,7 +1214,8 @@ func (uc *qcUseCase) CreateArmadaCheck(ctx context.Context, dto CreateArmadaChec
 		return nil, apperrors.NewInternal(err, "Gagal membuat nomor dokumen CAS")
 	}
 	check := &domain.SupplierArmadaCheck{
-		DocumentNo:        docNo,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		DocumentNo:         docNo,
 		GoodsReceiptID:    dto.GoodsReceiptID,
 		LBMNo:             dto.LBMNo,
 		CheckDate:         dto.CheckDate,
@@ -1087,6 +1281,9 @@ func (uc *qcUseCase) UpdateArmadaCheck(ctx context.Context, id uuid.UUID, dto Up
 	check, err := uc.repo.GetArmadaCheckByID(ctx, id)
 	if err != nil {
 		return nil, apperrors.NewNotFound("Checklist armada tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, check.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if dto.GoodsReceiptID != nil {
@@ -1178,6 +1375,11 @@ func (uc *qcUseCase) UpdateArmadaCheck(ctx context.Context, id uuid.UUID, dto Up
 }
 
 func (uc *qcUseCase) DeleteArmadaCheck(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetArmadaCheckByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	if err := uc.repo.DeleteArmadaCheck(ctx, id); err != nil {
 		return apperrors.NewInternal(err)
 	}
@@ -1385,8 +1587,13 @@ func mapIncomingCheckToDTO(c *domain.RawMaterialIncomingCheck) IncomingCheckResp
 		QAName:             c.QAName,
 		QADate:             c.QADate,
 		Notes:              c.Notes,
+		DocumentStatus:     defaultDocStatus(c.DocumentStatus),
+		PostedAt:           c.PostedAt,
+		PostedBy:           c.PostedBy,
 		CreatedAt:          c.CreatedAt,
+		CreatedBy:          c.CreatedBy,
 		UpdatedAt:          c.UpdatedAt,
+		UpdatedBy:          c.UpdatedBy,
 	}
 }
 
@@ -1439,6 +1646,7 @@ func (uc *qcUseCase) CreateIncomingCheck(ctx context.Context, dto CreateIncoming
 		return nil, apperrors.NewInternal(err, "Gagal membuat nomor dokumen PBD")
 	}
 	check := &domain.RawMaterialIncomingCheck{
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
 		DocumentCode:       "QC-002-PBD",
 		RevisionCode:       "05",
@@ -1556,6 +1764,9 @@ func (uc *qcUseCase) UpdateIncomingCheck(ctx context.Context, id uuid.UUID, dto 
 	check, err := uc.repo.GetIncomingCheckByID(ctx, id)
 	if err != nil {
 		return nil, apperrors.NewNotFound("Catatan pemeriksaan barang datang tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, check.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if check.DocumentCode == "" {
@@ -1706,6 +1917,11 @@ func (uc *qcUseCase) UpdateIncomingCheck(ctx context.Context, id uuid.UUID, dto 
 }
 
 func (uc *qcUseCase) DeleteIncomingCheck(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetIncomingCheckByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	if err := uc.repo.DeleteIncomingCheck(ctx, id); err != nil {
 		return apperrors.NewInternal(err)
 	}

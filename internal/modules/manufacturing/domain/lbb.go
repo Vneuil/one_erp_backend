@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"time"
+
 	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
 )
@@ -40,7 +42,9 @@ type RawMaterialRequestReport struct {
 	PreparedDate      string                       `gorm:"type:varchar(10)" json:"preparedDate,omitempty"`
 	AcknowledgedBy    string                       `gorm:"type:varchar(150)" json:"acknowledgedBy,omitempty"`            // Diketahui Oleh (Admin Produksi)
 	AcknowledgedDate  string                       `gorm:"type:varchar(10)" json:"acknowledgedDate,omitempty"`
-	Status            string                       `gorm:"type:varchar(30);not null;default:'draft';index" json:"status"` // draft, submitted, approved
+	Status            string                       `gorm:"type:varchar(30);not null;default:'draft';index" json:"status"` // draft, posted, submitted, approved
+	PostedAt          *time.Time                   `json:"postedAt,omitempty"`
+	PostedBy          string                       `gorm:"type:varchar(150)" json:"postedBy,omitempty"`
 	Notes             string                       `gorm:"type:text" json:"notes,omitempty"`
 	BagEntries        []RawMaterialRequestBagEntry `gorm:"foreignKey:ReportID;constraint:OnDelete:CASCADE" json:"bagEntries,omitempty"`
 }

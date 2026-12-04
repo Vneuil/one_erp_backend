@@ -113,6 +113,23 @@ func (h *Handler) DeleteLHP(c *fiber.Ctx) error {
 	return response.OK(c, "LHP report deleted successfully", fiber.Map{"id": id})
 }
 
+// PostLHP handles POST /api/v1/manufacturing/lhp/:id/post
+func (h *Handler) PostLHP(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	posted, err := uc.PostLHP(h.ctx(c), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "LHP report posted successfully", posted)
+}
+
 // GenerateLSTFromLHP handles POST /api/v1/manufacturing/lhp/:id/generate-lst
 func (h *Handler) GenerateLSTFromLHP(c *fiber.Ctx) error {
 	uc, err := h.resolve(c)
@@ -275,4 +292,21 @@ func (h *Handler) DeleteLST(c *fiber.Ctx) error {
 		return err
 	}
 	return response.OK(c, "LST report deleted successfully", fiber.Map{"id": id})
+}
+
+// PostLST handles POST /api/v1/manufacturing/lst/:id/post
+func (h *Handler) PostLST(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	posted, err := uc.PostLST(h.ctx(c), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "LST report posted successfully", posted)
 }

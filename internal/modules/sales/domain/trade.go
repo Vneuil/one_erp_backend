@@ -75,7 +75,6 @@ type TradeInvoice struct {
 	Status    string             `gorm:"type:varchar(20);default:'draft';index" json:"status"`
 	IssuedBy  string             `gorm:"type:varchar(255)" json:"issuedBy,omitempty"`
 	IssuedAt  *time.Time         `json:"issuedAt,omitempty"`
-	CreatedBy string             `gorm:"type:varchar(255)" json:"createdBy,omitempty"`
 	Lines     []TradeInvoiceLine `gorm:"foreignKey:TradeInvoiceID" json:"lines,omitempty"`
 }
 

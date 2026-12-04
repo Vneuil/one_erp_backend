@@ -443,6 +443,24 @@ func (r *manufacturingRepository) ListOvenLogs(ctx context.Context, date string,
 	return logs, err
 }
 
+func (r *manufacturingRepository) UpdateOvenLog(ctx context.Context, log *domain.OvenProductionLog) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("oven_log_id = ?", log.ID).Delete(&domain.OvenCycleLine{}).Error; err != nil {
+			return err
+		}
+		return tx.Save(log).Error
+	})
+}
+
+func (r *manufacturingRepository) DeleteOvenLog(ctx context.Context, id uuid.UUID) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("oven_log_id = ?", id).Delete(&domain.OvenCycleLine{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&domain.OvenProductionLog{}, "id = ?", id).Error
+	})
+}
+
 // LHP (PRO-002-LHP)
 func (r *manufacturingRepository) CreateLHP(ctx context.Context, rep *domain.ProductionOutputReport) error {
 	return r.db.WithContext(ctx).Create(rep).Error

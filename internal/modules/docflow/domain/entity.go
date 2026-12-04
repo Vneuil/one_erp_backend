@@ -17,7 +17,6 @@ type Form struct {
 	Title         string     `gorm:"type:varchar(255);not null" json:"title"`
 	Description   string     `gorm:"type:text" json:"description"`
 	Fields        string     `gorm:"type:text;not null" json:"fields"`
-	CreatedBy     string     `gorm:"type:varchar(255);not null" json:"createdBy"`
 	Status        string     `gorm:"type:varchar(20);not null;default:'draft'" json:"status"`
 	ResponseCount int64      `gorm:"not null;default:0" json:"responseCount"`
 }

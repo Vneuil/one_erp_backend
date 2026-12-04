@@ -339,6 +339,42 @@ func (h *Handler) CreateHygieneCheck(c *fiber.Ctx) error {
 	return response.Created(c, "Catatan personal hygiene berhasil disimpan", check)
 }
 
+func (h *Handler) GetHygieneCheck(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	check, err := uc.GetHygieneCheckByID(c.UserContext(), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Detail personal hygiene berhasil dimuat", check)
+}
+
+func (h *Handler) UpdateHygieneCheck(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.UpdateHygieneCheckDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Payload update personal hygiene tidak valid")
+	}
+	check, err := uc.UpdateHygieneCheck(c.UserContext(), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Catatan personal hygiene berhasil diperbarui", check)
+}
+
 func (h *Handler) DeleteHygieneCheck(c *fiber.Ctx) error {
 	uc, err := h.resolve(c)
 	if err != nil {
@@ -394,6 +430,42 @@ func (h *Handler) CreatePreOpCheck(c *fiber.Ctx) error {
 		return err
 	}
 	return response.Created(c, "Catatan sarana pra-operasional berhasil disimpan", check)
+}
+
+func (h *Handler) GetPreOpCheck(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	check, err := uc.GetPreOpCheckByID(c.UserContext(), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Detail sarana pra-operasional berhasil dimuat", check)
+}
+
+func (h *Handler) UpdatePreOpCheck(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.UpdatePreOpCheckDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Payload update sarana pra-operasional tidak valid")
+	}
+	check, err := uc.UpdatePreOpCheck(c.UserContext(), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Checklist sarana pra-operasional berhasil diperbarui", check)
 }
 
 func (h *Handler) DeletePreOpCheck(c *fiber.Ctx) error {
@@ -1221,6 +1293,24 @@ func (h *Handler) DeleteBrontolBladeLog(c *fiber.Ctx) error {
 		return err
 	}
 	return response.OK(c, "Monitoring bilah pisau berhasil dihapus", fiber.Map{"id": id})
+}
+
+func (h *Handler) postDocumentHandler(docType string) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		uc, err := h.resolve(c)
+		if err != nil {
+			return err
+		}
+		id, err := parseID(c, "id")
+		if err != nil {
+			return err
+		}
+		item, err := uc.PostQCDocument(c.UserContext(), docType, id)
+		if err != nil {
+			return err
+		}
+		return response.OK(c, "Dokumen QC berhasil di-post (final)", item)
+	}
 }
 
 

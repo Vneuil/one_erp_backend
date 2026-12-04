@@ -108,7 +108,6 @@ type Letter struct {
 	IssuedAt       *time.Time `json:"issuedAt,omitempty"`
 	IssuedBy       string     `gorm:"type:varchar(255)" json:"issuedBy,omitempty"`
 	CancelReason   string     `gorm:"type:varchar(500)" json:"cancelReason,omitempty"`
-	CreatedBy      string     `gorm:"type:varchar(255)" json:"createdBy,omitempty"`
 }
 
 func (Letter) TableName() string { return "hrletters_letters" }

@@ -89,7 +89,8 @@ func (uc *manufacturingUseCase) LogStep(ctx context.Context, orderID, stepID uui
 			return apperrors.NewInternal(err, "Failed to update the process step")
 		}
 		stepLog = &domain.ProductionStepLog{OrderID: o.ID, StepID: step.ID, Quantity: dto.Quantity, Date: date,
-			Notes: strings.TrimSpace(dto.Notes), CreatedBy: actor.EmailFrom(ctx)}
+			Notes: strings.TrimSpace(dto.Notes)}
+		stepLog.CreatedBy = actor.DisplayNameFrom(ctx)
 		stepLog.ID = uuid.New()
 		if err := tx.CreateStepLog(ctx, stepLog); err != nil {
 			return apperrors.NewInternal(err, "Failed to record the process log")

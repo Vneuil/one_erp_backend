@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
+	"github.com/divinecoid/one-backend/internal/shared/doclock"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
 )
 
@@ -80,7 +82,8 @@ func (uc *qcUseCase) CreateSievingLog(ctx context.Context, dto CreateSievingLogD
 	}
 
 	item := &domain.SievingMonitoringLog{
-		DocumentNo:        docNo,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		DocumentNo:         docNo,
 		RevisionCode:      "00",
 		MachineNo:         dto.MachineNo,
 		CheckMonth:        month,
@@ -169,6 +172,9 @@ func (uc *qcUseCase) UpdateSievingLog(ctx context.Context, id uuid.UUID, dto Upd
 	if err != nil {
 		return nil, apperrors.NewNotFound("Data monitoring proses ayak tidak ditemukan")
 	}
+	if err := doclock.CheckModificationCtx(ctx, item.DocumentStatus); err != nil {
+		return nil, err
+	}
 
 	if dto.MachineNo != "" {
 		item.MachineNo = dto.MachineNo
@@ -256,6 +262,11 @@ func (uc *qcUseCase) UpdateSievingLog(ctx context.Context, id uuid.UUID, dto Upd
 }
 
 func (uc *qcUseCase) DeleteSievingLog(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetSievingLogByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	return uc.repo.DeleteSievingLog(ctx, id)
 }
 
@@ -363,6 +374,7 @@ func (uc *qcUseCase) CreateMagnetTrapLog(ctx context.Context, dto CreateMagnetTr
 	}
 
 	item := &domain.MagnetTrapLog{
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
 		CheckMonth:         month,
 		CheckDate:          dto.CheckDate,
@@ -444,6 +456,9 @@ func (uc *qcUseCase) UpdateMagnetTrapLog(ctx context.Context, id uuid.UUID, dto 
 	item, err := uc.repo.GetMagnetTrapLogByID(ctx, id)
 	if err != nil {
 		return nil, apperrors.NewNotFound("Data pemakaian magnet trap tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, item.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if dto.CheckMonth != "" {
@@ -539,6 +554,11 @@ func (uc *qcUseCase) UpdateMagnetTrapLog(ctx context.Context, id uuid.UUID, dto 
 }
 
 func (uc *qcUseCase) DeleteMagnetTrapLog(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetMagnetTrapLogByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	return uc.repo.DeleteMagnetTrapLog(ctx, id)
 }
 
@@ -671,7 +691,8 @@ func (uc *qcUseCase) CreateMeshBoltLog(ctx context.Context, dto CreateMeshBoltLo
 	}
 
 	item := &domain.MeshBoltMonitoringLog{
-		DocumentNo:        docNo,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		DocumentNo:         docNo,
 		DocumentCode:      docCode,
 		FormType:          formType,
 		StageCategory:     stageCategory,
@@ -756,6 +777,9 @@ func (uc *qcUseCase) UpdateMeshBoltLog(ctx context.Context, id uuid.UUID, dto Up
 	item, err := uc.repo.GetMeshBoltLogByID(ctx, id)
 	if err != nil {
 		return nil, apperrors.NewNotFound("Data monitoring mur & baut tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, item.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if dto.CheckMonth != "" {
@@ -863,6 +887,11 @@ func (uc *qcUseCase) UpdateMeshBoltLog(ctx context.Context, id uuid.UUID, dto Up
 }
 
 func (uc *qcUseCase) DeleteMeshBoltLog(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetMeshBoltLogByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	return uc.repo.DeleteMeshBoltLog(ctx, id)
 }
 
@@ -914,7 +943,8 @@ func (uc *qcUseCase) CreateOvenLog(ctx context.Context, dto CreateOvenLogDTO) (*
 	}
 
 	item := &domain.OvenMonitoringLog{
-		DocumentNo:              docNo,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		DocumentNo:         docNo,
 		RevisionCode:            "05",
 		CheckMonth:              month,
 		CheckDate:               dto.CheckDate,
@@ -994,6 +1024,9 @@ func (uc *qcUseCase) UpdateOvenLog(ctx context.Context, id uuid.UUID, dto Update
 	item, err := uc.repo.GetOvenLogByID(ctx, id)
 	if err != nil {
 		return nil, apperrors.NewNotFound("Data monitoring oven tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, item.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if dto.CheckMonth != "" {
@@ -1088,6 +1121,11 @@ func (uc *qcUseCase) UpdateOvenLog(ctx context.Context, id uuid.UUID, dto Update
 }
 
 func (uc *qcUseCase) DeleteOvenLog(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetOvenLogByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	return uc.repo.DeleteOvenLog(ctx, id)
 }
 
@@ -1166,7 +1204,8 @@ func (uc *qcUseCase) CreateFilterMeshLog(ctx context.Context, dto CreateFilterMe
 	}
 
 	item := &domain.FilterMeshMonitoringLog{
-		DocumentNo:       docNo,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		DocumentNo:         docNo,
 		DocumentCode:     docCode,
 		Category:         category,
 		Location:         location,
@@ -1219,6 +1258,9 @@ func (uc *qcUseCase) UpdateFilterMeshLog(ctx context.Context, id uuid.UUID, dto 
 	item, err := uc.repo.GetFilterMeshLogByID(ctx, id)
 	if err != nil {
 		return nil, apperrors.NewNotFound("Data monitoring proses penyaringan tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, item.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if dto.CheckMonth != "" {
@@ -1295,6 +1337,11 @@ func (uc *qcUseCase) UpdateFilterMeshLog(ctx context.Context, id uuid.UUID, dto 
 }
 
 func (uc *qcUseCase) DeleteFilterMeshLog(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetFilterMeshLogByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	return uc.repo.DeleteFilterMeshLog(ctx, id)
 }
 
@@ -1354,7 +1401,8 @@ func (uc *qcUseCase) CreateBrontolBladeLog(ctx context.Context, dto CreateBronto
 	}
 
 	item := &domain.BrontolBladeMonitoringLog{
-		DocumentNo:       docNo,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		DocumentNo:         docNo,
 		DocumentCode:     docCode,
 		CheckMonth:       month,
 		CheckDate:        dto.CheckDate,
@@ -1427,6 +1475,9 @@ func (uc *qcUseCase) UpdateBrontolBladeLog(ctx context.Context, id uuid.UUID, dt
 	if err != nil {
 		return nil, apperrors.NewNotFound("Data monitoring bilah pisau tidak ditemukan")
 	}
+	if err := doclock.CheckModificationCtx(ctx, item.DocumentStatus); err != nil {
+		return nil, err
+	}
 
 	if dto.CheckMonth != "" {
 		item.CheckMonth = dto.CheckMonth
@@ -1493,5 +1544,10 @@ func (uc *qcUseCase) UpdateBrontolBladeLog(ctx context.Context, id uuid.UUID, dt
 }
 
 func (uc *qcUseCase) DeleteBrontolBladeLog(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetBrontolBladeLogByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	return uc.repo.DeleteBrontolBladeLog(ctx, id)
 }

@@ -108,6 +108,7 @@ func (QCInspectionItem) TableName() string {
 // PersonalHygieneCheck records employee GMP hygiene checklist (Doc CPH / Catatan Personal Hygiene)
 type PersonalHygieneCheck struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	DocumentNo     string `gorm:"type:varchar(50);index" json:"documentNo"`
 	CheckDate      string `gorm:"type:varchar(10);not null;index" json:"checkDate"` // YYYY-MM-DD
 	Shift          string `gorm:"type:varchar(20);not null" json:"shift"`
@@ -133,6 +134,7 @@ func (PersonalHygieneCheck) TableName() string {
 // PreOpSanitationCheck records pre-operational room & equipment checklist (Doc SSO / Sarana Produksi Sebelum Operasional)
 type PreOpSanitationCheck struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	DocumentNo         string   `gorm:"type:varchar(50);index" json:"documentNo"`
 	CheckDate          string   `gorm:"type:varchar(10);not null;index" json:"checkDate"` // YYYY-MM-DD
 	CheckTime          string   `gorm:"type:varchar(10);not null" json:"checkTime"`       // HH:mm
@@ -159,6 +161,7 @@ func (PreOpSanitationCheck) TableName() string {
 // PackagingQualityCheck records incoming packaging material inspection (QC-003-PBK)
 type PackagingQualityCheck struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	DocumentNo      string     `gorm:"type:varchar(50);index" json:"documentNo"`
 	CheckMonth      string     `gorm:"type:varchar(7);not null;index" json:"checkMonth"` // YYYY-MM
 	GoodsReceiptID  *uuid.UUID `gorm:"type:uuid;index" json:"goodsReceiptId,omitempty"`
@@ -192,6 +195,7 @@ func (PackagingQualityCheck) TableName() string {
 // SupplierArmadaCheck records supplier vehicle & driver checklist (QC-007-CAS)
 type SupplierArmadaCheck struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	DocumentNo        string     `gorm:"type:varchar(50);index" json:"documentNo"`
 	GoodsReceiptID    *uuid.UUID `gorm:"type:uuid;index" json:"goodsReceiptId,omitempty"`
 	LBMNo             string     `gorm:"type:varchar(50);index" json:"lbmNo,omitempty"`
@@ -232,6 +236,7 @@ func (SupplierArmadaCheck) TableName() string {
 // RawMaterialIncomingCheck records incoming raw material / goods quality inspection (Form QC-002-PBD Rev. 05 / Pemeriksaan Kualitas Barang Datang)
 type RawMaterialIncomingCheck struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	DocumentNo         string     `gorm:"type:varchar(50);index" json:"documentNo"`
 	DocumentCode       string     `gorm:"type:varchar(30);default:'QC-002-PBD'" json:"documentCode"`
 	RevisionCode       string     `gorm:"type:varchar(20);default:'05'" json:"revisionCode"`
@@ -299,6 +304,7 @@ func (RawMaterialIncomingCheck) TableName() string {
 // SievingMonitoringLog records sieve mesh inspection at start/end of batch (Form QC-009-MNA.01)
 type SievingMonitoringLog struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
@@ -343,6 +349,7 @@ func (SievingMonitoringLog) TableName() string {
 // MagnetTrapLog records magnetic trap inspection & gauss meter tests (Form QC-038-CMT)
 type MagnetTrapLog struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID          *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID           *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo         string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
@@ -384,6 +391,7 @@ func (MagnetTrapLog) TableName() string {
 // MeshBoltMonitoringLog records bolt & nut integrity on sieving mesh and processing equipment to prevent physical hazard (Form QC-011-MNM/MNB/MBB)
 type MeshBoltMonitoringLog struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID          *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID           *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo         string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
@@ -433,6 +441,7 @@ func (MeshBoltMonitoringLog) TableName() string {
 // FilterMeshMonitoringLog records filter screen / mesh checks for liquid sugar & VCO lines (Form QC-011-MNP & QC-011-MMV)
 type FilterMeshMonitoringLog struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
@@ -473,6 +482,7 @@ func (FilterMeshMonitoringLog) TableName() string {
 // BrontolBladeMonitoringLog records knife/blade integrity checks on Brontol machines (Form QC-011-MPB.01)
 type BrontolBladeMonitoringLog struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
@@ -510,6 +520,7 @@ func (BrontolBladeMonitoringLog) TableName() string {
 // OvenMonitoringLog records temperature & moisture during oven drying cycle (Form QC-012-MNO.05)
 type OvenMonitoringLog struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
@@ -564,6 +575,7 @@ func (OvenMonitoringLog) TableName() string {
 // NeedleMonitoringLog records sewing machine needle status & stock to prevent needle fragments (Form QC-011-MNJ.01)
 type NeedleMonitoringLog struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
@@ -601,6 +613,7 @@ func (NeedleMonitoringLog) TableName() string {
 // ScissorMonitoringLog records scissor count & condition in packing room (Form QC-011-MNJ.01 Sheet MNG)
 type ScissorMonitoringLog struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
@@ -638,6 +651,7 @@ func (ScissorMonitoringLog) TableName() string {
 // OperatorName = PIC; QCInspectorName = "Diketahui Oleh: QA".
 type MetalDetectorCleaningLog struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
@@ -685,6 +699,7 @@ func (MetalDetectorCleaningLog) TableName() string {
 // MetalDetectorVerificationLog records test piece verification checks for CCP Metal Detector (Form QC-017-VMD Rev 03 2026 / Rev 01 Cair)
 type MetalDetectorVerificationLog struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
@@ -731,6 +746,7 @@ func (MetalDetectorVerificationLog) TableName() string {
 // FinishedGoodsInspectionLog records finished goods inspection (Form QC-004-PJD.05 Rev 05)
 type FinishedGoodsInspectionLog struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`

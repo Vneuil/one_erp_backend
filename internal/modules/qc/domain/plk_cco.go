@@ -8,6 +8,7 @@ import (
 // PackagingLabelCheckLog represents PLK (Form Pemeriksaan Label Kemasan QC — QC-016-PLK. 01 Revisi 01)
 type PackagingLabelCheckLog struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	DocumentNo            string                    `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
 	DocumentCode          string                    `gorm:"type:varchar(30);default:'QC-016-PLK'" json:"documentCode"`
 	RevisionCode          string                    `gorm:"type:varchar(20);default:'01'" json:"revisionCode"`
@@ -75,6 +76,7 @@ func (PackagingLabelCheckItem) TableName() string { return "qc_packaging_label_c
 // ContainerChecklistLog represents CCO (Checklist Container QC — QC-008-CCO.02)
 type ContainerChecklistLog struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	DocumentNo            string  `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
 	CheckDate             string  `gorm:"type:varchar(10);not null;index" json:"checkDate"`
 	CheckMonth            string  `gorm:"type:varchar(7);not null;index" json:"checkMonth"`

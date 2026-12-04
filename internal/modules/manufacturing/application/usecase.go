@@ -12,6 +12,8 @@ import (
 	inventoryDomain "github.com/divinecoid/one-backend/internal/modules/inventory/domain"
 	"github.com/divinecoid/one-backend/internal/modules/manufacturing/domain"
 	productDomain "github.com/divinecoid/one-backend/internal/modules/product/domain"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
+	"github.com/divinecoid/one-backend/internal/shared/doclock"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/divinecoid/one-backend/internal/shared/types"
@@ -47,6 +49,7 @@ type ManufacturingUseCase interface {
 	CreateRequisition(ctx context.Context, dto CreateMaterialRequisitionDTO) (*domain.MaterialRequisition, error)
 	GetRequisitionByID(ctx context.Context, id uuid.UUID) (*domain.MaterialRequisition, error)
 	ListRequisitions(ctx context.Context, reqType string, status string) ([]domain.MaterialRequisition, error)
+	UpdateRequisition(ctx context.Context, id uuid.UUID, dto UpdateMaterialRequisitionDTO) (*domain.MaterialRequisition, error)
 	UpdateRequisitionStatus(ctx context.Context, id uuid.UUID, dto UpdateRequisitionStatusDTO) error
 	ApproveRequisitionByWarehouse(ctx context.Context, id uuid.UUID, dto ApproveRequisitionByWarehouseDTO) (*domain.MaterialRequisition, error)
 	EnterProductionFromRequisition(ctx context.Context, id uuid.UUID, dto EnterProductionDTO) (*domain.MaterialRequisition, error)
@@ -58,11 +61,15 @@ type ManufacturingUseCase interface {
 	ListLBBReports(ctx context.Context, requisitionID *uuid.UUID, variantType, status string) ([]domain.RawMaterialRequestReport, error)
 	UpdateLBBReport(ctx context.Context, id uuid.UUID, dto UpdateLBBReportDTO) (*domain.RawMaterialRequestReport, error)
 	DeleteLBBReport(ctx context.Context, id uuid.UUID) error
+	PostLBBReport(ctx context.Context, id uuid.UUID) (*domain.RawMaterialRequestReport, error)
 
 	// Oven Logs (LHO)
 	CreateOvenLog(ctx context.Context, dto CreateOvenLogDTO) (*domain.OvenProductionLog, error)
 	GetOvenLogByID(ctx context.Context, id uuid.UUID) (*domain.OvenProductionLog, error)
 	ListOvenLogs(ctx context.Context, date string, ovenNumber string) ([]domain.OvenProductionLog, error)
+	UpdateOvenLog(ctx context.Context, id uuid.UUID, dto UpdateOvenLogDTO) (*domain.OvenProductionLog, error)
+	DeleteOvenLog(ctx context.Context, id uuid.UUID) error
+	PostOvenLog(ctx context.Context, id uuid.UUID) (*domain.OvenProductionLog, error)
 
 	// LHP (PRO-002-LHP)
 	CreateLHP(ctx context.Context, input CreateLHPInput) (*domain.ProductionOutputReport, error)
@@ -70,6 +77,7 @@ type ManufacturingUseCase interface {
 	ListLHP(ctx context.Context, orderID *uuid.UUID, batchNo, status string) ([]domain.ProductionOutputReport, error)
 	UpdateLHP(ctx context.Context, id uuid.UUID, input UpdateLHPInput) (*domain.ProductionOutputReport, error)
 	DeleteLHP(ctx context.Context, id uuid.UUID) error
+	PostLHP(ctx context.Context, id uuid.UUID) (*domain.ProductionOutputReport, error)
 
 	// LST (GDG-009-LST)
 	CreateLST(ctx context.Context, input CreateLSTInput) (*domain.HandoverReport, error)
@@ -79,6 +87,7 @@ type ManufacturingUseCase interface {
 	VerifyLSTByQC(ctx context.Context, id uuid.UUID, qcName string) (*domain.HandoverReport, error)
 	AcceptLSTByWarehouse(ctx context.Context, id uuid.UUID, warehouseName string) (*domain.HandoverReport, error)
 	DeleteLST(ctx context.Context, id uuid.UUID) error
+	PostLST(ctx context.Context, id uuid.UUID) (*domain.HandoverReport, error)
 	GenerateLSTFromLHP(ctx context.Context, lhpID uuid.UUID, createdBy string) (*domain.HandoverReport, error)
 	GenerateSerialNumbers(ctx context.Context, dto GenerateSerialNumbersDTO) (*SerialNumbersResponseDTO, error)
 
@@ -940,25 +949,141 @@ func (uc *manufacturingUseCase) CreateOvenLog(ctx context.Context, dto CreateOve
 	}
 
 	log := &domain.OvenProductionLog{
-		LogNo:             logNo,
-		ProductionOrderID: dto.ProductionOrderID,
-		OrderNumber:       dto.OrderNumber,
-		Date:              dto.Date,
-		OvenNumber:        dto.OvenNumber,
-		OperatorName:      dto.OperatorName,
-		Shift:             dto.Shift,
-		TotalCycles:       len(cycles),
-		TotalWetWeight:    totalWet,
-		TotalDryWeight:    totalDry,
-		AvgMoistureLoss:   avgLoss,
-		Notes:             dto.Notes,
-		Cycles:            cycles,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		LogNo:              logNo,
+		ProductionOrderID:  dto.ProductionOrderID,
+		OrderNumber:        dto.OrderNumber,
+		Date:               dto.Date,
+		OvenNumber:         dto.OvenNumber,
+		OperatorName:       dto.OperatorName,
+		Shift:              dto.Shift,
+		TotalCycles:        len(cycles),
+		TotalWetWeight:     totalWet,
+		TotalDryWeight:     totalDry,
+		AvgMoistureLoss:    avgLoss,
+		Notes:              dto.Notes,
+		Cycles:             cycles,
 	}
 
 	if err := uc.repo.CreateOvenLog(ctx, log); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to create oven production log")
 	}
 	return log, nil
+}
+
+func buildOvenCycles(ovenLogID uuid.UUID, rawCycles []OvenCycleLineDTO) ([]domain.OvenCycleLine, float64, float64, float64) {
+	var totalWet, totalDry float64
+	cycles := make([]domain.OvenCycleLine, 0, len(rawCycles))
+	for _, c := range rawCycles {
+		netWet := c.GrossInWeight - c.TrayWeight - c.PaperWeight
+		if netWet < 0 {
+			netWet = 0
+		}
+		netDry := c.GrossOutWeight - c.TrayWeight - c.PaperWeight
+		if netDry < 0 {
+			netDry = 0
+		}
+		var lossPct float64
+		if netWet > 0 {
+			lossPct = ((netWet - netDry) / netWet) * 100
+		}
+		totalWet += netWet
+		totalDry += netDry
+
+		cycles = append(cycles, domain.OvenCycleLine{
+			OvenLogID:           ovenLogID,
+			CycleNumber:         c.CycleNumber,
+			TimeIn:              c.TimeIn,
+			TimeOut:             c.TimeOut,
+			Temperature:         c.Temperature,
+			TrayWeight:          c.TrayWeight,
+			PaperWeight:         c.PaperWeight,
+			GrossInWeight:       c.GrossInWeight,
+			GrossOutWeight:      c.GrossOutWeight,
+			NetWetWeight:        netWet,
+			NetDryWeight:        netDry,
+			MoistureLossPercent: lossPct,
+			MoistureContent:     c.MoistureContent,
+			Notes:               c.Notes,
+		})
+	}
+	var avgLoss float64
+	if totalWet > 0 {
+		avgLoss = ((totalWet - totalDry) / totalWet) * 100
+	}
+	return cycles, totalWet, totalDry, avgLoss
+}
+
+func (uc *manufacturingUseCase) UpdateOvenLog(ctx context.Context, id uuid.UUID, dto UpdateOvenLogDTO) (*domain.OvenProductionLog, error) {
+	existing, err := uc.repo.GetOvenLogByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewNotFound("Oven log not found")
+	}
+	if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+		return nil, err
+	}
+
+	if dto.OrderNumber != "" {
+		existing.OrderNumber = dto.OrderNumber
+	}
+	if dto.Date != "" {
+		existing.Date = dto.Date
+	}
+	if dto.OvenNumber != "" {
+		existing.OvenNumber = dto.OvenNumber
+	}
+	if dto.OperatorName != "" {
+		existing.OperatorName = dto.OperatorName
+	}
+	if dto.Shift != "" {
+		existing.Shift = dto.Shift
+	}
+	if dto.Notes != "" {
+		existing.Notes = dto.Notes
+	}
+
+	if dto.Cycles != nil {
+		cycles, totalWet, totalDry, avgLoss := buildOvenCycles(existing.ID, dto.Cycles)
+		existing.Cycles = cycles
+		existing.TotalCycles = len(cycles)
+		existing.TotalWetWeight = totalWet
+		existing.TotalDryWeight = totalDry
+		existing.AvgMoistureLoss = avgLoss
+	}
+
+	if err := uc.repo.UpdateOvenLog(ctx, existing); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update oven production log")
+	}
+	return uc.repo.GetOvenLogByID(ctx, existing.ID)
+}
+
+func (uc *manufacturingUseCase) DeleteOvenLog(ctx context.Context, id uuid.UUID) error {
+	existing, err := uc.repo.GetOvenLogByID(ctx, id)
+	if err != nil {
+		return apperrors.NewNotFound("Oven log not found")
+	}
+	if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+		return err
+	}
+	if err := uc.repo.DeleteOvenLog(ctx, id); err != nil {
+		return apperrors.NewInternal(err, "Failed to delete oven production log")
+	}
+	return nil
+}
+
+func (uc *manufacturingUseCase) PostOvenLog(ctx context.Context, id uuid.UUID) (*domain.OvenProductionLog, error) {
+	existing, err := uc.repo.GetOvenLogByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewNotFound("Oven log not found")
+	}
+	if existing.IsPosted() {
+		return nil, apperrors.NewConflict("Laporan harian oven sudah diposting (final)")
+	}
+	existing.MarkPosted(actor.DisplayNameFrom(ctx))
+	if err := uc.repo.UpdateOvenLog(ctx, existing); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to post oven production log")
+	}
+	return uc.repo.GetOvenLogByID(ctx, existing.ID)
 }
 
 func (uc *manufacturingUseCase) GetOvenLogByID(ctx context.Context, id uuid.UUID) (*domain.OvenProductionLog, error) {

@@ -220,12 +220,13 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 		CustomerName: strings.TrimSpace(dto.CustomerName), BillingAddr: dto.BillingAddress, ShippingAddr: dto.ShippingAddress,
 		Currency: dto.Currency, PaymentTermID: dto.PaymentTermID, PaymentTerm: dto.PaymentTerm,
 		TaxRateID: dto.TaxRateID, Incoterm: dto.Incoterm, Notes: dto.Notes,
-		VATRate: vatRate, CreatedBy: actor.EmailFrom(ctx),
+		VATRate:          vatRate,
 		CustomerPONumber: strings.TrimSpace(dto.CustomerPONumber), CustomerPOAttachment: strings.TrimSpace(dto.CustomerPOAttachment),
 		DPPercent:    dto.DPPercent,
 		SalesOrderID: dto.SalesOrderID, QuotationID: dto.QuotationID, QuotationNumber: strings.TrimSpace(dto.QuotationNumber),
 		CustomerPOID: dto.CustomerPOID, ParentID: dto.ParentID,
 	}
+	t.CreatedBy = actor.DisplayNameFrom(ctx)
 	var lines []domain.TradeInvoiceLine
 
 	// If direct CustomerPO reference is passed

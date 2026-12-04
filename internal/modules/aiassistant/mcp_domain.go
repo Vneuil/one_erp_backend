@@ -13,9 +13,9 @@ type MCPToken struct {
 	types.BaseEntity
 	Name       string     `gorm:"type:varchar(100);not null" json:"name"`
 	TokenHash  string     `gorm:"type:varchar(64);not null;uniqueIndex" json:"-"`
-	Hint       string     `gorm:"type:varchar(12)" json:"hint"` // last chars of the secret, for recognition
-	CreatedBy  uuid.UUID  `gorm:"type:uuid" json:"createdBy"`
-	LastUsedAt *time.Time `json:"lastUsedAt"`
+	Hint            string     `gorm:"type:varchar(12)" json:"hint"` // last chars of the secret, for recognition
+	CreatedByUserID uuid.UUID  `gorm:"type:uuid" json:"createdByUserId"`
+	LastUsedAt      *time.Time `json:"lastUsedAt"`
 }
 
 func (MCPToken) TableName() string { return "ai_mcp_tokens" }

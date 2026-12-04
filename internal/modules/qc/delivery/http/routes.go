@@ -30,11 +30,17 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	hygiene := qc.Group("/hygiene")
 	hygiene.Get("/", h.ListHygieneChecks)
 	hygiene.Post("/", h.CreateHygieneCheck)
+	hygiene.Get("/:id", h.GetHygieneCheck)
+	hygiene.Put("/:id", h.UpdateHygieneCheck)
+	hygiene.Post("/:id/post", h.postDocumentHandler("hygiene"))
 	hygiene.Delete("/:id", h.DeleteHygieneCheck)
 
 	preop := qc.Group("/preop")
 	preop.Get("/", h.ListPreOpChecks)
 	preop.Post("/", h.CreatePreOpCheck)
+	preop.Get("/:id", h.GetPreOpCheck)
+	preop.Put("/:id", h.UpdatePreOpCheck)
+	preop.Post("/:id/post", h.postDocumentHandler("preop"))
 	preop.Delete("/:id", h.DeletePreOpCheck)
 
 	packaging := qc.Group("/packaging")
@@ -42,6 +48,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	packaging.Post("/", h.CreatePackagingCheck)
 	packaging.Get("/:id", h.GetPackagingCheck)
 	packaging.Put("/:id", h.UpdatePackagingCheck)
+	packaging.Post("/:id/post", h.postDocumentHandler("packaging"))
 	packaging.Delete("/:id", h.DeletePackagingCheck)
 
 	armada := qc.Group("/armada")
@@ -49,6 +56,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	armada.Post("/", h.CreateArmadaCheck)
 	armada.Get("/:id", h.GetArmadaCheck)
 	armada.Put("/:id", h.UpdateArmadaCheck)
+	armada.Post("/:id/post", h.postDocumentHandler("armada"))
 	armada.Delete("/:id", h.DeleteArmadaCheck)
 
 	incoming := qc.Group("/incoming")
@@ -56,6 +64,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	incoming.Post("/", h.CreateIncomingCheck)
 	incoming.Get("/:id", h.GetIncomingCheck)
 	incoming.Put("/:id", h.UpdateIncomingCheck)
+	incoming.Post("/:id/post", h.postDocumentHandler("incoming"))
 	incoming.Delete("/:id", h.DeleteIncomingCheck)
 
 	// Sieving Monitoring (MNA, CMT, MNM)
@@ -64,18 +73,21 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	sieving.Post("/mna", h.CreateSievingLog)
 	sieving.Get("/mna/:id", h.GetSievingLog)
 	sieving.Put("/mna/:id", h.UpdateSievingLog)
+	sieving.Post("/mna/:id/post", h.postDocumentHandler("mna"))
 	sieving.Delete("/mna/:id", h.DeleteSievingLog)
 
 	sieving.Get("/cmt", h.ListMagnetTrapLogs)
 	sieving.Post("/cmt", h.CreateMagnetTrapLog)
 	sieving.Get("/cmt/:id", h.GetMagnetTrapLog)
 	sieving.Put("/cmt/:id", h.UpdateMagnetTrapLog)
+	sieving.Post("/cmt/:id/post", h.postDocumentHandler("cmt"))
 	sieving.Delete("/cmt/:id", h.DeleteMagnetTrapLog)
 
 	sieving.Get("/mnm", h.ListMeshBoltLogs)
 	sieving.Post("/mnm", h.CreateMeshBoltLog)
 	sieving.Get("/mnm/:id", h.GetMeshBoltLog)
 	sieving.Put("/mnm/:id", h.UpdateMeshBoltLog)
+	sieving.Post("/mnm/:id/post", h.postDocumentHandler("mnm"))
 	sieving.Delete("/mnm/:id", h.DeleteMeshBoltLog)
 
 	// Oven Monitoring (MNO)
@@ -84,6 +96,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	oven.Post("/mno", h.CreateOvenLog)
 	oven.Get("/mno/:id", h.GetOvenLog)
 	oven.Put("/mno/:id", h.UpdateOvenLog)
+	oven.Post("/mno/:id/post", h.postDocumentHandler("mno"))
 	oven.Delete("/mno/:id", h.DeleteOvenLog)
 
 	// Packing Room Quality Controls (MNJ & MNG)
@@ -92,12 +105,14 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	packing.Post("/mnj", h.CreateNeedleLog)
 	packing.Get("/mnj/:id", h.GetNeedleLog)
 	packing.Put("/mnj/:id", h.UpdateNeedleLog)
+	packing.Post("/mnj/:id/post", h.postDocumentHandler("mnj"))
 	packing.Delete("/mnj/:id", h.DeleteNeedleLog)
 
 	packing.Get("/mng", h.ListScissorLogs)
 	packing.Post("/mng", h.CreateScissorLog)
 	packing.Get("/mng/:id", h.GetScissorLog)
 	packing.Put("/mng/:id", h.UpdateScissorLog)
+	packing.Post("/mng/:id/post", h.postDocumentHandler("mng"))
 	packing.Delete("/mng/:id", h.DeleteScissorLog)
 
 	// Metal Detector CCP (CPP & VMD)
@@ -106,12 +121,14 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	metal.Post("/cpp", h.CreateMetalCleaningLog)
 	metal.Get("/cpp/:id", h.GetMetalCleaningLog)
 	metal.Put("/cpp/:id", h.UpdateMetalCleaningLog)
+	metal.Post("/cpp/:id/post", h.postDocumentHandler("cpp"))
 	metal.Delete("/cpp/:id", h.DeleteMetalCleaningLog)
 
 	metal.Get("/vmd", h.ListMetalVerificationLogs)
 	metal.Post("/vmd", h.CreateMetalVerificationLog)
 	metal.Get("/vmd/:id", h.GetMetalVerificationLog)
 	metal.Put("/vmd/:id", h.UpdateMetalVerificationLog)
+	metal.Post("/vmd/:id/post", h.postDocumentHandler("vmd"))
 	metal.Delete("/vmd/:id", h.DeleteMetalVerificationLog)
 
 	// Finished Goods Quality Inspection (PJD - Form QC-004-PJD.05)
@@ -120,6 +137,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	finishedGoods.Post("/pjd", h.CreateFinishedGoodsLog)
 	finishedGoods.Get("/pjd/:id", h.GetFinishedGoodsLog)
 	finishedGoods.Put("/pjd/:id", h.UpdateFinishedGoodsLog)
+	finishedGoods.Post("/pjd/:id/post", h.postDocumentHandler("pjd"))
 	finishedGoods.Delete("/pjd/:id", h.DeleteFinishedGoodsLog)
 
 	// Packaging Label Inspection (PLK - Form QC-016-PLK)
@@ -128,6 +146,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	labelInspection.Post("/plk", h.CreatePackagingLabelCheck)
 	labelInspection.Get("/plk/:id", h.GetPackagingLabelCheck)
 	labelInspection.Put("/plk/:id", h.UpdatePackagingLabelCheck)
+	labelInspection.Post("/plk/:id/post", h.postDocumentHandler("plk"))
 	labelInspection.Delete("/plk/:id", h.DeletePackagingLabelCheck)
 
 	// Container Checklist (CCO - Form QC-008-CCO.02)
@@ -136,6 +155,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	container.Post("/cco", h.CreateContainerChecklist)
 	container.Get("/cco/:id", h.GetContainerChecklist)
 	container.Put("/cco/:id", h.UpdateContainerChecklist)
+	container.Post("/cco/:id/post", h.postDocumentHandler("cco"))
 	container.Delete("/cco/:id", h.DeleteContainerChecklist)
 
 	// Laporan Brontol & Retur Barang Reject (Form REP-013-KSB)
@@ -147,6 +167,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	brontol.Get("/returns", h.ListRejectReturns)
 	brontol.Get("/returns/:id", h.GetRejectReturn)
 	brontol.Put("/returns/:id", h.UpdateRejectReturn)
+	brontol.Post("/returns/:id/post", h.postDocumentHandler("return"))
 	brontol.Delete("/returns/:id", h.DeleteRejectReturn)
 
 	// Brontol Machine Quality Controls: MBB (Mur & Baut) & MPB (Bilah Pisau)
@@ -154,16 +175,19 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	brontol.Post("/mbb", h.CreateMeshBoltLog)
 	brontol.Get("/mbb/:id", h.GetMeshBoltLog)
 	brontol.Put("/mbb/:id", h.UpdateMeshBoltLog)
+	brontol.Post("/mbb/:id/post", h.postDocumentHandler("mnm"))
 	brontol.Delete("/mbb/:id", h.DeleteMeshBoltLog)
 
 	brontol.Get("/mpb", h.ListBrontolBladeLogs)
 	brontol.Post("/mpb", h.CreateBrontolBladeLog)
 	brontol.Get("/mpb/:id", h.GetBrontolBladeLog)
 	brontol.Put("/mpb/:id", h.UpdateBrontolBladeLog)
+	brontol.Post("/mpb/:id/post", h.postDocumentHandler("mpb"))
 	brontol.Delete("/mpb/:id", h.DeleteBrontolBladeLog)
 
 	brontol.Get("/:id", h.GetBrontolReport)
 	brontol.Put("/:id", h.UpdateBrontolReport)
+	brontol.Post("/:id/post", h.postDocumentHandler("brontol"))
 	brontol.Delete("/:id", h.DeleteBrontolReport)
 	brontol.Post("/:id/return", h.CreateRejectReturn)
 
@@ -173,6 +197,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	filterMesh.Post("/", h.CreateFilterMeshLog)
 	filterMesh.Get("/:id", h.GetFilterMeshLog)
 	filterMesh.Put("/:id", h.UpdateFilterMeshLog)
+	filterMesh.Post("/:id/post", h.postDocumentHandler("filter_mesh"))
 	filterMesh.Delete("/:id", h.DeleteFilterMeshLog)
 
 	// Liquid Sugar Dedicated Controls (Flow Gula Cair: MSS, PVK, MNP, MNB, MNC, PJC, VHC)
@@ -183,42 +208,49 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	liquidSugar.Post("/mnp", h.CreateFilterMeshLog)
 	liquidSugar.Get("/mnp/:id", h.GetFilterMeshLog)
 	liquidSugar.Put("/mnp/:id", h.UpdateFilterMeshLog)
+	liquidSugar.Post("/mnp/:id/post", h.postDocumentHandler("filter_mesh"))
 	liquidSugar.Delete("/mnp/:id", h.DeleteFilterMeshLog)
 
 	liquidSugar.Get("/mnb", h.ListMeshBoltLogs)
 	liquidSugar.Post("/mnb", h.CreateMeshBoltLog)
 	liquidSugar.Get("/mnb/:id", h.GetMeshBoltLog)
 	liquidSugar.Put("/mnb/:id", h.UpdateMeshBoltLog)
+	liquidSugar.Post("/mnb/:id/post", h.postDocumentHandler("mnm"))
 	liquidSugar.Delete("/mnb/:id", h.DeleteMeshBoltLog)
 
 	liquidSugar.Get("/mss", h.ListSterilizationTempLogs)
 	liquidSugar.Post("/mss", h.CreateSterilizationTempLog)
 	liquidSugar.Get("/mss/:id", h.GetSterilizationTempLog)
 	liquidSugar.Put("/mss/:id", h.UpdateSterilizationTempLog)
+	liquidSugar.Post("/mss/:id/post", h.postDocumentHandler("mss"))
 	liquidSugar.Delete("/mss/:id", h.DeleteSterilizationTempLog)
 
 	liquidSugar.Get("/pvk", h.ListLiquidPackagingVisualChecks)
 	liquidSugar.Post("/pvk", h.CreateLiquidPackagingVisualCheck)
 	liquidSugar.Get("/pvk/:id", h.GetLiquidPackagingVisualCheck)
 	liquidSugar.Put("/pvk/:id", h.UpdateLiquidPackagingVisualCheck)
+	liquidSugar.Post("/pvk/:id/post", h.postDocumentHandler("pvk"))
 	liquidSugar.Delete("/pvk/:id", h.DeleteLiquidPackagingVisualCheck)
 
 	liquidSugar.Get("/mnc", h.ListLiquidSugarProcessingLogs)
 	liquidSugar.Post("/mnc", h.CreateLiquidSugarProcessingLog)
 	liquidSugar.Get("/mnc/:id", h.GetLiquidSugarProcessingLog)
 	liquidSugar.Put("/mnc/:id", h.UpdateLiquidSugarProcessingLog)
+	liquidSugar.Post("/mnc/:id/post", h.postDocumentHandler("mnc"))
 	liquidSugar.Delete("/mnc/:id", h.DeleteLiquidSugarProcessingLog)
 
 	liquidSugar.Get("/pjc", h.ListLiquidSugarFinishedGoodsLogs)
 	liquidSugar.Post("/pjc", h.CreateLiquidSugarFinishedGoodsLog)
 	liquidSugar.Get("/pjc/:id", h.GetLiquidSugarFinishedGoodsLog)
 	liquidSugar.Put("/pjc/:id", h.UpdateLiquidSugarFinishedGoodsLog)
+	liquidSugar.Post("/pjc/:id/post", h.postDocumentHandler("pjc"))
 	liquidSugar.Delete("/pjc/:id", h.DeleteLiquidSugarFinishedGoodsLog)
 
 	liquidSugar.Get("/vhc", h.ListLiquidSugarWashVerifications)
 	liquidSugar.Post("/vhc", h.CreateLiquidSugarWashVerification)
 	liquidSugar.Get("/vhc/:id", h.GetLiquidSugarWashVerification)
 	liquidSugar.Put("/vhc/:id", h.UpdateLiquidSugarWashVerification)
+	liquidSugar.Post("/vhc/:id/post", h.postDocumentHandler("vhc"))
 	liquidSugar.Delete("/vhc/:id", h.DeleteLiquidSugarWashVerification)
 
 	// VCO Dedicated Controls (MMV)
@@ -227,6 +259,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	vco.Post("/mmv", h.CreateFilterMeshLog)
 	vco.Get("/mmv/:id", h.GetFilterMeshLog)
 	vco.Put("/mmv/:id", h.UpdateFilterMeshLog)
+	vco.Post("/mmv/:id/post", h.postDocumentHandler("filter_mesh"))
 	vco.Delete("/mmv/:id", h.DeleteFilterMeshLog)
 
 	// Lot traceability (moved from legacy certification module)

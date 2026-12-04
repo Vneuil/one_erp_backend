@@ -88,7 +88,6 @@ type StockMovement struct {
 	Balance     int        `gorm:"not null" json:"balance"`
 	Reference   string     `gorm:"type:varchar(100)" json:"reference"`
 	Reason      string     `gorm:"type:varchar(255)" json:"reason"`
-	CreatedBy   string     `gorm:"type:varchar(150)" json:"createdBy"`
 	// BatchNo names the lot a movement touched (empty when untracked or spread over several).
 	BatchNo string `gorm:"type:varchar(100)" json:"batchNo,omitempty"`
 }
@@ -209,7 +208,6 @@ type StockDocument struct {
 	TotalValue        float64    `gorm:"type:decimal(15,2);default:0" json:"totalValue"`
 	// Posted is set once the journal entry exists; false means the stock moved but the posting failed.
 	Posted    bool   `gorm:"not null;default:false" json:"posted"`
-	CreatedBy string `gorm:"type:varchar(255)" json:"createdBy,omitempty"`
 	// Voided documents keep their record but their stock movements and journal have been reversed.
 	Voided     bool                `gorm:"not null;default:false;index" json:"voided"`
 	VoidedAt   *time.Time          `json:"voidedAt,omitempty"`

@@ -9,8 +9,10 @@ import (
 
 	"github.com/divinecoid/one-backend/internal/modules/inventory/domain"
 	"github.com/divinecoid/one-backend/internal/shared/actor"
+	"github.com/divinecoid/one-backend/internal/shared/doclock"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
 )
 
@@ -339,7 +341,9 @@ type RawMaterialStockResponseDTO struct {
 	VoidedAt          *time.Time               `json:"voidedAt,omitempty"`
 	Logs              []RawMaterialStockLogDTO `json:"logs,omitempty"`
 	CreatedAt         time.Time                `json:"createdAt"`
+	CreatedBy         string                   `json:"createdBy,omitempty"`
 	UpdatedAt         time.Time                `json:"updatedAt"`
+	UpdatedBy         string                   `json:"updatedBy,omitempty"`
 }
 
 type RawMaterialStockSummaryDTO struct {
@@ -554,7 +558,9 @@ func (uc *inventoryUseCase) toRawMaterialStockResponse(ctx context.Context, e *d
 		VoidedAt:          e.VoidedAt,
 		Logs:              logs,
 		CreatedAt:         e.CreatedAt,
+		CreatedBy:         e.CreatedBy,
 		UpdatedAt:         e.UpdatedAt,
+		UpdatedBy:         e.UpdatedBy,
 	}
 }
 
@@ -990,6 +996,11 @@ func (uc *inventoryUseCase) UpdateRawMaterialStockEntry(ctx context.Context, id 
 	if e.Status == domain.RawStockStatusVoided || e.Status == domain.RawStockStatusDepleted {
 		return nil, apperrors.NewConflict("Dokumen berstatus " + e.Status + " tidak dapat diubah")
 	}
+	if e.Status != domain.RawStockStatusDraft {
+		if err := doclock.CheckModificationCtx(ctx, types.DocStatusPosted); err != nil {
+			return nil, err
+		}
+	}
 
 	if dto.ExpiryDate != "" {
 		if _, err := time.Parse("2006-01-02", dto.ExpiryDate); err != nil {
@@ -1371,9 +1382,9 @@ func (uc *inventoryUseCase) applyTxStockDelta(
 		Balance:     level.Quantity,
 		Reference:   reference,
 		Reason:      reason,
-		CreatedBy:   actorName,
 		BatchNo:     strings.TrimSpace(batchNo),
 	}
+	mv.CreatedBy = actorName
 	if err := txRepo.CreateMovement(ctx, mv); err != nil {
 		return apperrors.NewInternal(err, "Failed to record stock movement")
 	}

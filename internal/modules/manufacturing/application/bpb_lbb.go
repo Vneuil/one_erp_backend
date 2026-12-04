@@ -10,8 +10,11 @@ import (
 
 	inventoryDomain "github.com/divinecoid/one-backend/internal/modules/inventory/domain"
 	"github.com/divinecoid/one-backend/internal/modules/manufacturing/domain"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
+	"github.com/divinecoid/one-backend/internal/shared/doclock"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
 )
 
@@ -225,6 +228,46 @@ func (uc *manufacturingUseCase) ListRequisitions(ctx context.Context, reqType st
 	return list, nil
 }
 
+func (uc *manufacturingUseCase) UpdateRequisition(ctx context.Context, id uuid.UUID, dto UpdateMaterialRequisitionDTO) (*domain.MaterialRequisition, error) {
+	req, err := uc.repo.GetRequisitionByID(ctx, id)
+	if err != nil || req == nil {
+		return nil, apperrors.NewNotFound("Material requisition not found")
+	}
+	if req.Status == "rejected" && !doclock.CanOverrideFinal(ctx) {
+		return nil, apperrors.NewConflict("Permintaan bahan baku yang ditolak tidak dapat diubah")
+	}
+	if err := doclock.CheckModificationCtx(ctx, req.Status); err != nil {
+		return nil, err
+	}
+
+	if dto.OrderNumber != "" {
+		req.OrderNumber = dto.OrderNumber
+	}
+	if dto.MaterialCategory != "" {
+		req.MaterialCategory = dto.MaterialCategory
+	}
+	if dto.FairtradeStatus != "" {
+		req.FairtradeStatus = dto.FairtradeStatus
+	}
+	if dto.RequestDate != "" {
+		req.RequestDate = dto.RequestDate
+	}
+	if dto.Department != "" {
+		req.Department = dto.Department
+	}
+	if dto.RequestedBy != "" {
+		req.RequestedBy = dto.RequestedBy
+	}
+	if dto.Notes != "" {
+		req.Notes = dto.Notes
+	}
+
+	if err := uc.repo.UpdateRequisition(ctx, req); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update material requisition")
+	}
+	return uc.repo.GetRequisitionByID(ctx, id)
+}
+
 func (uc *manufacturingUseCase) UpdateRequisitionStatus(ctx context.Context, id uuid.UUID, dto UpdateRequisitionStatusDTO) error {
 	if err := uc.repo.UpdateRequisitionStatus(ctx, id, dto.Status, dto.IssuedBy); err != nil {
 		return apperrors.NewInternal(err, "Failed to update requisition status")
@@ -335,7 +378,7 @@ func (uc *manufacturingUseCase) ApproveRequisitionByWarehouse(ctx context.Contex
 						}
 					}
 
-					_ = txInv.CreateMovement(ctx, &inventoryDomain.StockMovement{
+					mvOut := &inventoryDomain.StockMovement{
 						ProductID:   line.ProductID,
 						WarehouseID: *targetWarehouseID,
 						Type:        "out",
@@ -343,8 +386,9 @@ func (uc *manufacturingUseCase) ApproveRequisitionByWarehouse(ctx context.Contex
 						Reference:   req.RequestNo,
 						Reason:      fmt.Sprintf("Pengeluaran Bahan Baku BPB %s", req.RequestNo),
 						BatchNo:     line.BatchNo,
-						CreatedBy:   approverName,
-					})
+					}
+					mvOut.CreatedBy = approverName
+					_ = txInv.CreateMovement(ctx, mvOut)
 				}
 			}
 
@@ -697,6 +741,9 @@ func (uc *manufacturingUseCase) UpdateLBBReport(ctx context.Context, id uuid.UUI
 	if err != nil || rep == nil {
 		return nil, apperrors.NewNotFound("LBB report not found")
 	}
+	if err := doclock.CheckModificationCtx(ctx, rep.Status); err != nil {
+		return nil, err
+	}
 
 	if dto.ReportDate != "" {
 		rep.ReportDate = dto.ReportDate
@@ -801,5 +848,30 @@ func (uc *manufacturingUseCase) UpdateLBBReport(ctx context.Context, id uuid.UUI
 }
 
 func (uc *manufacturingUseCase) DeleteLBBReport(ctx context.Context, id uuid.UUID) error {
+	rep, err := uc.repo.GetLBBReportByID(ctx, id)
+	if err != nil || rep == nil {
+		return apperrors.NewNotFound("LBB report not found")
+	}
+	if err := doclock.CheckModificationCtx(ctx, rep.Status); err != nil {
+		return err
+	}
 	return uc.repo.DeleteLBBReport(ctx, id)
+}
+
+func (uc *manufacturingUseCase) PostLBBReport(ctx context.Context, id uuid.UUID) (*domain.RawMaterialRequestReport, error) {
+	rep, err := uc.repo.GetLBBReportByID(ctx, id)
+	if err != nil || rep == nil {
+		return nil, apperrors.NewNotFound("LBB report not found")
+	}
+	if doclock.IsDocumentFinal(rep.Status) {
+		return nil, apperrors.NewConflict("Laporan LBB sudah diposting (final)")
+	}
+	now := time.Now()
+	rep.Status = types.DocStatusPosted
+	rep.PostedAt = &now
+	rep.PostedBy = actor.DisplayNameFrom(ctx)
+	if err := uc.repo.UpdateLBBReport(ctx, rep); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to post LBB report")
+	}
+	return uc.repo.GetLBBReportByID(ctx, rep.ID)
 }

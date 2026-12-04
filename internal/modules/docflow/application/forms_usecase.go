@@ -45,9 +45,9 @@ func (uc *formsUseCase) CreateForm(ctx context.Context, dto CreateFormDTO) (*For
 		Title:       dto.Title,
 		Description: dto.Description,
 		Fields:      dto.Fields,
-		CreatedBy:   dto.CreatedBy,
 		Status:      "draft",
 	}
+	f.CreatedBy = dto.CreatedBy
 	if err := uc.repo.CreateForm(ctx, f); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to create form")
 	}

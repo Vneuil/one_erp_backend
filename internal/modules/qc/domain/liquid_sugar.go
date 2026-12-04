@@ -11,6 +11,7 @@ import (
 // Supports stage "tahap_1" (4-form prep) and "tahap_2" (2-form pre-process alongside QC-011).
 type SterilizationTempLog struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
@@ -46,6 +47,7 @@ func (SterilizationTempLog) TableName() string {
 // LiquidPackagingVisualCheck records visual inspection of primary liquid sugar packaging (Form QC-041-PVK Rev. 01).
 type LiquidPackagingVisualCheck struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
@@ -81,6 +83,7 @@ func (LiquidPackagingVisualCheck) TableName() string {
 // LiquidSugarProcessingLog records cooking/heating parameters during liquid sugar production (Form QC-014-MNC).
 type LiquidSugarProcessingLog struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
@@ -130,6 +133,7 @@ func (LiquidSugarProcessingLog) TableName() string {
 // LiquidSugarFinishedGoodsLog records finished liquid sugar QC release inspection (Form QC-015-PJC Rev. 02).
 type LiquidSugarFinishedGoodsLog struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
@@ -172,6 +176,7 @@ func (LiquidSugarFinishedGoodsLog) TableName() string {
 // LiquidSugarWashVerification records post-production wash & sanitation verification in Ruang Gula Cair (Form QC-055-VHC Rev. 00).
 type LiquidSugarWashVerification struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`

@@ -6,8 +6,10 @@ import (
 	"strings"
 
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
+	"github.com/divinecoid/one-backend/internal/shared/doclock"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
 )
 
@@ -60,7 +62,8 @@ func (uc *qcUseCase) CreateNeedleLog(ctx context.Context, dto CreateNeedleLogDTO
 	}
 
 	log := &domain.NeedleMonitoringLog{
-		DocumentNo:        docNo,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		DocumentNo:         docNo,
 		RevisionCode:      "01",
 		CheckMonth:        month,
 		CheckDate:         dto.CheckDate,
@@ -107,6 +110,9 @@ func (uc *qcUseCase) UpdateNeedleLog(ctx context.Context, id uuid.UUID, dto Upda
 	log, err := uc.repo.GetNeedleLogByID(ctx, id)
 	if err != nil {
 		return nil, apperrors.NewNotFound("Log monitoring jarum tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, log.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if dto.CheckDate != "" {
@@ -175,6 +181,11 @@ func (uc *qcUseCase) UpdateNeedleLog(ctx context.Context, id uuid.UUID, dto Upda
 }
 
 func (uc *qcUseCase) DeleteNeedleLog(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetNeedleLogByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	if err := uc.repo.DeleteNeedleLog(ctx, id); err != nil {
 		return apperrors.NewInternal(err)
 	}
@@ -233,7 +244,8 @@ func (uc *qcUseCase) CreateScissorLog(ctx context.Context, dto CreateScissorLogD
 	}
 
 	log := &domain.ScissorMonitoringLog{
-		DocumentNo:       docNo,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		DocumentNo:         docNo,
 		RevisionCode:     "01",
 		CheckMonth:       month,
 		CheckDate:        dto.CheckDate,
@@ -280,6 +292,9 @@ func (uc *qcUseCase) UpdateScissorLog(ctx context.Context, id uuid.UUID, dto Upd
 	log, err := uc.repo.GetScissorLogByID(ctx, id)
 	if err != nil {
 		return nil, apperrors.NewNotFound("Log monitoring gunting tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, log.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if dto.CheckDate != "" {
@@ -346,6 +361,11 @@ func (uc *qcUseCase) UpdateScissorLog(ctx context.Context, id uuid.UUID, dto Upd
 }
 
 func (uc *qcUseCase) DeleteScissorLog(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetScissorLogByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	if err := uc.repo.DeleteScissorLog(ctx, id); err != nil {
 		return apperrors.NewInternal(err)
 	}
@@ -415,7 +435,8 @@ func (uc *qcUseCase) CreateMetalCleaningLog(ctx context.Context, dto CreateMetal
 	}
 
 	log := &domain.MetalDetectorCleaningLog{
-		DocumentNo:           docNo,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		DocumentNo:         docNo,
 		CheckMonth:           month,
 		CheckDate:            dto.CheckDate,
 		MachineNo:            machineNo,
@@ -474,6 +495,9 @@ func (uc *qcUseCase) UpdateMetalCleaningLog(ctx context.Context, id uuid.UUID, d
 	log, err := uc.repo.GetMetalCleaningLogByID(ctx, id)
 	if err != nil {
 		return nil, apperrors.NewNotFound("Catatan pembersihan metal detector tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, log.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if dto.CheckDate != "" {
@@ -564,6 +588,11 @@ func (uc *qcUseCase) UpdateMetalCleaningLog(ctx context.Context, id uuid.UUID, d
 }
 
 func (uc *qcUseCase) DeleteMetalCleaningLog(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetMetalCleaningLogByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	if err := uc.repo.DeleteMetalCleaningLog(ctx, id); err != nil {
 		return apperrors.NewInternal(err)
 	}
@@ -705,7 +734,8 @@ func (uc *qcUseCase) CreateMetalVerificationLog(ctx context.Context, dto CreateM
 	}
 
 	log := &domain.MetalDetectorVerificationLog{
-		DocumentNo:           docNo,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		DocumentNo:         docNo,
 		RevisionCode:         revCode,
 		CheckMonth:           month,
 		CheckDate:            dto.CheckDate,
@@ -791,6 +821,9 @@ func (uc *qcUseCase) UpdateMetalVerificationLog(ctx context.Context, id uuid.UUI
 	log, err := uc.repo.GetMetalVerificationLogByID(ctx, id)
 	if err != nil {
 		return nil, apperrors.NewNotFound("Verifikasi metal detector tidak ditemukan")
+	}
+	if err := doclock.CheckModificationCtx(ctx, log.DocumentStatus); err != nil {
+		return nil, err
 	}
 
 	if dto.CheckDate != "" {
@@ -881,6 +914,11 @@ func (uc *qcUseCase) UpdateMetalVerificationLog(ctx context.Context, id uuid.UUI
 }
 
 func (uc *qcUseCase) DeleteMetalVerificationLog(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetMetalVerificationLogByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	if err := uc.repo.DeleteMetalVerificationLog(ctx, id); err != nil {
 		return apperrors.NewInternal(err)
 	}
@@ -968,7 +1006,8 @@ func (uc *qcUseCase) CreateFinishedGoodsLog(ctx context.Context, dto CreateFinis
 	}
 
 	log := &domain.FinishedGoodsInspectionLog{
-		DocumentNo:          docNo,
+		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		DocumentNo:         docNo,
 		RevisionCode:        "05",
 		CheckMonth:          month,
 		CheckDate:           dto.CheckDate,
@@ -1058,6 +1097,9 @@ func (uc *qcUseCase) UpdateFinishedGoodsLog(ctx context.Context, id uuid.UUID, d
 	if err != nil {
 		return nil, apperrors.NewNotFound("Pemeriksaan produk jadi tidak ditemukan")
 	}
+	if err := doclock.CheckModificationCtx(ctx, log.DocumentStatus); err != nil {
+		return nil, err
+	}
 
 	if dto.CheckDate != "" {
 		log.CheckDate = dto.CheckDate
@@ -1142,6 +1184,11 @@ func (uc *qcUseCase) UpdateFinishedGoodsLog(ctx context.Context, id uuid.UUID, d
 }
 
 func (uc *qcUseCase) DeleteFinishedGoodsLog(ctx context.Context, id uuid.UUID) error {
+	if existing, err := uc.repo.GetFinishedGoodsLogByID(ctx, id); err == nil && existing != nil {
+		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
+			return err
+		}
+	}
 	if err := uc.repo.DeleteFinishedGoodsLog(ctx, id); err != nil {
 		return apperrors.NewInternal(err)
 	}

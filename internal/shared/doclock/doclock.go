@@ -2,20 +2,33 @@
 package doclock
 
 import (
+	"context"
 	"strings"
 
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 )
 
 // IsDocumentFinal reports whether the document is in a finalized state.
 func IsDocumentFinal(status string) bool {
-	s := strings.ToLower(strings.TrimSpace(status))
-	return s == "final" || s == "approved" || s == "completed" || s == "posted"
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "final", "approved", "completed", "posted", "transferred",
+		"verified_qc", "accepted_warehouse", "warehouse_approved", "in_production":
+		return true
+	default:
+		return false
+	}
+}
+
+// CanOverrideFinal reports whether the caller in ctx has admin/owner privileges
+// to edit or override a finalized document.
+func CanOverrideFinal(ctx context.Context) bool {
+	return actor.IsAdminOrOwner(ctx)
 }
 
 // CheckModification verifies if a document at a given status can be modified.
 // For final/approved documents, regular users (including supervisors) are blocked (403),
-// while SuperAdmin (Owner) is granted override privileges.
+// while SuperAdmin (Owner/Admin) is granted override privileges.
 func CheckModification(status string, isSuperAdmin bool) error {
 	if IsDocumentFinal(status) {
 		if !isSuperAdmin {
@@ -23,4 +36,9 @@ func CheckModification(status string, isSuperAdmin bool) error {
 		}
 	}
 	return nil
+}
+
+// CheckModificationCtx checks whether the actor in ctx may modify a document in status.
+func CheckModificationCtx(ctx context.Context, status string) error {
+	return CheckModification(status, CanOverrideFinal(ctx))
 }

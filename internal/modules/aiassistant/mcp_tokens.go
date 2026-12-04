@@ -64,12 +64,12 @@ func (h *Handler) CreateToken(c *fiber.Ctx) error {
 		return apperrors.NewInternal(err)
 	}
 	t := MCPToken{
-		Name:      strings.TrimSpace(in.Name),
-		TokenHash: hashToken(secret),
-		Hint:      secret[len(secret)-4:],
-		CreatedBy: claims.UserID,
+		Name:            strings.TrimSpace(in.Name),
+		TokenHash:       hashToken(secret),
+		Hint:            secret[len(secret)-4:],
+		CreatedByUserID: claims.UserID,
 	}
-	if err := db.Create(&t).Error; err != nil {
+	if err := db.WithContext(c.UserContext()).Create(&t).Error; err != nil {
 		return err
 	}
 	return response.Created(c, "MCP token created. Copy it now; it will not be shown again.", fiber.Map{

@@ -43,12 +43,16 @@ type QCRepository interface {
 
 	// Hygiene (CPH)
 	CreateHygieneCheck(ctx context.Context, check *PersonalHygieneCheck) error
+	GetHygieneCheckByID(ctx context.Context, id uuid.UUID) (*PersonalHygieneCheck, error)
 	ListHygieneChecks(ctx context.Context, date string, line string) ([]PersonalHygieneCheck, error)
+	UpdateHygieneCheck(ctx context.Context, check *PersonalHygieneCheck) error
 	DeleteHygieneCheck(ctx context.Context, id uuid.UUID) error
 
 	// Pre-Op Sanitation (SSO)
 	CreatePreOpCheck(ctx context.Context, check *PreOpSanitationCheck) error
+	GetPreOpCheckByID(ctx context.Context, id uuid.UUID) (*PreOpSanitationCheck, error)
 	ListPreOpChecks(ctx context.Context, date string, room string) ([]PreOpSanitationCheck, error)
+	UpdatePreOpCheck(ctx context.Context, check *PreOpSanitationCheck) error
 	DeletePreOpCheck(ctx context.Context, id uuid.UUID) error
 
 	// Packaging Quality Check (PBK — QC-003)

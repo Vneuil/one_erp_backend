@@ -38,6 +38,7 @@ const (
 // or entered manually from production machines (Ayak, Oven, etc.).
 type BrontolReport struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID          *uuid.UUID          `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID           *uuid.UUID          `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	ReportNo           string              `gorm:"type:varchar(50);uniqueIndex;not null" json:"reportNo"`
@@ -80,6 +81,7 @@ func (BrontolReport) TableName() string {
 // Generated whenever material is rejected and marked to be returned to supplier (action = return_to_supplier).
 type RejectReturnReport struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	CompanyID          *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID           *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	BrontolReportID    uuid.UUID  `gorm:"type:uuid;uniqueIndex;not null" json:"brontolReportId"`

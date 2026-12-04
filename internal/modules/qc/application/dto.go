@@ -143,6 +143,23 @@ type CreateHygieneCheckDTO struct {
 	Notes          string `json:"notes,omitempty"`
 }
 
+type UpdateHygieneCheckDTO struct {
+	CheckDate      string `json:"checkDate,omitempty"`
+	Shift          string `json:"shift,omitempty"`
+	Line           string `json:"line,omitempty"`
+	EmployeeName   string `json:"employeeName,omitempty"`
+	WorkWearClean  *bool  `json:"workWearClean,omitempty"`
+	HairNet        *bool  `json:"hairNet,omitempty"`
+	NailsClean     *bool  `json:"nailsClean,omitempty"`
+	NoJewelry      *bool  `json:"noJewelry,omitempty"`
+	WorkShoesClean *bool  `json:"workShoesClean,omitempty"`
+	HandWashing    *bool  `json:"handWashing,omitempty"`
+	HealthFit      *bool  `json:"healthFit,omitempty"`
+	ActionTaken    string `json:"actionTaken,omitempty"`
+	InspectorName  string `json:"inspectorName,omitempty"`
+	Notes          string `json:"notes,omitempty"`
+}
+
 type CreatePreOpCheckDTO struct {
 	CheckDate          string   `json:"checkDate" validate:"required"`
 	CheckTime          string   `json:"checkTime" validate:"required"`
@@ -159,6 +176,25 @@ type CreatePreOpCheckDTO struct {
 	Status             string   `json:"status"`
 	Notes              string   `json:"notes,omitempty"`
 	InspectorName      string   `json:"inspectorName" validate:"required"`
+	SupervisorName     string   `json:"supervisorName,omitempty"`
+}
+
+type UpdatePreOpCheckDTO struct {
+	CheckDate          string   `json:"checkDate,omitempty"`
+	CheckTime          string   `json:"checkTime,omitempty"`
+	Shift              string   `json:"shift,omitempty"`
+	Room               string   `json:"room,omitempty"`
+	FloorClean         *bool    `json:"floorClean,omitempty"`
+	WallCeilingClean   *bool    `json:"wallCeilingClean,omitempty"`
+	EquipmentSanitized *bool    `json:"equipmentSanitized,omitempty"`
+	TrashBinClosed     *bool    `json:"trashBinClosed,omitempty"`
+	LightingProtected  *bool    `json:"lightingProtected,omitempty"`
+	PestControlIntact  *bool    `json:"pestControlIntact,omitempty"`
+	GaussReading       *float64 `json:"gaussReading,omitempty"`
+	MetalTrapClean     *bool    `json:"metalTrapClean,omitempty"`
+	Status             string   `json:"status,omitempty"`
+	Notes              string   `json:"notes,omitempty"`
+	InspectorName      string   `json:"inspectorName,omitempty"`
 	SupervisorName     string   `json:"supervisorName,omitempty"`
 }
 
@@ -236,8 +272,13 @@ type PackagingCheckResponseDTO struct {
 	QAName          string     `json:"qaName,omitempty"`
 	QADate          *time.Time `json:"qaDate,omitempty"`
 	Notes           string     `json:"notes,omitempty"`
+	DocumentStatus  string     `json:"documentStatus"`
+	PostedAt        *time.Time `json:"postedAt,omitempty"`
+	PostedBy        string     `json:"postedBy,omitempty"`
 	CreatedAt       time.Time  `json:"createdAt"`
+	CreatedBy       string     `json:"createdBy,omitempty"`
 	UpdatedAt       time.Time  `json:"updatedAt"`
+	UpdatedBy       string     `json:"updatedBy,omitempty"`
 }
 
 // ─── CAS (Supplier Armada Check) DTOs ────────────────────────────────────────
@@ -335,8 +376,13 @@ type ArmadaCheckResponseDTO struct {
 	QAName            string     `json:"qaName,omitempty"`
 	QADate            *time.Time `json:"qaDate,omitempty"`
 	Notes             string     `json:"notes,omitempty"`
+	DocumentStatus    string     `json:"documentStatus"`
+	PostedAt          *time.Time `json:"postedAt,omitempty"`
+	PostedBy          string     `json:"postedBy,omitempty"`
 	CreatedAt         time.Time  `json:"createdAt"`
+	CreatedBy         string     `json:"createdBy,omitempty"`
 	UpdatedAt         time.Time  `json:"updatedAt"`
+	UpdatedBy         string     `json:"updatedBy,omitempty"`
 }
 
 // ─── PBD (Raw Material / Goods Incoming Check — QC-002-PBD Rev. 05) DTOs ────
@@ -483,8 +529,13 @@ type IncomingCheckResponseDTO struct {
 	QAName             string     `json:"qaName,omitempty"`
 	QADate             *time.Time `json:"qaDate,omitempty"`
 	Notes              string     `json:"notes,omitempty"`
+	DocumentStatus     string     `json:"documentStatus"`
+	PostedAt           *time.Time `json:"postedAt,omitempty"`
+	PostedBy           string     `json:"postedBy,omitempty"`
 	CreatedAt          time.Time  `json:"createdAt"`
+	CreatedBy          string     `json:"createdBy,omitempty"`
 	UpdatedAt          time.Time  `json:"updatedAt"`
+	UpdatedBy          string     `json:"updatedBy,omitempty"`
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

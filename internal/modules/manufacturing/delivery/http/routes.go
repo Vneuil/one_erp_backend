@@ -50,6 +50,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	requisitions.Get("/", h.ListRequisitions)
 	requisitions.Post("/", h.CreateRequisition)
 	requisitions.Get("/:id", h.GetRequisitionByID)
+	requisitions.Put("/:id", h.UpdateRequisition)
 	requisitions.Put("/:id/status", h.UpdateRequisitionStatus)
 	requisitions.Post("/:id/acc-gudang", h.ApproveRequisitionByWarehouse)
 	requisitions.Post("/:id/enter-production", h.EnterProductionFromRequisition)
@@ -61,11 +62,15 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	lbb.Get("/:id", h.GetLBBReportByID)
 	lbb.Put("/:id", h.UpdateLBBReport)
 	lbb.Delete("/:id", h.DeleteLBBReport)
+	lbb.Post("/:id/post", h.PostLBBReport)
 
 	oven := manufacturing.Group("/oven-logs")
 	oven.Get("/", h.ListOvenLogs)
 	oven.Post("/", h.CreateOvenLog)
 	oven.Get("/:id", h.GetOvenLogByID)
+	oven.Put("/:id", h.UpdateOvenLog)
+	oven.Delete("/:id", h.DeleteOvenLog)
+	oven.Post("/:id/post", h.PostOvenLog)
 
 	// LHP (Laporan Hasil Produksi — PRO-002-LHP)
 	lhp := manufacturing.Group("/lhp")
@@ -74,6 +79,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	lhp.Get("/:id", h.GetLHP)
 	lhp.Put("/:id", h.UpdateLHP)
 	lhp.Delete("/:id", h.DeleteLHP)
+	lhp.Post("/:id/post", h.PostLHP)
 	lhp.Post("/:id/generate-lst", h.GenerateLSTFromLHP)
 
 	// LST (Laporan Serah Terima — GDG-009-LST)
@@ -83,6 +89,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	lst.Get("/:id", h.GetLST)
 	lst.Put("/:id", h.UpdateLST)
 	lst.Delete("/:id", h.DeleteLST)
+	lst.Post("/:id/post", h.PostLST)
 	lst.Post("/:id/verify-qc", h.VerifyLSTByQC)
 	lst.Post("/:id/accept-warehouse", h.AcceptLSTByWarehouse)
 

@@ -102,9 +102,10 @@ func (uc *useCase) build(ctx context.Context, in LetterInput, existing *domain.L
 	}
 	l := &domain.Letter{Type: in.Type, Status: domain.StatusDraft, Date: date, CompanyName: strings.TrimSpace(in.CompanyName), City: strings.TrimSpace(in.City),
 		SignerName: strings.TrimSpace(in.SignerName), SignerTitle: strings.TrimSpace(in.SignerTitle), Level: in.Level, Data: in.Data,
-		EffectiveDate: in.EffectiveDate, EndDate: in.EndDate, CreatedBy: actor.EmailFrom(ctx)}
+		EffectiveDate: in.EffectiveDate, EndDate: in.EndDate}
+	l.CreatedBy = actor.DisplayNameFrom(ctx)
 	if existing != nil {
-		l.BaseEntity, l.TenantID, l.CreatedBy = existing.BaseEntity, existing.TenantID, existing.CreatedBy
+		l.BaseEntity, l.TenantID = existing.BaseEntity, existing.TenantID
 	}
 
 	if needsEmployee(in.Type) && in.EmployeeID == nil {

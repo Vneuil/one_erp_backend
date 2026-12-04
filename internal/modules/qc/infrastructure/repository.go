@@ -187,6 +187,14 @@ func (r *qcRepository) CreateHygieneCheck(ctx context.Context, check *domain.Per
 	return r.db.WithContext(ctx).Create(check).Error
 }
 
+func (r *qcRepository) GetHygieneCheckByID(ctx context.Context, id uuid.UUID) (*domain.PersonalHygieneCheck, error) {
+	var check domain.PersonalHygieneCheck
+	if err := r.db.WithContext(ctx).First(&check, "id = ?", id).Error; err != nil {
+		return nil, err
+	}
+	return &check, nil
+}
+
 func (r *qcRepository) ListHygieneChecks(ctx context.Context, date string, line string) ([]domain.PersonalHygieneCheck, error) {
 	var checks []domain.PersonalHygieneCheck
 	q := r.db.WithContext(ctx).Model(&domain.PersonalHygieneCheck{})
@@ -200,12 +208,24 @@ func (r *qcRepository) ListHygieneChecks(ctx context.Context, date string, line 
 	return checks, err
 }
 
+func (r *qcRepository) UpdateHygieneCheck(ctx context.Context, check *domain.PersonalHygieneCheck) error {
+	return r.db.WithContext(ctx).Save(check).Error
+}
+
 func (r *qcRepository) DeleteHygieneCheck(ctx context.Context, id uuid.UUID) error {
 	return r.db.WithContext(ctx).Delete(&domain.PersonalHygieneCheck{}, "id = ?", id).Error
 }
 
 func (r *qcRepository) CreatePreOpCheck(ctx context.Context, check *domain.PreOpSanitationCheck) error {
 	return r.db.WithContext(ctx).Create(check).Error
+}
+
+func (r *qcRepository) GetPreOpCheckByID(ctx context.Context, id uuid.UUID) (*domain.PreOpSanitationCheck, error) {
+	var check domain.PreOpSanitationCheck
+	if err := r.db.WithContext(ctx).First(&check, "id = ?", id).Error; err != nil {
+		return nil, err
+	}
+	return &check, nil
 }
 
 func (r *qcRepository) ListPreOpChecks(ctx context.Context, date string, room string) ([]domain.PreOpSanitationCheck, error) {
@@ -219,6 +239,10 @@ func (r *qcRepository) ListPreOpChecks(ctx context.Context, date string, room st
 	}
 	err := q.Order("check_date DESC, check_time DESC, created_at DESC").Find(&checks).Error
 	return checks, err
+}
+
+func (r *qcRepository) UpdatePreOpCheck(ctx context.Context, check *domain.PreOpSanitationCheck) error {
+	return r.db.WithContext(ctx).Save(check).Error
 }
 
 func (r *qcRepository) DeletePreOpCheck(ctx context.Context, id uuid.UUID) error {

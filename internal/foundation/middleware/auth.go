@@ -16,7 +16,30 @@ import (
 )
 
 const ContextKeyUser = "currentUser"
+const ContextKeyUserName = "currentUserName"
 const ContextKeyTenantDB = "tenantDB"
+
+// attachActorContext populates UserID, Email, Name, and fallback Role on c.UserContext().
+func attachActorContext(c *fiber.Ctx) {
+	claims := CurrentUser(c)
+	if claims == nil {
+		return
+	}
+	ctx := c.UserContext()
+	if claims.UserID != uuid.Nil {
+		ctx = actor.WithUserID(ctx, claims.UserID)
+	}
+	if claims.Email != "" {
+		ctx = actor.WithEmail(ctx, claims.Email)
+	}
+	if name, _ := c.Locals(ContextKeyUserName).(string); name != "" {
+		ctx = actor.WithName(ctx, name)
+	}
+	if len(actor.RolesFrom(ctx)) == 0 && claims.Role != "" {
+		ctx = actor.WithRoles(ctx, []string{claims.Role})
+	}
+	c.SetUserContext(ctx)
+}
 
 // parseAndSetClaims validates the Bearer JWT and stores its claims in
 // context, without advancing Fiber's handler chain itself. Both Protected
@@ -51,6 +74,7 @@ func Protected(jwtSecret string) fiber.Handler {
 		if err := parseAndSetClaims(c, jwtSecret); err != nil {
 			return err
 		}
+		attachActorContext(c)
 		return c.Next()
 	}
 }
@@ -189,14 +213,20 @@ func RequireActiveUser(db *gorm.DB, jwtSecret string) fiber.Handler {
 			return c.Next()
 		}
 
-		var isActive bool
-		err := db.Table("users").Select("is_active").Where("id = ?", claims.UserID).Scan(&isActive).Error
+		var row struct {
+			IsActive bool
+			Name     string
+		}
+		err := db.Table("users").Select("is_active, name").Where("id = ?", claims.UserID).Scan(&row).Error
 		if err != nil {
 			slog.Error("failed to check user active status", "userId", claims.UserID, "error", err)
 			return c.Next()
 		}
-		if !isActive {
+		if !row.IsActive {
 			return errors.NewUnauthorized("This account has been deactivated")
+		}
+		if name := strings.TrimSpace(row.Name); name != "" {
+			c.Locals(ContextKeyUserName, name)
 		}
 		return c.Next()
 	}

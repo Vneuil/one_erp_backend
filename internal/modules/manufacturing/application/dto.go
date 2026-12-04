@@ -323,6 +323,16 @@ type UpdateRequisitionStatusDTO struct {
 	IssuedBy string `json:"issuedBy,omitempty"`
 }
 
+type UpdateMaterialRequisitionDTO struct {
+	OrderNumber      string `json:"orderNumber,omitempty"`
+	MaterialCategory string `json:"materialCategory,omitempty"`
+	FairtradeStatus  string `json:"fairtradeStatus,omitempty"`
+	RequestDate      string `json:"requestDate,omitempty"`
+	Department       string `json:"department,omitempty"`
+	RequestedBy      string `json:"requestedBy,omitempty"`
+	Notes            string `json:"notes,omitempty"`
+}
+
 type ApproveRequisitionByWarehouseDTO struct {
 	WarehouseApprovedBy string `json:"warehouseApprovedBy"`
 	Notes               string `json:"notes,omitempty"`
@@ -415,6 +425,16 @@ type CreateOvenLogDTO struct {
 	Shift             string             `json:"shift"`
 	Notes             string             `json:"notes,omitempty"`
 	Cycles            []OvenCycleLineDTO `json:"cycles,omitempty"`
+}
+
+type UpdateOvenLogDTO struct {
+	OrderNumber  string             `json:"orderNumber,omitempty"`
+	Date         string             `json:"date,omitempty"`
+	OvenNumber   string             `json:"ovenNumber,omitempty"`
+	OperatorName string             `json:"operatorName,omitempty"`
+	Shift        string             `json:"shift,omitempty"`
+	Notes        string             `json:"notes,omitempty"`
+	Cycles       []OvenCycleLineDTO `json:"cycles,omitempty"`
 }
 
 // Serial Numbers Generation

@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"time"
+
 	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
 )
@@ -21,7 +23,9 @@ type ProductionOutputReport struct {
 	ProductionSignDate  *string                      `gorm:"type:varchar(20)" json:"productionSignDate,omitempty"`
 	AdminPIC            string                       `gorm:"type:varchar(150);not null" json:"adminPic"`
 	AdminSignDate       *string                      `gorm:"type:varchar(20)" json:"adminSignDate,omitempty"`
-	Status              string                       `gorm:"type:varchar(30);not null;default:'draft'" json:"status"` // draft, completed, transferred
+	Status              string                       `gorm:"type:varchar(30);not null;default:'draft'" json:"status"` // draft, posted, completed, transferred
+	PostedAt            *time.Time                   `json:"postedAt,omitempty"`
+	PostedBy            string                       `gorm:"type:varchar(150)" json:"postedBy,omitempty"`
 	TotalWeightKg       float64                      `gorm:"type:decimal(15,3);default:0" json:"totalWeightKg"`
 	TotalQuantityPcs    int                          `gorm:"default:0" json:"totalQuantityPcs"`
 	Items               []ProductionOutputReportItem `gorm:"foreignKey:ReportID;constraint:OnDelete:CASCADE" json:"items,omitempty"`
@@ -69,7 +73,9 @@ type HandoverReport struct {
 	VerifiedSignDate    *string              `gorm:"type:varchar(20)" json:"verifiedSignDate,omitempty"`
 	ReceivedByWarehouse string               `gorm:"type:varchar(150)" json:"receivedByWarehouse,omitempty"` // Gudang
 	ReceivedSignDate    *string              `gorm:"type:varchar(20)" json:"receivedSignDate,omitempty"`
-	Status              string               `gorm:"type:varchar(30);not null;default:'draft'" json:"status"` // draft, verified_qc, accepted_warehouse, rejected
+	Status              string               `gorm:"type:varchar(30);not null;default:'draft'" json:"status"` // draft, posted, verified_qc, accepted_warehouse, rejected
+	PostedAt            *time.Time           `json:"postedAt,omitempty"`
+	PostedBy            string               `gorm:"type:varchar(150)" json:"postedBy,omitempty"`
 	TotalQuantityPcs    int                  `gorm:"default:0" json:"totalQuantityPcs"`
 	TotalWeightKg       float64              `gorm:"type:decimal(15,3);default:0" json:"totalWeightKg"`
 	Items               []HandoverReportItem `gorm:"foreignKey:ReportID;constraint:OnDelete:CASCADE" json:"items,omitempty"`

@@ -179,7 +179,6 @@ type ProductionStepLog struct {
 	Quantity  int       `gorm:"not null" json:"quantity"`
 	Date      string    `gorm:"type:varchar(10);not null;index" json:"date"`
 	Notes     string    `gorm:"type:varchar(255)" json:"notes,omitempty"`
-	CreatedBy string    `gorm:"type:varchar(255)" json:"createdBy,omitempty"`
 	// Voided logs are kept for the record but no longer count towards the step, the reports or WIP.
 	Voided     bool       `gorm:"not null;default:false;index" json:"voided"`
 	VoidedAt   *time.Time `json:"voidedAt,omitempty"`
@@ -290,6 +289,8 @@ type ManufacturingRepository interface {
 	CreateOvenLog(ctx context.Context, log *OvenProductionLog) error
 	GetOvenLogByID(ctx context.Context, id uuid.UUID) (*OvenProductionLog, error)
 	ListOvenLogs(ctx context.Context, date string, ovenNumber string) ([]OvenProductionLog, error)
+	UpdateOvenLog(ctx context.Context, log *OvenProductionLog) error
+	DeleteOvenLog(ctx context.Context, id uuid.UUID) error
 
 	// LHP (Laporan Hasil Produksi — PRO-002-LHP)
 	CreateLHP(ctx context.Context, r *ProductionOutputReport) error
@@ -412,6 +413,7 @@ func (LiquidSugarDispensingItem) TableName() string { return "manufacturing_liqu
 // OvenProductionLog records daily oven line operations (LHO)
 type OvenProductionLog struct {
 	types.BaseEntity
+	types.DocumentLockFields
 	LogNo             string          `gorm:"type:varchar(50);uniqueIndex;not null" json:"logNo"`
 	ProductionOrderID *uuid.UUID      `gorm:"type:uuid;index" json:"productionOrderId,omitempty"`
 	OrderNumber       string          `gorm:"type:varchar(50)" json:"orderNumber,omitempty"`
