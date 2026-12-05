@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	"github.com/google/uuid"
 )
 
@@ -461,7 +462,7 @@ func TestOvenMNO_MoistureContentTarget(t *testing.T) {
 	uc := NewQCUseCase(repo)
 	ctx := context.Background()
 
-	// Case 1: Target Reached (Final Moisture <= 2.0%)
+	// Case 1: Target Reached (Final Moisture <= 1.5%)
 	log1, err := uc.CreateOvenLog(ctx, CreateOvenLogDTO{
 		OvenNo:             "Oven 01",
 		CheckDate:          "2026-03-02",
@@ -474,7 +475,7 @@ func TestOvenMNO_MoistureContentTarget(t *testing.T) {
 		ProcessTemperature: 100.0,
 		FinalTemperature:   95.0,
 		FinalTime:          "11:30",
-		FinalMoisture:      1.8, // <= 2.0%
+		FinalMoisture:      1.5, // <= 1.5%
 		PICName:            "Operator Oven 1",
 	})
 	if err != nil {
@@ -487,7 +488,7 @@ func TestOvenMNO_MoistureContentTarget(t *testing.T) {
 		t.Errorf("expected overallStatus passed, got %s", log1.OverallStatus)
 	}
 
-	// Case 2: Moisture Too High (> 2.0%) -> re_oven
+	// Case 2: Moisture Too High (> 1.5%, e.g. 1.8% which previously passed at <= 2.0%) -> re_oven
 	log2, err := uc.CreateOvenLog(ctx, CreateOvenLogDTO{
 		OvenNo:             "Oven 01",
 		CheckDate:          "2026-03-02",
@@ -500,17 +501,65 @@ func TestOvenMNO_MoistureContentTarget(t *testing.T) {
 		ProcessTemperature: 100.0,
 		FinalTemperature:   95.0,
 		FinalTime:          "10:30",
-		FinalMoisture:      2.4, // > 2.0%
+		FinalMoisture:      1.8, // > 1.5%
 		PICName:            "Operator Oven 1",
 	})
 	if err != nil {
 		t.Fatalf("error creating oven log 2: %v", err)
 	}
 	if log2.IsTargetMoistureReached {
-		t.Errorf("expected target moisture reached false for moisture 2.4%%, got true")
+		t.Errorf("expected target moisture reached false for moisture 1.8%%, got true")
 	}
 	if log2.OverallStatus != "re_oven" {
 		t.Errorf("expected overallStatus re_oven, got %s", log2.OverallStatus)
+	}
+}
+
+func TestOvenMNO_ActorResolutionReplacesLegacyPlaceholders(t *testing.T) {
+	repo := newMockSievingOvenRepo()
+	uc := NewQCUseCase(repo)
+	creatorCtx := actor.WithName(context.Background(), "Budi Operator")
+	verifierCtx := actor.WithName(context.Background(), "Siti Verifier")
+
+	created, err := uc.CreateOvenLog(creatorCtx, CreateOvenLogDTO{
+		OvenNo:             "Oven 01",
+		CheckDate:          "2026-12-05",
+		BatchNo:            "26O12PW001",
+		ProductName:        "Gula Semut Kelapa Organik",
+		InitialTemperature: 60.0,
+		InitialTime:        "08:00",
+		InitialMoisture:    2.6,
+		StabilizedTime:     "08:45",
+		ProcessTemperature: 100.0,
+		FinalTemperature:   98.0,
+		FinalTime:          "11:00",
+		FinalMoisture:      1.7,
+		PICName:            "Operator Oven",
+		QCVerifierName:     "Staff QC",
+	})
+	if err != nil {
+		t.Fatalf("CreateOvenLog failed: %v", err)
+	}
+	if created.PICName != "Budi Operator" {
+		t.Errorf("expected PICName=%q, got %q", "Budi Operator", created.PICName)
+	}
+	if created.QCVerifierName != "" {
+		t.Errorf("expected legacy Staff QC to be cleared, got %q", created.QCVerifierName)
+	}
+
+	res, err := uc.PostQCDocument(verifierCtx, "mno", created.ID)
+	if err != nil {
+		t.Fatalf("PostQCDocument failed: %v", err)
+	}
+	posted, ok := res.(*domain.OvenMonitoringLog)
+	if !ok {
+		t.Fatalf("expected *domain.OvenMonitoringLog, got %T", res)
+	}
+	if posted.PostedBy != "Siti Verifier" {
+		t.Errorf("expected PostedBy=%q, got %q", "Siti Verifier", posted.PostedBy)
+	}
+	if posted.QCVerifierName != "Siti Verifier" {
+		t.Errorf("expected QCVerifierName=%q, got %q", "Siti Verifier", posted.QCVerifierName)
 	}
 }
 

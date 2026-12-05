@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	"github.com/divinecoid/one-backend/internal/shared/doclock"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
@@ -899,6 +900,27 @@ func (uc *qcUseCase) DeleteMeshBoltLog(ctx context.Context, id uuid.UUID) error 
 // Oven Monitoring (MNO — Form QC-012-MNO.05)
 // ─────────────────────────────────────────────────────────────────────────────
 
+const ovenTargetMoistureMax = 1.5
+
+func isOvenTargetMoistureReached(moisture float64) bool {
+	return moisture <= ovenTargetMoistureMax && moisture > 0
+}
+
+// resolveNonPlaceholderName returns raw when it is non-empty and not equal to
+// placeholder (case-insensitive), otherwise returning the first non-placeholder fallback.
+func resolveNonPlaceholderName(raw string, placeholder string, fallbacks ...string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed != "" && !strings.EqualFold(trimmed, placeholder) {
+		return trimmed
+	}
+	for _, fb := range fallbacks {
+		if v := strings.TrimSpace(fb); v != "" && !strings.EqualFold(v, placeholder) {
+			return v
+		}
+	}
+	return ""
+}
+
 func (uc *qcUseCase) CreateOvenLog(ctx context.Context, dto CreateOvenLogDTO) (*domain.OvenMonitoringLog, error) {
 	if strings.TrimSpace(dto.OvenNo) == "" {
 		return nil, apperrors.NewBadRequest("Nomor oven wajib diisi")
@@ -915,9 +937,13 @@ func (uc *qcUseCase) CreateOvenLog(ctx context.Context, dto CreateOvenLogDTO) (*
 	if strings.TrimSpace(dto.InitialTime) == "" || strings.TrimSpace(dto.StabilizedTime) == "" || strings.TrimSpace(dto.FinalTime) == "" {
 		return nil, apperrors.NewBadRequest("Jam masuk, stabil, dan jam keluar oven wajib diisi")
 	}
-	if strings.TrimSpace(dto.PICName) == "" {
+
+	picName := resolveNonPlaceholderName(dto.PICName, "Operator Oven", actor.DisplayNameFrom(ctx))
+	if picName == "" {
 		return nil, apperrors.NewBadRequest("Nama operator/PIC wajib diisi")
 	}
+
+	qcVerifierName := resolveNonPlaceholderName(dto.QCVerifierName, "Staff QC")
 
 	month := dto.CheckMonth
 	if month == "" && len(dto.CheckDate) >= 7 {
@@ -929,12 +955,12 @@ func (uc *qcUseCase) CreateOvenLog(ctx context.Context, dto CreateOvenLogDTO) (*
 		return nil, apperrors.NewInternal(err, "Gagal membuat nomor dokumen MNO")
 	}
 
-	// Target Moisture Content <= 2.0%
-	targetReached := dto.FinalMoisture <= 2.0 && dto.FinalMoisture > 0
+	// Target Moisture Content <= 1.5%
+	targetReached := isOvenTargetMoistureReached(dto.FinalMoisture)
 
 	status := "passed"
 	if !targetReached {
-		status = "re_oven" // Kadar air masih melebihi toleransi maksimal 2.0%!
+		status = "re_oven" // Kadar air masih melebihi toleransi maksimal 1.5%!
 	}
 
 	qcPassed := targetReached
@@ -968,8 +994,8 @@ func (uc *qcUseCase) CreateOvenLog(ctx context.Context, dto CreateOvenLogDTO) (*
 		IsTargetMoistureReached: targetReached,
 		Issues:                  dto.Issues,
 		ActionTaken:             dto.ActionTaken,
-		PICName:                 dto.PICName,
-		QCVerifierName:          dto.QCVerifierName,
+		PICName:                 picName,
+		QCVerifierName:          qcVerifierName,
 		QCPassed:                qcPassed,
 		OverallStatus:           status,
 		Notes:                   dto.Notes,
@@ -980,7 +1006,7 @@ func (uc *qcUseCase) CreateOvenLog(ctx context.Context, dto CreateOvenLogDTO) (*
 	}
 
 	if !item.QCPassed || !item.IsTargetMoistureReached || item.OverallStatus == "failed" || item.OverallStatus == "re_oven" {
-		defect := fmt.Sprintf("Kadar air oven %.2f%% (target <= 2.0%%)", item.FinalMoisture)
+		defect := fmt.Sprintf("Kadar air oven %.2f%% (target <= %.1f%%)", item.FinalMoisture, ovenTargetMoistureMax)
 		if item.Issues != "" {
 			defect += "; " + item.Issues
 		}
@@ -1085,11 +1111,14 @@ func (uc *qcUseCase) UpdateOvenLog(ctx context.Context, id uuid.UUID, dto Update
 	}
 	if dto.FinalMoisture != nil {
 		item.FinalMoisture = *dto.FinalMoisture
-		item.IsTargetMoistureReached = item.FinalMoisture <= 2.0 && item.FinalMoisture > 0
+		item.IsTargetMoistureReached = isOvenTargetMoistureReached(item.FinalMoisture)
 		if !item.IsTargetMoistureReached {
 			item.OverallStatus = "re_oven"
 		} else {
 			item.OverallStatus = "passed"
+		}
+		if dto.QCPassed == nil {
+			item.QCPassed = item.IsTargetMoistureReached
 		}
 	}
 	if dto.Issues != "" {
@@ -1098,11 +1127,19 @@ func (uc *qcUseCase) UpdateOvenLog(ctx context.Context, id uuid.UUID, dto Update
 	if dto.ActionTaken != "" {
 		item.ActionTaken = dto.ActionTaken
 	}
-	if dto.PICName != "" {
-		item.PICName = dto.PICName
+	if dto.PICName != "" || strings.EqualFold(strings.TrimSpace(item.PICName), "Operator Oven") {
+		candidate := dto.PICName
+		if candidate == "" {
+			candidate = item.PICName
+		}
+		if resolved := resolveNonPlaceholderName(candidate, "Operator Oven", item.CreatedBy, actor.DisplayNameFrom(ctx)); resolved != "" {
+			item.PICName = resolved
+		}
 	}
 	if dto.QCVerifierName != "" {
-		item.QCVerifierName = dto.QCVerifierName
+		item.QCVerifierName = resolveNonPlaceholderName(dto.QCVerifierName, "Staff QC")
+	} else if strings.EqualFold(strings.TrimSpace(item.QCVerifierName), "Staff QC") {
+		item.QCVerifierName = ""
 	}
 	if dto.QCPassed != nil {
 		item.QCPassed = *dto.QCPassed

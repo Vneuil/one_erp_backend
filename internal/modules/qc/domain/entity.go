@@ -553,8 +553,8 @@ type OvenMonitoringLog struct {
 	// Fase AKHIR (Siap diturunkan)
 	FinalTemperature       float64 `gorm:"type:decimal(5,2);not null;default:0" json:"finalTemperature"` // °C
 	FinalTime              string  `gorm:"type:varchar(10);not null" json:"finalTime"` // HH:mm
-	FinalMoisture          float64 `gorm:"type:decimal(5,2);not null;default:0" json:"finalMoisture"` // % target <= 2.0%
-	IsTargetMoistureReached bool    `gorm:"not null;default:true" json:"isTargetMoistureReached"` // true jika <= 2.0%
+	FinalMoisture          float64 `gorm:"type:decimal(5,2);not null;default:0" json:"finalMoisture"` // % target <= 1.5%
+	IsTargetMoistureReached bool    `gorm:"not null;default:true" json:"isTargetMoistureReached"` // true jika <= 1.5%
 
 	Issues         string `gorm:"type:text" json:"issues,omitempty"`
 	ActionTaken    string `gorm:"type:text" json:"actionTaken,omitempty"`

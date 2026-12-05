@@ -141,6 +141,10 @@ func (uc *qcUseCase) PostQCDocument(ctx context.Context, docType string, id uuid
 			return nil, alreadyPostedErr()
 		}
 		item.MarkPosted(actorName)
+		if resolved := resolveNonPlaceholderName(item.PICName, "Operator Oven", item.CreatedBy); resolved != "" {
+			item.PICName = resolved
+		}
+		item.QCVerifierName = resolveNonPlaceholderName(item.QCVerifierName, "Staff QC", actorName)
 		if err := uc.repo.UpdateOvenLog(ctx, item); err != nil {
 			return nil, apperrors.NewInternal(err)
 		}
