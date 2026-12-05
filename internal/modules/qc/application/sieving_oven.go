@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	approvalApp "github.com/divinecoid/one-backend/internal/modules/approval/application"
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
 	"github.com/divinecoid/one-backend/internal/shared/actor"
 	"github.com/divinecoid/one-backend/internal/shared/doclock"
@@ -275,7 +276,26 @@ func (uc *qcUseCase) DeleteSievingLog(ctx context.Context, id uuid.UUID) error {
 // Magnet Trap (CMT — Form QC-038-CMT)
 // ─────────────────────────────────────────────────────────────────────────────
 
-func calculateMagnetTrapGauss(points []float64) (float64, bool) {
+const MagnetTrapLogDocumentType = "qc_magnet_trap_log"
+
+func (uc *qcUseCase) resolveMagnetTrapMinThreshold(ctx context.Context) (float64, string, error) {
+	params, err := uc.repo.ListParameters(ctx, nil, "CMT")
+	if err != nil {
+		return 0, "", apperrors.NewInternal(err, "Gagal membaca parameter standar magnet trap")
+	}
+	for _, p := range params {
+		if p.ParamType == domain.ParamTypeNumeric && p.MinValue != nil {
+			unit := strings.TrimSpace(p.UnitOfMeasure)
+			if unit == "" {
+				unit = "mT"
+			}
+			return *p.MinValue, unit, nil
+		}
+	}
+	return 0, "", apperrors.NewBadRequest("Parameter standar kekuatan magnet (ProcessCode: CMT) belum dikonfigurasi di Parameter Mutu QC")
+}
+
+func calculateMagnetTrapGauss(points []float64, minThreshold float64) (float64, bool) {
 	if len(points) == 0 {
 		return 0, false
 	}
@@ -283,7 +303,7 @@ func calculateMagnetTrapGauss(points []float64) (float64, bool) {
 	powerSufficient := true
 	for _, p := range points {
 		sum += p
-		if p < 700.0 {
+		if p < minThreshold {
 			powerSufficient = false
 		}
 	}
@@ -316,6 +336,14 @@ func ensureMagnetTrapGaussPoints(item *domain.MagnetTrapLog) {
 	}
 }
 
+func primaryActorRole(ctx context.Context) string {
+	roles := actor.RolesFrom(ctx)
+	if len(roles) > 0 {
+		return roles[0]
+	}
+	return ""
+}
+
 func (uc *qcUseCase) CreateMagnetTrapLog(ctx context.Context, dto CreateMagnetTrapLogDTO) (*domain.MagnetTrapLog, error) {
 	if strings.TrimSpace(dto.MachineNo) == "" {
 		return nil, apperrors.NewBadRequest("Nomor mesin wajib diisi")
@@ -323,17 +351,35 @@ func (uc *qcUseCase) CreateMagnetTrapLog(ctx context.Context, dto CreateMagnetTr
 	if strings.TrimSpace(dto.CheckDate) == "" {
 		return nil, apperrors.NewBadRequest("Tanggal pemeriksaan wajib diisi")
 	}
-	if strings.TrimSpace(dto.PICResponsible) == "" || strings.TrimSpace(dto.PICName) == "" {
-		return nil, apperrors.NewBadRequest("Penanggung jawab dan nama PIC wajib diisi")
+	room := strings.TrimSpace(dto.Room)
+	if room == "" {
+		return nil, apperrors.NewBadRequest("Ruangan wajib diisi")
 	}
 
-	month := dto.CheckMonth
+	picName := strings.TrimSpace(dto.PICName)
+	if picName == "" {
+		picName = actor.DisplayNameFrom(ctx)
+	}
+	if picName == "" {
+		return nil, apperrors.NewBadRequest("Nama pelaksana / PIC wajib diisi")
+	}
+	picResponsible := strings.TrimSpace(dto.PICResponsible)
+	if picResponsible == "" {
+		picResponsible = picName
+	}
+
+	month := strings.TrimSpace(dto.CheckMonth)
 	if month == "" && len(dto.CheckDate) >= 7 {
 		month = dto.CheckDate[:7]
 	}
-	room := dto.Room
-	if room == "" {
-		room = "Ayak Mentah"
+
+	if locked, err := uc.repo.HasApprovedMonthlyVerificationForPeriod(ctx, month, room); err == nil && locked && !doclock.CanOverrideFinal(ctx) {
+		return nil, apperrors.NewConflict(fmt.Sprintf("Periode bulan %s untuk ruangan %s sudah diverifikasi bulanan dan dikunci", month, room))
+	}
+
+	minThreshold, unit, err := uc.resolveMagnetTrapMinThreshold(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	docNo, err := docseq.Next(ctx, uc.repo, "CMT", dto.CheckDate)
@@ -350,7 +396,7 @@ func (uc *qcUseCase) CreateMagnetTrapLog(ctx context.Context, dto CreateMagnetTr
 		qcPassed = *dto.QCPassed
 	}
 
-	// Gauss meter calculations (mT)
+	// Gauss meter calculations using dynamic threshold from qc_parameters
 	var points []float64
 	if len(dto.GaussPoints) > 0 {
 		points = make([]float64, len(dto.GaussPoints))
@@ -359,7 +405,7 @@ func (uc *qcUseCase) CreateMagnetTrapLog(ctx context.Context, dto CreateMagnetTr
 		points = []float64{dto.GaussPoint1, dto.GaussPoint2, dto.GaussPoint3}
 	}
 
-	avg, powerSufficient := calculateMagnetTrapGauss(points)
+	avg, powerSufficient := calculateMagnetTrapGauss(points, minThreshold)
 
 	status := "cleared"
 	if !powerSufficient {
@@ -368,8 +414,10 @@ func (uc *qcUseCase) CreateMagnetTrapLog(ctx context.Context, dto CreateMagnetTr
 		status = "action_required"
 	}
 
+	var qaVerifiedBy string
 	var qaAt *time.Time
-	if dto.QAVerifiedBy != "" {
+	if strings.TrimSpace(dto.QAVerifiedBy) != "" && doclock.CanOverrideFinal(ctx) {
+		qaVerifiedBy = strings.TrimSpace(dto.QAVerifiedBy)
 		now := time.Now()
 		qaAt = &now
 	}
@@ -381,21 +429,23 @@ func (uc *qcUseCase) CreateMagnetTrapLog(ctx context.Context, dto CreateMagnetTr
 		CheckDate:          dto.CheckDate,
 		Room:               room,
 		MachineNo:          dto.MachineNo,
-		PICResponsible:     dto.PICResponsible,
+		PICResponsible:     picResponsible,
 		ProductionOrderID:  dto.ProductionOrderID,
 		ProductionStepID:   dto.ProductionStepID,
 		BatchNo:            dto.BatchNo,
 		IsClean:            isClean,
 		GaussAverage:       avg,
+		MinGaussThreshold:  minThreshold,
 		IsPowerSufficient:  powerSufficient,
 		ForeignMatterFound: dto.ForeignMatterFound,
 		Issues:             dto.Issues,
 		ActionTaken:        dto.ActionTaken,
-		PICName:            dto.PICName,
+		PICName:            picName,
 		QCName:             dto.QCName,
 		QCPassed:           qcPassed,
-		QAVerifiedBy:       dto.QAVerifiedBy,
+		QAVerifiedBy:       qaVerifiedBy,
 		QAVerifiedAt:       qaAt,
+		ApprovalStatus:     "draft",
 		OverallStatus:      status,
 		Notes:              dto.Notes,
 	}
@@ -411,7 +461,7 @@ func (uc *qcUseCase) CreateMagnetTrapLog(ctx context.Context, dto CreateMagnetTr
 			defect += "; Benda Asing: " + item.ForeignMatterFound
 		}
 		if defect == "Magnet Trap: " {
-			defect = "Kekuatan magnet trap tidak mencukupi standar (di bawah 700 mT)"
+			defect = fmt.Sprintf("Kekuatan magnet trap tidak mencukupi standar (di bawah %.0f %s)", minThreshold, unit)
 		}
 		_, _ = uc.AutoCreateBrontolOnQCFailure(ctx, AutoBrontolTrigger{
 			SourceStage:        domain.StageMagnetTrap,
@@ -461,12 +511,21 @@ func (uc *qcUseCase) UpdateMagnetTrapLog(ctx context.Context, id uuid.UUID, dto 
 	if err := doclock.CheckModificationCtx(ctx, item.DocumentStatus); err != nil {
 		return nil, err
 	}
+	if item.ApprovalStatus == "pending_approval" && !doclock.CanOverrideFinal(ctx) {
+		return nil, apperrors.NewConflict("Dokumen sedang menunggu proses monitoring/approval dan tidak dapat diubah")
+	}
+	if locked, err := uc.repo.HasApprovedMonthlyVerificationForPeriod(ctx, item.CheckMonth, item.Room); err == nil && locked && !doclock.CanOverrideFinal(ctx) {
+		return nil, apperrors.NewConflict(fmt.Sprintf("Periode bulan %s untuk ruangan %s sudah diverifikasi bulanan dan dikunci", item.CheckMonth, item.Room))
+	}
 
 	if dto.CheckMonth != "" {
 		item.CheckMonth = dto.CheckMonth
 	}
 	if dto.CheckDate != "" {
 		item.CheckDate = dto.CheckDate
+		if dto.CheckMonth == "" && len(dto.CheckDate) >= 7 {
+			item.CheckMonth = dto.CheckDate[:7]
+		}
 	}
 	if dto.Room != "" {
 		item.Room = dto.Room
@@ -514,7 +573,16 @@ func (uc *qcUseCase) UpdateMagnetTrapLog(ctx context.Context, id uuid.UUID, dto 
 	if len(effectivePoints) == 0 {
 		effectivePoints = []float64{item.GaussPoint1, item.GaussPoint2, item.GaussPoint3}
 	}
-	item.GaussAverage, item.IsPowerSufficient = calculateMagnetTrapGauss(effectivePoints)
+	minThreshold := item.MinGaussThreshold
+	if minThreshold <= 0 {
+		resolved, _, paramErr := uc.resolveMagnetTrapMinThreshold(ctx)
+		if paramErr != nil {
+			return nil, paramErr
+		}
+		minThreshold = resolved
+		item.MinGaussThreshold = resolved
+	}
+	item.GaussAverage, item.IsPowerSufficient = calculateMagnetTrapGauss(effectivePoints, minThreshold)
 
 	if dto.ForeignMatterFound != "" {
 		item.ForeignMatterFound = dto.ForeignMatterFound
@@ -534,7 +602,7 @@ func (uc *qcUseCase) UpdateMagnetTrapLog(ctx context.Context, id uuid.UUID, dto 
 	if dto.QCPassed != nil {
 		item.QCPassed = *dto.QCPassed
 	}
-	if dto.QAVerifiedBy != "" {
+	if dto.QAVerifiedBy != "" && doclock.CanOverrideFinal(ctx) {
 		item.QAVerifiedBy = dto.QAVerifiedBy
 		now := time.Now()
 		item.QAVerifiedAt = &now
@@ -543,6 +611,10 @@ func (uc *qcUseCase) UpdateMagnetTrapLog(ctx context.Context, id uuid.UUID, dto 
 		item.OverallStatus = dto.OverallStatus
 	} else if !item.IsPowerSufficient {
 		item.OverallStatus = "warning"
+	} else if !item.IsClean || !item.QCPassed {
+		item.OverallStatus = "action_required"
+	} else {
+		item.OverallStatus = "cleared"
 	}
 	if dto.Notes != "" {
 		item.Notes = dto.Notes
@@ -559,8 +631,255 @@ func (uc *qcUseCase) DeleteMagnetTrapLog(ctx context.Context, id uuid.UUID) erro
 		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
 			return err
 		}
+		if existing.ApprovalStatus == "pending_approval" && !doclock.CanOverrideFinal(ctx) {
+			return apperrors.NewConflict("Dokumen sedang menunggu proses monitoring/approval dan tidak dapat dihapus")
+		}
+		if existing.MonthlyVerificationID != nil && !doclock.CanOverrideFinal(ctx) {
+			return apperrors.NewConflict("Dokumen sudah terhubung dengan rekap verifikasi bulanan")
+		}
 	}
 	return uc.repo.DeleteMagnetTrapLog(ctx, id)
+}
+
+func (uc *qcUseCase) SubmitMagnetTrapLog(ctx context.Context, id uuid.UUID) (*MagnetTrapActionResponseDTO, error) {
+	item, err := uc.repo.GetMagnetTrapLogByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewNotFound("Data pemakaian magnet trap tidak ditemukan")
+	}
+	ensureMagnetTrapGaussPoints(item)
+	if item.ApprovalStatus == "pending_approval" {
+		return nil, apperrors.NewConflict("Dokumen sudah diajukan dan sedang menunggu monitoring/approval")
+	}
+	if item.ApprovalStatus == "approved" || item.IsPosted() {
+		return nil, apperrors.NewConflict("Dokumen sudah selesai dimonitor/disetujui")
+	}
+	if locked, lockErr := uc.repo.HasApprovedMonthlyVerificationForPeriod(ctx, item.CheckMonth, item.Room); lockErr == nil && locked && !doclock.CanOverrideFinal(ctx) {
+		return nil, apperrors.NewConflict(fmt.Sprintf("Periode bulan %s untuk ruangan %s sudah diverifikasi bulanan dan dikunci", item.CheckMonth, item.Room))
+	}
+
+	actorName := actor.DisplayNameFrom(ctx)
+	if actorName == "" {
+		actorName = item.PICName
+	}
+	actorEmail := actor.EmailFrom(ctx)
+	uid := actor.UserIDFrom(ctx)
+	var requesterID *uuid.UUID
+	if uid != uuid.Nil {
+		requesterID = &uid
+	}
+
+	var reqResp interface{}
+	requiresApproval := false
+	if uc.approvalUC != nil {
+		summary := fmt.Sprintf("%s • %s • %s • Rata-rata %.2f mT", item.CheckDate, item.Room, item.MachineNo, item.GaussAverage)
+		submitRes, subErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
+			DocumentType:   MagnetTrapLogDocumentType,
+			DocumentID:     item.ID,
+			DocumentNumber: item.DocumentNo,
+			Amount:         0,
+			Summary:        summary,
+			RequesterID:    requesterID,
+			RequesterName:  actorName,
+			RequesterEmail: actorEmail,
+		})
+		if subErr != nil {
+			return nil, subErr
+		}
+		if submitRes != nil && submitRes.RequiresApproval {
+			requiresApproval = true
+			reqResp = submitRes.Request
+		}
+	}
+
+	now := time.Now()
+	item.SubmittedBy = actorName
+	item.SubmittedByEmail = actorEmail
+	item.SubmittedAt = &now
+	item.RejectionReason = ""
+
+	if requiresApproval {
+		item.ApprovalStatus = "pending_approval"
+	} else {
+		item.ApprovalStatus = "approved"
+		item.QCName = actorName
+		item.QCMonitoredAt = &now
+		item.MarkPosted(actorName)
+	}
+
+	if err := uc.repo.UpdateMagnetTrapLog(ctx, item); err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal memperbarui status pengajuan magnet trap")
+	}
+
+	return &MagnetTrapActionResponseDTO{
+		Log:             item,
+		ApprovalStatus:  item.ApprovalStatus,
+		ApprovalRequest: reqResp,
+	}, nil
+}
+
+func (uc *qcUseCase) ApproveMagnetTrapLog(ctx context.Context, id uuid.UUID, dto ApproveMagnetTrapLogDTO) (*MagnetTrapActionResponseDTO, error) {
+	item, err := uc.repo.GetMagnetTrapLogByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewNotFound("Data pemakaian magnet trap tidak ditemukan")
+	}
+	if item.ApprovalStatus != "pending_approval" {
+		return nil, apperrors.NewConflict("Dokumen magnet trap tidak dalam status menunggu persetujuan")
+	}
+	if uc.approvalUC == nil {
+		return nil, apperrors.NewInternal(nil, "Approval engine belum terhubung")
+	}
+	req, err := uc.approvalUC.GetActiveRequestForDocument(ctx, MagnetTrapLogDocumentType, id)
+	if err != nil {
+		return nil, err
+	}
+	if req == nil {
+		return nil, apperrors.NewNotFound("Permintaan approval aktif tidak ditemukan untuk dokumen ini")
+	}
+
+	// Apply optional QC monitoring updates before advancing the workflow step
+	dirty := false
+	if dto.QCPassed != nil {
+		item.QCPassed = *dto.QCPassed
+		dirty = true
+	}
+	if strings.TrimSpace(dto.ActionTaken) != "" {
+		item.ActionTaken = strings.TrimSpace(dto.ActionTaken)
+		dirty = true
+	}
+	if strings.TrimSpace(dto.Issues) != "" {
+		item.Issues = strings.TrimSpace(dto.Issues)
+		dirty = true
+	}
+	if dirty {
+		if !item.IsPowerSufficient {
+			item.OverallStatus = "warning"
+		} else if !item.IsClean || !item.QCPassed {
+			item.OverallStatus = "action_required"
+		} else {
+			item.OverallStatus = "cleared"
+		}
+		if err := uc.repo.UpdateMagnetTrapLog(ctx, item); err != nil {
+			return nil, apperrors.NewInternal(err, "Gagal menyimpan catatan monitoring")
+		}
+	}
+
+	updatedReq, err := uc.approvalUC.ApproveStep(ctx, req.ID, approvalApp.ActOnStepDTO{
+		ActorName: actor.DisplayNameFrom(ctx),
+		ActorRole: primaryActorRole(ctx),
+		Comments:  strings.TrimSpace(dto.Comments),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	reloaded, err := uc.repo.GetMagnetTrapLogByID(ctx, id)
+	if err == nil && reloaded != nil {
+		ensureMagnetTrapGaussPoints(reloaded)
+		item = reloaded
+	}
+	return &MagnetTrapActionResponseDTO{
+		Log:             item,
+		ApprovalStatus:  item.ApprovalStatus,
+		ApprovalRequest: updatedReq,
+	}, nil
+}
+
+func (uc *qcUseCase) RejectMagnetTrapLog(ctx context.Context, id uuid.UUID, dto RejectQCApprovalDTO) (*MagnetTrapActionResponseDTO, error) {
+	item, err := uc.repo.GetMagnetTrapLogByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewNotFound("Data pemakaian magnet trap tidak ditemukan")
+	}
+	if item.ApprovalStatus != "pending_approval" {
+		return nil, apperrors.NewConflict("Dokumen magnet trap tidak dalam status menunggu persetujuan")
+	}
+	if uc.approvalUC == nil {
+		return nil, apperrors.NewInternal(nil, "Approval engine belum terhubung")
+	}
+	req, err := uc.approvalUC.GetActiveRequestForDocument(ctx, MagnetTrapLogDocumentType, id)
+	if err != nil {
+		return nil, err
+	}
+	if req == nil {
+		return nil, apperrors.NewNotFound("Permintaan approval aktif tidak ditemukan untuk dokumen ini")
+	}
+
+	updatedReq, err := uc.approvalUC.RejectStep(ctx, req.ID, approvalApp.ActOnStepDTO{
+		ActorName: actor.DisplayNameFrom(ctx),
+		ActorRole: primaryActorRole(ctx),
+		Comments:  strings.TrimSpace(dto.Comments),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	reloaded, err := uc.repo.GetMagnetTrapLogByID(ctx, id)
+	if err == nil && reloaded != nil {
+		ensureMagnetTrapGaussPoints(reloaded)
+		item = reloaded
+	}
+	return &MagnetTrapActionResponseDTO{
+		Log:             item,
+		ApprovalStatus:  item.ApprovalStatus,
+		ApprovalRequest: updatedReq,
+	}, nil
+}
+
+func (uc *qcUseCase) OnMagnetTrapStepApproved(ctx context.Context, id uuid.UUID, step approvalApp.StepResponseDTO) error {
+	item, err := uc.repo.GetMagnetTrapLogByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(step.ActedByName) != "" {
+		item.QCName = strings.TrimSpace(step.ActedByName)
+	}
+	if step.ActedAt != nil {
+		item.QCMonitoredAt = step.ActedAt
+	} else {
+		now := time.Now()
+		item.QCMonitoredAt = &now
+	}
+	if strings.TrimSpace(step.Comments) != "" {
+		item.QCMonitoringNotes = strings.TrimSpace(step.Comments)
+	}
+	return uc.repo.UpdateMagnetTrapLog(ctx, item)
+}
+
+func (uc *qcUseCase) FinalizeMagnetTrapApproved(ctx context.Context, id uuid.UUID, actorName string, comments string) error {
+	item, err := uc.repo.GetMagnetTrapLogByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	resolvedActor := strings.TrimSpace(actorName)
+	if resolvedActor == "" {
+		resolvedActor = actor.DisplayNameFrom(ctx)
+	}
+	item.ApprovalStatus = "approved"
+	if resolvedActor != "" {
+		item.QCName = resolvedActor
+	}
+	if item.QCMonitoredAt == nil {
+		item.QCMonitoredAt = &now
+	}
+	if strings.TrimSpace(comments) != "" {
+		item.QCMonitoringNotes = strings.TrimSpace(comments)
+	}
+	item.RejectionReason = ""
+	item.MarkPosted(resolvedActor)
+	return uc.repo.UpdateMagnetTrapLog(ctx, item)
+}
+
+func (uc *qcUseCase) FinalizeMagnetTrapRejected(ctx context.Context, id uuid.UUID, reason string, actorName string) error {
+	item, err := uc.repo.GetMagnetTrapLogByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	item.ApprovalStatus = "rejected"
+	item.RejectionReason = strings.TrimSpace(reason)
+	item.DocumentStatus = types.DocStatusDraft
+	item.PostedAt = nil
+	item.PostedBy = ""
+	return uc.repo.UpdateMagnetTrapLog(ctx, item)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	approvalApp "github.com/divinecoid/one-backend/internal/modules/approval/application"
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
 	"github.com/divinecoid/one-backend/internal/shared/doclock"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
@@ -82,6 +83,25 @@ type QCUseCase interface {
 	ListMagnetTrapLogs(ctx context.Context, month string, room string, machineNo string) ([]domain.MagnetTrapLog, error)
 	UpdateMagnetTrapLog(ctx context.Context, id uuid.UUID, dto UpdateMagnetTrapLogDTO) (*domain.MagnetTrapLog, error)
 	DeleteMagnetTrapLog(ctx context.Context, id uuid.UUID) error
+	SubmitMagnetTrapLog(ctx context.Context, id uuid.UUID) (*MagnetTrapActionResponseDTO, error)
+	ApproveMagnetTrapLog(ctx context.Context, id uuid.UUID, dto ApproveMagnetTrapLogDTO) (*MagnetTrapActionResponseDTO, error)
+	RejectMagnetTrapLog(ctx context.Context, id uuid.UUID, dto RejectQCApprovalDTO) (*MagnetTrapActionResponseDTO, error)
+	OnMagnetTrapStepApproved(ctx context.Context, id uuid.UUID, step approvalApp.StepResponseDTO) error
+	FinalizeMagnetTrapApproved(ctx context.Context, id uuid.UUID, actorName string, comments string) error
+	FinalizeMagnetTrapRejected(ctx context.Context, id uuid.UUID, reason string, actorName string) error
+
+	// Magnet Trap Monthly Verification (CMT-VER)
+	PreviewMagnetTrapMonthlyVerification(ctx context.Context, month string, room string, machineNo string) (*MagnetTrapMonthlyPreviewDTO, error)
+	CreateMagnetTrapMonthlyVerification(ctx context.Context, dto CreateMagnetTrapMonthlyDTO) (*MagnetTrapMonthlyDetailDTO, error)
+	ListMagnetTrapMonthlyVerifications(ctx context.Context, month string, room string, status string) ([]domain.MagnetTrapMonthlyVerification, error)
+	GetMagnetTrapMonthlyVerificationByID(ctx context.Context, id uuid.UUID) (*MagnetTrapMonthlyDetailDTO, error)
+	UpdateMagnetTrapMonthlyVerification(ctx context.Context, id uuid.UUID, dto UpdateMagnetTrapMonthlyDTO) (*MagnetTrapMonthlyDetailDTO, error)
+	DeleteMagnetTrapMonthlyVerification(ctx context.Context, id uuid.UUID) error
+	SubmitMagnetTrapMonthlyVerification(ctx context.Context, id uuid.UUID, dto SubmitMagnetTrapMonthlyDTO) (*SubmitMagnetTrapMonthlyResultDTO, error)
+	ApproveMagnetTrapMonthlyVerification(ctx context.Context, id uuid.UUID, dto ApproveMagnetTrapMonthlyDTO) (*MagnetTrapMonthlyDetailDTO, error)
+	RejectMagnetTrapMonthlyVerification(ctx context.Context, id uuid.UUID, dto RejectQCApprovalDTO) (*MagnetTrapMonthlyDetailDTO, error)
+	FinalizeMagnetTrapMonthlyApproved(ctx context.Context, id uuid.UUID, actorName string, comments string) error
+	FinalizeMagnetTrapMonthlyRejected(ctx context.Context, id uuid.UUID, reason string, actorName string) error
 
 	// Mesh Bolt Monitoring (MNM — Form QC-010-MNM.01)
 	CreateMeshBoltLog(ctx context.Context, dto CreateMeshBoltLogDTO) (*domain.MeshBoltMonitoringLog, error)
@@ -212,11 +232,26 @@ type QCUseCase interface {
 }
 
 type qcUseCase struct {
-	repo domain.QCRepository
+	repo       domain.QCRepository
+	approvalUC approvalApp.ApprovalUseCase
 }
 
-func NewQCUseCase(repo domain.QCRepository) QCUseCase {
-	return &qcUseCase{repo: repo}
+type QCOption func(*qcUseCase)
+
+func WithApprovalUseCase(uc approvalApp.ApprovalUseCase) QCOption {
+	return func(q *qcUseCase) {
+		q.approvalUC = uc
+	}
+}
+
+func NewQCUseCase(repo domain.QCRepository, opts ...QCOption) QCUseCase {
+	uc := &qcUseCase{repo: repo}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(uc)
+		}
+	}
+	return uc
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -315,12 +350,28 @@ func (uc *qcUseCase) DeleteParameter(ctx context.Context, id uuid.UUID) error {
 func (uc *qcUseCase) SeedDefaultParameters(ctx context.Context) error {
 	existing, err := uc.repo.ListParameters(ctx, nil, "")
 	if err == nil && len(existing) > 0 {
+		// Ensure CMT parameter is also present on existing tenants if never added yet.
+		cmtParams, cmtErr := uc.repo.ListParameters(ctx, nil, "CMT")
+		if cmtErr == nil && len(cmtParams) == 0 {
+			minGauss := 700.0
+			_ = uc.repo.CreateParameter(ctx, &domain.QCParameter{
+				ProcessCode:   "CMT",
+				Name:          "Kekuatan Magnet Trap (Gauss Meter)",
+				ParamType:     domain.ParamTypeNumeric,
+				UnitOfMeasure: "mT",
+				MinValue:      &minGauss,
+				IsGate:        true,
+				IsMandatory:   true,
+				Description:   "Standar minimum kekuatan magnet trap (Form QC-038-CMT), dapat diubah melalui Parameter Mutu QC",
+			})
+		}
 		return nil
 	}
 
 	maxAir := 2.0
 	targetBrix := 70.0
 	tolBrix := 2.0
+	minGauss := 700.0
 
 	defaults := []domain.QCParameter{
 		{
@@ -352,6 +403,16 @@ func (uc *qcUseCase) SeedDefaultParameters(ctx context.Context) error {
 			IsGate:        true,
 			IsMandatory:   true,
 			Description:   "BRL-04: Target Brix 70 ± 2°Bx untuk gula cair sebelum proses filling",
+		},
+		{
+			ProcessCode:   "CMT",
+			Name:          "Kekuatan Magnet Trap (Gauss Meter)",
+			ParamType:     domain.ParamTypeNumeric,
+			UnitOfMeasure: "mT",
+			MinValue:      &minGauss,
+			IsGate:        true,
+			IsMandatory:   true,
+			Description:   "Standar minimum kekuatan magnet trap (Form QC-038-CMT), dapat diubah melalui Parameter Mutu QC",
 		},
 	}
 

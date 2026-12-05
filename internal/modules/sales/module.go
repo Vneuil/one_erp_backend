@@ -57,6 +57,16 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 	// "/sales/orders/:id/approve" endpoint would - see
 	// application/callback.go. The factory is registered once at startup;
 	// it is invoked per-request with that request's tenant DB.
+	approvalApp.RegisterDocumentType(approvalApp.DocumentTypeDescriptor{
+		Code:                application.SalesOrderDocumentType,
+		Module:              "sales",
+		Label:               "Pesanan Penjualan (Sales Order / SO)",
+		ShortCode:           "SO",
+		RequiresAmountRange: true,
+		BadgeTone:           "amber",
+		DetailRoute:         "/sales/sales-orders",
+	})
+
 	approvalApp.RegisterCallbackFactory(application.SalesOrderDocumentType, func(tenantDB *gorm.DB) approvalApp.DocumentStatusCallback {
 		repo := infrastructure.NewSalesRepository(tenantDB)
 		currencyRepo := currencyInfra.NewCurrencyRepository(tenantDB)

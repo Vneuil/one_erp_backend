@@ -9,6 +9,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/approval/domain"
 	"github.com/divinecoid/one-backend/internal/shared/actor"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/divinecoid/one-backend/internal/shared/sod"
 	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
 )
@@ -26,6 +27,7 @@ type ApprovalUseCase interface {
 	// makes the whole system "dynamic": a document type with no configured
 	// rule is simply never gated.
 	SubmitDocument(ctx context.Context, dto SubmitDocumentDTO) (*SubmitResultDTO, error)
+	HasActiveWorkflow(ctx context.Context, documentType string) (bool, error)
 	GetActiveRequestForDocument(ctx context.Context, documentType string, documentID uuid.UUID) (*RequestResponseDTO, error)
 
 	ApproveStep(ctx context.Context, requestID uuid.UUID, dto ActOnStepDTO) (*RequestResponseDTO, error)
@@ -106,6 +108,16 @@ func (uc *approvalUseCase) ensureNoWorkflowOverlap(ctx context.Context, document
 	return nil
 }
 
+func normalizeWorkflowRange(docType string, minAmount float64, maxAmount *float64) (float64, *float64, error) {
+	if desc, ok := GetDocumentType(docType); ok && !desc.RequiresAmountRange {
+		return 0, nil, nil
+	}
+	if err := validateWorkflowAmountRange(minAmount, maxAmount); err != nil {
+		return 0, nil, err
+	}
+	return minAmount, maxAmount, nil
+}
+
 func (uc *approvalUseCase) CreateWorkflow(ctx context.Context, dto CreateWorkflowDTO) (*WorkflowResponseDTO, error) {
 	docType := strings.TrimSpace(dto.DocumentType)
 	name := strings.TrimSpace(dto.Name)
@@ -115,27 +127,33 @@ func (uc *approvalUseCase) CreateWorkflow(ctx context.Context, dto CreateWorkflo
 	if len(dto.Levels) == 0 {
 		return nil, apperrors.NewBadRequest("At least one approval level is required")
 	}
-	if err := validateWorkflowAmountRange(dto.MinAmount, dto.MaxAmount); err != nil {
+	minAmt, maxAmt, err := normalizeWorkflowRange(docType, dto.MinAmount, dto.MaxAmount)
+	if err != nil {
 		return nil, err
 	}
-	if err := uc.ensureNoWorkflowOverlap(ctx, docType, uuid.Nil, dto.MinAmount, dto.MaxAmount); err != nil {
+	if err := uc.ensureNoWorkflowOverlap(ctx, docType, uuid.Nil, minAmt, maxAmt); err != nil {
 		return nil, err
 	}
 
 	levels := make([]domain.ApprovalWorkflowLevel, len(dto.Levels))
 	for i, l := range dto.Levels {
 		role := strings.TrimSpace(l.ApproverRole)
-		if role == "" {
+		if role == "" && l.ApproverRoleID == nil {
 			return nil, apperrors.NewBadRequest("Each level requires an approverRole")
 		}
-		levels[i] = domain.ApprovalWorkflowLevel{LevelOrder: i + 1, ApproverRole: role}
+		levels[i] = domain.ApprovalWorkflowLevel{
+			LevelOrder:     i + 1,
+			ApproverRoleID: l.ApproverRoleID,
+			ApproverRole:   role,
+			StepName:       strings.TrimSpace(l.StepName),
+		}
 	}
 
 	w := &domain.ApprovalWorkflow{
 		DocumentType: docType,
 		Name:         name,
-		MinAmount:    dto.MinAmount,
-		MaxAmount:    dto.MaxAmount,
+		MinAmount:    minAmt,
+		MaxAmount:    maxAmt,
 		IsActive:     true,
 		Levels:       levels,
 	}
@@ -171,7 +189,8 @@ func (uc *approvalUseCase) UpdateWorkflow(ctx context.Context, id uuid.UUID, dto
 	if len(dto.Levels) == 0 {
 		return nil, apperrors.NewBadRequest("At least one approval level is required")
 	}
-	if err := validateWorkflowAmountRange(dto.MinAmount, dto.MaxAmount); err != nil {
+	minAmt, maxAmt, err := normalizeWorkflowRange(docType, dto.MinAmount, dto.MaxAmount)
+	if err != nil {
 		return nil, err
 	}
 
@@ -180,7 +199,7 @@ func (uc *approvalUseCase) UpdateWorkflow(ctx context.Context, id uuid.UUID, dto
 		targetActive = *dto.IsActive
 	}
 	if targetActive {
-		if err := uc.ensureNoWorkflowOverlap(ctx, docType, w.ID, dto.MinAmount, dto.MaxAmount); err != nil {
+		if err := uc.ensureNoWorkflowOverlap(ctx, docType, w.ID, minAmt, maxAmt); err != nil {
 			return nil, err
 		}
 	}
@@ -188,16 +207,22 @@ func (uc *approvalUseCase) UpdateWorkflow(ctx context.Context, id uuid.UUID, dto
 	levels := make([]domain.ApprovalWorkflowLevel, len(dto.Levels))
 	for i, l := range dto.Levels {
 		role := strings.TrimSpace(l.ApproverRole)
-		if role == "" {
+		if role == "" && l.ApproverRoleID == nil {
 			return nil, apperrors.NewBadRequest("Each level requires an approverRole")
 		}
-		levels[i] = domain.ApprovalWorkflowLevel{WorkflowID: w.ID, LevelOrder: i + 1, ApproverRole: role}
+		levels[i] = domain.ApprovalWorkflowLevel{
+			WorkflowID:     w.ID,
+			LevelOrder:     i + 1,
+			ApproverRoleID: l.ApproverRoleID,
+			ApproverRole:   role,
+			StepName:       strings.TrimSpace(l.StepName),
+		}
 	}
 
 	w.DocumentType = docType
 	w.Name = name
-	w.MinAmount = dto.MinAmount
-	w.MaxAmount = dto.MaxAmount
+	w.MinAmount = minAmt
+	w.MaxAmount = maxAmt
 	w.IsActive = targetActive
 	w.Levels = levels
 
@@ -221,6 +246,19 @@ func (uc *approvalUseCase) DeleteWorkflow(ctx context.Context, id uuid.UUID) err
 	return nil
 }
 
+func (uc *approvalUseCase) HasActiveWorkflow(ctx context.Context, documentType string) (bool, error) {
+	items, err := uc.repo.ListWorkflows(ctx, strings.TrimSpace(documentType))
+	if err != nil {
+		return false, apperrors.NewInternal(err, "Failed to check approval workflows")
+	}
+	for _, w := range items {
+		if w.IsActive && len(w.Levels) > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (uc *approvalUseCase) SubmitDocument(ctx context.Context, dto SubmitDocumentDTO) (*SubmitResultDTO, error) {
 	matches, err := uc.repo.ListMatchingWorkflows(ctx, dto.DocumentType, dto.Amount)
 	if err != nil {
@@ -236,7 +274,24 @@ func (uc *approvalUseCase) SubmitDocument(ctx context.Context, dto SubmitDocumen
 
 	steps := make([]domain.ApprovalStep, len(workflow.Levels))
 	for i, l := range workflow.Levels {
-		steps[i] = domain.ApprovalStep{LevelOrder: l.LevelOrder, ApproverRole: l.ApproverRole, Status: domain.StatusPending}
+		steps[i] = domain.ApprovalStep{
+			LevelOrder:     l.LevelOrder,
+			ApproverRoleID: l.ApproverRoleID,
+			ApproverRole:   l.ApproverRole,
+			StepName:       l.StepName,
+			Status:         domain.StatusPending,
+		}
+	}
+
+	requesterEmail := strings.TrimSpace(dto.RequesterEmail)
+	if requesterEmail == "" {
+		requesterEmail = strings.TrimSpace(actor.EmailFrom(ctx))
+	}
+	requesterID := dto.RequesterID
+	if requesterID == nil {
+		if uid := actor.UserIDFrom(ctx); uid != uuid.Nil {
+			requesterID = &uid
+		}
 	}
 
 	req := &domain.ApprovalRequest{
@@ -245,7 +300,10 @@ func (uc *approvalUseCase) SubmitDocument(ctx context.Context, dto SubmitDocumen
 		DocumentID:     dto.DocumentID,
 		DocumentNumber: dto.DocumentNumber,
 		Amount:         dto.Amount,
+		Summary:        strings.TrimSpace(dto.Summary),
+		RequesterID:    requesterID,
 		RequesterName:  dto.RequesterName,
+		RequesterEmail: requesterEmail,
 		Status:         domain.StatusPending,
 		CurrentLevel:   1,
 		Steps:          steps,
@@ -310,6 +368,18 @@ func roleMatchesActor(ctx context.Context, actorRole, requiredRole string) bool 
 	return false
 }
 
+func roleMatchesStep(ctx context.Context, actorRole string, step *domain.ApprovalStep) bool {
+	if roleMatchesActor(ctx, actorRole, "admin") {
+		return true
+	}
+	if step.ApproverRoleID != nil {
+		if actorRoleID := actor.RoleIDFrom(ctx); actorRoleID != nil {
+			return *step.ApproverRoleID == *actorRoleID
+		}
+	}
+	return roleMatchesActor(ctx, actorRole, step.ApproverRole)
+}
+
 func (uc *approvalUseCase) ApproveStep(ctx context.Context, requestID uuid.UUID, dto ActOnStepDTO) (*RequestResponseDTO, error) {
 	req, err := uc.repo.GetRequestByID(ctx, requestID)
 	if err != nil {
@@ -322,11 +392,17 @@ func (uc *approvalUseCase) ApproveStep(ctx context.Context, requestID uuid.UUID,
 		return nil, apperrors.NewConflict("This approval request is no longer pending")
 	}
 
+	if req.RequesterEmail != "" {
+		if err := sod.ForbidSelfApproval(ctx, req.RequesterEmail); err != nil {
+			return nil, err
+		}
+	}
+
 	step := uc.currentStep(req)
 	if step == nil {
 		return nil, apperrors.NewInternal(nil, "Approval request has no current step")
 	}
-	if !roleMatchesActor(ctx, dto.ActorRole, step.ApproverRole) {
+	if !roleMatchesStep(ctx, dto.ActorRole, step) {
 		return nil, apperrors.NewForbidden("You are not the approver for the current level")
 	}
 
@@ -355,9 +431,23 @@ func (uc *approvalUseCase) ApproveStep(ctx context.Context, requestID uuid.UUID,
 		return nil, apperrors.NewInternal(err, "Failed to update approval request")
 	}
 
-	if finalApproved {
-		if cb, ok := uc.callbacks[req.DocumentType]; ok && cb != nil {
-			if err := cb.OnApproved(ctx, req.DocumentID); err != nil {
+	if cb, ok := uc.callbacks[req.DocumentType]; ok && cb != nil {
+		if stepCb, ok := cb.(StepActionCallback); ok {
+			stepDTO := StepResponseDTO{
+				ID: step.ID, LevelOrder: step.LevelOrder, ApproverRoleID: step.ApproverRoleID,
+				ApproverRole: step.ApproverRole, StepName: step.StepName, Status: step.Status,
+				ActedByName: step.ActedByName, ActedAt: step.ActedAt, Comments: step.Comments,
+			}
+			if err := stepCb.OnStepApproved(ctx, req.DocumentID, stepDTO); err != nil {
+				return nil, apperrors.NewInternal(err, "Approval step approved but failed to update step progress on the underlying document")
+			}
+		}
+		if finalApproved {
+			if actorCb, ok := cb.(ApproveWithActorCallback); ok {
+				if err := actorCb.OnApprovedWithActor(ctx, req.DocumentID, dto.ActorName, dto.Comments); err != nil {
+					return nil, apperrors.NewInternal(err, "Approval request approved but failed to update the underlying document")
+				}
+			} else if err := cb.OnApproved(ctx, req.DocumentID); err != nil {
 				return nil, apperrors.NewInternal(err, "Approval request approved but failed to update the underlying document")
 			}
 		}
@@ -383,7 +473,7 @@ func (uc *approvalUseCase) RejectStep(ctx context.Context, requestID uuid.UUID, 
 	if step == nil {
 		return nil, apperrors.NewInternal(nil, "Approval request has no current step")
 	}
-	if !roleMatchesActor(ctx, dto.ActorRole, step.ApproverRole) {
+	if !roleMatchesStep(ctx, dto.ActorRole, step) {
 		return nil, apperrors.NewForbidden("You are not the approver for the current level")
 	}
 
@@ -402,7 +492,11 @@ func (uc *approvalUseCase) RejectStep(ctx context.Context, requestID uuid.UUID, 
 	}
 
 	if cb, ok := uc.callbacks[req.DocumentType]; ok && cb != nil {
-		if err := cb.OnRejected(ctx, req.DocumentID); err != nil {
+		if reasonCb, ok := cb.(RejectWithReasonCallback); ok {
+			if err := reasonCb.OnRejectedWithReason(ctx, req.DocumentID, dto.Comments, dto.ActorName); err != nil {
+				return nil, apperrors.NewInternal(err, "Approval request rejected but failed to update the underlying document")
+			}
+		} else if err := cb.OnRejected(ctx, req.DocumentID); err != nil {
 			return nil, apperrors.NewInternal(err, "Approval request rejected but failed to update the underlying document")
 		}
 	}

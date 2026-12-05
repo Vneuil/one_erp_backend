@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
 	"github.com/google/uuid"
@@ -434,6 +435,92 @@ func (r *qcRepository) UpdateMagnetTrapLog(ctx context.Context, log *domain.Magn
 
 func (r *qcRepository) DeleteMagnetTrapLog(ctx context.Context, id uuid.UUID) error {
 	return r.db.WithContext(ctx).Delete(&domain.MagnetTrapLog{}, "id = ?", id).Error
+}
+
+// ─── Magnet Trap Monthly Verification (CMT-VER) ──────────────────────────────
+
+func (r *qcRepository) CreateMagnetTrapMonthlyVerification(ctx context.Context, v *domain.MagnetTrapMonthlyVerification) error {
+	return r.db.WithContext(ctx).Create(v).Error
+}
+
+func (r *qcRepository) GetMagnetTrapMonthlyVerificationByID(ctx context.Context, id uuid.UUID) (*domain.MagnetTrapMonthlyVerification, error) {
+	var item domain.MagnetTrapMonthlyVerification
+	if err := r.db.WithContext(ctx).First(&item, "id = ?", id).Error; err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+func (r *qcRepository) ListMagnetTrapMonthlyVerifications(ctx context.Context, month string, room string, status string) ([]domain.MagnetTrapMonthlyVerification, error) {
+	var items []domain.MagnetTrapMonthlyVerification
+	q := r.db.WithContext(ctx).Model(&domain.MagnetTrapMonthlyVerification{})
+	if strings.TrimSpace(month) != "" {
+		q = q.Where("check_month = ?", strings.TrimSpace(month))
+	}
+	if strings.TrimSpace(room) != "" {
+		q = q.Where("LOWER(room) = ?", strings.ToLower(strings.TrimSpace(room)))
+	}
+	if strings.TrimSpace(status) != "" {
+		q = q.Where("approval_status = ?", strings.TrimSpace(status))
+	}
+	err := q.Order("check_month DESC, created_at DESC").Find(&items).Error
+	return items, err
+}
+
+func (r *qcRepository) UpdateMagnetTrapMonthlyVerification(ctx context.Context, v *domain.MagnetTrapMonthlyVerification) error {
+	return r.db.WithContext(ctx).Save(v).Error
+}
+
+func (r *qcRepository) DeleteMagnetTrapMonthlyVerification(ctx context.Context, id uuid.UUID) error {
+	return r.db.WithContext(ctx).Delete(&domain.MagnetTrapMonthlyVerification{}, "id = ?", id).Error
+}
+
+func (r *qcRepository) LinkMagnetTrapLogsToMonthlyVerification(ctx context.Context, logIDs []uuid.UUID, verificationID *uuid.UUID) error {
+	if len(logIDs) == 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).
+		Model(&domain.MagnetTrapLog{}).
+		Where("id IN ?", logIDs).
+		Update("monthly_verification_id", verificationID).Error
+}
+
+func (r *qcRepository) UnlinkMagnetTrapLogsFromMonthlyVerification(ctx context.Context, verificationID uuid.UUID) error {
+	return r.db.WithContext(ctx).
+		Model(&domain.MagnetTrapLog{}).
+		Where("monthly_verification_id = ?", verificationID).
+		Update("monthly_verification_id", nil).Error
+}
+
+func (r *qcRepository) BulkStampMagnetTrapQAVerified(ctx context.Context, verificationID uuid.UUID, verifiedBy string, verifiedAt time.Time) error {
+	return r.db.WithContext(ctx).
+		Model(&domain.MagnetTrapLog{}).
+		Where("monthly_verification_id = ?", verificationID).
+		Updates(map[string]interface{}{
+			"qa_verified_by": verifiedBy,
+			"qa_verified_at": verifiedAt,
+		}).Error
+}
+
+func (r *qcRepository) ListMagnetTrapLogsByMonthlyVerificationID(ctx context.Context, verificationID uuid.UUID) ([]domain.MagnetTrapLog, error) {
+	var logs []domain.MagnetTrapLog
+	err := r.db.WithContext(ctx).
+		Where("monthly_verification_id = ?", verificationID).
+		Order("check_date ASC, created_at ASC").
+		Find(&logs).Error
+	return logs, err
+}
+
+func (r *qcRepository) HasApprovedMonthlyVerificationForPeriod(ctx context.Context, month string, room string) (bool, error) {
+	var count int64
+	q := r.db.WithContext(ctx).
+		Model(&domain.MagnetTrapMonthlyVerification{}).
+		Where("check_month = ? AND approval_status = ?", strings.TrimSpace(month), "approved")
+	if strings.TrimSpace(room) != "" {
+		q = q.Where("(room = '' OR room IS NULL OR LOWER(room) = ?)", strings.ToLower(strings.TrimSpace(room)))
+	}
+	err := q.Count(&count).Error
+	return count > 0, err
 }
 
 // ─── Mesh Bolt Monitoring (MNM — Form QC-010-MNM.01) ─────────────────────────

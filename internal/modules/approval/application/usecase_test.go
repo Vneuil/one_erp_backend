@@ -425,3 +425,120 @@ func TestWorkflowAmountRangeAndOverlapValidation(t *testing.T) {
 		t.Fatalf("expected amount 500000 to match Tier 2 Replacement, got %+v (err=%v)", highRes, err)
 	}
 }
+
+type richTestCallback struct {
+	stepCalls    []StepResponseDTO
+	approvedBy   string
+	approvedNote string
+	rejectedBy   string
+	rejectedNote string
+}
+
+func (c *richTestCallback) OnApproved(ctx context.Context, documentID uuid.UUID) error { return nil }
+func (c *richTestCallback) OnRejected(ctx context.Context, documentID uuid.UUID) error { return nil }
+func (c *richTestCallback) OnStepApproved(ctx context.Context, documentID uuid.UUID, step StepResponseDTO) error {
+	c.stepCalls = append(c.stepCalls, step)
+	return nil
+}
+func (c *richTestCallback) OnApprovedWithActor(ctx context.Context, documentID uuid.UUID, actorName, comments string) error {
+	c.approvedBy = actorName
+	c.approvedNote = comments
+	return nil
+}
+func (c *richTestCallback) OnRejectedWithReason(ctx context.Context, documentID uuid.UUID, reason, actorName string) error {
+	c.rejectedNote = reason
+	c.rejectedBy = actorName
+	return nil
+}
+
+func TestDynamicRegistryNonNominalRoleIDAndSoD(t *testing.T) {
+	RegisterDocumentType(DocumentTypeDescriptor{
+		Code:                "qc_test_non_nominal",
+		Module:              "qc",
+		Label:               "QC Non-Nominal Test",
+		ShortCode:           "QCT",
+		RequiresAmountRange: false,
+		BadgeTone:           "teal",
+	})
+	desc, ok := GetDocumentType("qc_test_non_nominal")
+	if !ok || desc.RequiresAmountRange {
+		t.Fatalf("expected registered non-nominal document type, got ok=%v desc=%+v", ok, desc)
+	}
+
+	repo := newMockApprovalRepo()
+	uc := NewApprovalUseCase(repo)
+	cb := &richTestCallback{}
+	uc.RegisterCallback("qc_test_non_nominal", cb)
+
+	roleID := uuid.New()
+	// Even if invalid nominal bounds are sent, non-nominal normalizes to [0, nil]
+	wf, err := uc.CreateWorkflow(context.Background(), CreateWorkflowDTO{
+		DocumentType: "qc_test_non_nominal",
+		Name:         "Monitoring QC",
+		MinAmount:    500,
+		MaxAmount:    func() *float64 { v := 100.0; return &v }(),
+		Levels: []WorkflowLevelDTO{
+			{
+				LevelOrder:     1,
+				ApproverRoleID: &roleID,
+				ApproverRole:   "QC Staff Old Name",
+				StepName:       "Monitoring Harian",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("expected non-nominal workflow creation to succeed, got %v", err)
+	}
+	if wf.MinAmount != 0 || wf.MaxAmount != nil {
+		t.Fatalf("expected non-nominal workflow range [0, nil], got [%.2f, %v]", wf.MinAmount, wf.MaxAmount)
+	}
+
+	// Second active workflow on the same non-nominal type must conflict
+	if _, err := uc.CreateWorkflow(context.Background(), CreateWorkflowDTO{
+		DocumentType: "qc_test_non_nominal",
+		Name:         "Duplicate",
+		Levels:       []WorkflowLevelDTO{{LevelOrder: 1, ApproverRole: "Another Role"}},
+	}); err == nil {
+		t.Fatal("expected overlap conflict for second active non-nominal workflow")
+	}
+
+	// Submit with requester email for SoD
+	submitRes, err := uc.SubmitDocument(context.Background(), SubmitDocumentDTO{
+		DocumentType:   "qc_test_non_nominal",
+		DocumentID:     uuid.New(),
+		DocumentNumber: "CMT-001",
+		Amount:         0,
+		Summary:        "2026-12-05 • Line 1 • Avg 725 mT",
+		RequesterName:  "Operator A",
+		RequesterEmail: "operator@example.com",
+	})
+	if err != nil || !submitRes.RequiresApproval || submitRes.Request == nil {
+		t.Fatalf("expected approval required, got %+v (err=%v)", submitRes, err)
+	}
+	if submitRes.Request.Summary == "" || submitRes.Request.Steps[0].StepName != "Monitoring Harian" {
+		t.Fatalf("expected summary and stepName preserved, got %+v", submitRes.Request)
+	}
+
+	// Self-approval blocked even if actor holds the matching roleID
+	selfCtx := actor.WithRoleID(actor.WithEmail(actor.WithRoles(context.Background(), []string{"QC Staff Renamed"}), "operator@example.com"), roleID)
+	if _, err := uc.ApproveStep(selfCtx, submitRes.Request.ID, ActOnStepDTO{ActorName: "Operator A"}); err == nil {
+		t.Fatal("expected SoD error when requester tries to approve own submission")
+	}
+
+	// Different user whose role was renamed still matches via ApproverRoleID
+	qcCtx := actor.WithRoleID(actor.WithEmail(actor.WithRoles(context.Background(), []string{"QC Staff Renamed"}), "qc@example.com"), roleID)
+	approved, err := uc.ApproveStep(qcCtx, submitRes.Request.ID, ActOnStepDTO{
+		ActorName: "Siti QC",
+		ActorRole: "staff",
+		Comments:  "Sesuai standar",
+	})
+	if err != nil {
+		t.Fatalf("expected approval via ApproverRoleID after role rename to succeed, got %v", err)
+	}
+	if approved.Status != domain.StatusApproved {
+		t.Fatalf("expected approved status, got %s", approved.Status)
+	}
+	if len(cb.stepCalls) != 1 || cb.approvedBy != "Siti QC" || cb.approvedNote != "Sesuai standar" {
+		t.Fatalf("expected rich callbacks invoked, got stepCalls=%d approvedBy=%q note=%q", len(cb.stepCalls), cb.approvedBy, cb.approvedNote)
+	}
+}

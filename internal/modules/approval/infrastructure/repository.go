@@ -7,6 +7,7 @@ import (
 
 	"github.com/divinecoid/one-backend/internal/foundation/tenantctx"
 	"github.com/divinecoid/one-backend/internal/modules/approval/domain"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -182,7 +183,14 @@ func (r *approvalRepository) ListPendingStepsForRole(ctx context.Context, role s
 	}
 
 	if !strings.EqualFold(role, "admin") {
-		query = query.Where("LOWER(approval_steps.approver_role) = ?", strings.ToLower(role))
+		if roleID := actor.RoleIDFrom(ctx); roleID != nil {
+			query = query.Where(
+				"(approval_steps.approver_role_id = ? OR (approval_steps.approver_role_id IS NULL AND LOWER(approval_steps.approver_role) = ?))",
+				*roleID, strings.ToLower(role),
+			)
+		} else {
+			query = query.Where("LOWER(approval_steps.approver_role) = ?", strings.ToLower(role))
+		}
 	}
 
 	err := query.Order("approval_steps.created_at asc").Find(&steps).Error

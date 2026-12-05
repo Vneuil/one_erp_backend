@@ -105,6 +105,11 @@ func (uc *qcUseCase) PostQCDocument(ctx context.Context, docType string, id uuid
 		return item, nil
 
 	case "cmt":
+		if uc.approvalUC != nil {
+			if hasWF, wfErr := uc.approvalUC.HasActiveWorkflow(ctx, MagnetTrapLogDocumentType); wfErr == nil && hasWF {
+				return nil, apperrors.NewConflict("Dokumen CMT memiliki Hierarki Approval aktif. Gunakan tombol Submit untuk alur monitoring dan persetujuan.")
+			}
+		}
 		item, err := uc.repo.GetMagnetTrapLogByID(ctx, id)
 		if err != nil {
 			return nil, apperrors.NewNotFound("Data pemakaian magnet trap tidak ditemukan")

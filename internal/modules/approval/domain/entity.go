@@ -37,9 +37,11 @@ func (ApprovalWorkflow) TableName() string {
 // (control-plane) than this tenant-scoped workflow.
 type ApprovalWorkflowLevel struct {
 	types.BaseEntity
-	WorkflowID   uuid.UUID `gorm:"type:uuid;not null;index" json:"workflowId"`
-	LevelOrder   int       `gorm:"not null" json:"levelOrder"`
-	ApproverRole string    `gorm:"type:varchar(100);not null" json:"approverRole"`
+	WorkflowID     uuid.UUID  `gorm:"type:uuid;not null;index" json:"workflowId"`
+	LevelOrder     int        `gorm:"not null" json:"levelOrder"`
+	ApproverRoleID *uuid.UUID `gorm:"type:uuid;index" json:"approverRoleId,omitempty"`
+	ApproverRole   string     `gorm:"type:varchar(100);not null" json:"approverRole"`
+	StepName       string     `gorm:"type:varchar(150)" json:"stepName,omitempty"`
 }
 
 func (ApprovalWorkflowLevel) TableName() string {
@@ -64,7 +66,10 @@ type ApprovalRequest struct {
 	DocumentID     uuid.UUID      `gorm:"type:uuid;not null;index" json:"documentId"`
 	DocumentNumber string         `gorm:"type:varchar(50)" json:"documentNumber"`
 	Amount         float64        `gorm:"type:decimal(15,2)" json:"amount"`
+	Summary        string         `gorm:"type:varchar(255)" json:"summary,omitempty"`
+	RequesterID    *uuid.UUID     `gorm:"type:uuid" json:"requesterId,omitempty"`
 	RequesterName  string         `gorm:"type:varchar(150)" json:"requesterName"`
+	RequesterEmail string         `gorm:"type:varchar(150)" json:"requesterEmail,omitempty"`
 	Status         string         `gorm:"type:varchar(20);default:'pending';index" json:"status"`
 	CurrentLevel   int            `gorm:"not null;default:1" json:"currentLevel"`
 	Steps          []ApprovalStep `gorm:"foreignKey:RequestID" json:"steps,omitempty"`
@@ -76,13 +81,15 @@ func (ApprovalRequest) TableName() string {
 
 type ApprovalStep struct {
 	types.BaseEntity
-	RequestID    uuid.UUID  `gorm:"type:uuid;not null;index" json:"requestId"`
-	LevelOrder   int        `gorm:"not null" json:"levelOrder"`
-	ApproverRole string     `gorm:"type:varchar(100);not null" json:"approverRole"`
-	Status       string     `gorm:"type:varchar(20);default:'pending'" json:"status"`
-	ActedByName  string     `gorm:"type:varchar(150)" json:"actedByName,omitempty"`
-	ActedAt      *time.Time `json:"actedAt,omitempty"`
-	Comments     string     `gorm:"type:varchar(255)" json:"comments,omitempty"`
+	RequestID      uuid.UUID  `gorm:"type:uuid;not null;index" json:"requestId"`
+	LevelOrder     int        `gorm:"not null" json:"levelOrder"`
+	ApproverRoleID *uuid.UUID `gorm:"type:uuid;index" json:"approverRoleId,omitempty"`
+	ApproverRole   string     `gorm:"type:varchar(100);not null" json:"approverRole"`
+	StepName       string     `gorm:"type:varchar(150)" json:"stepName,omitempty"`
+	Status         string     `gorm:"type:varchar(20);default:'pending'" json:"status"`
+	ActedByName    string     `gorm:"type:varchar(150)" json:"actedByName,omitempty"`
+	ActedAt        *time.Time `json:"actedAt,omitempty"`
+	Comments       string     `gorm:"type:varchar(255)" json:"comments,omitempty"`
 }
 
 func (ApprovalStep) TableName() string {

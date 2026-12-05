@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
 	"github.com/divinecoid/one-backend/internal/shared/actor"
@@ -16,24 +17,40 @@ var errNotFound = errors.New("not found")
 // mockQCRepo implements minimal QCRepository for testing sieving and oven methods
 type mockSievingOvenRepo struct {
 	domain.QCRepository
-	sievingLogs    map[uuid.UUID]*domain.SievingMonitoringLog
-	magnetLogs     map[uuid.UUID]*domain.MagnetTrapLog
-	meshBoltLogs   map[uuid.UUID]*domain.MeshBoltMonitoringLog
-	filterMeshLogs map[uuid.UUID]*domain.FilterMeshMonitoringLog
-	bladeLogs      map[uuid.UUID]*domain.BrontolBladeMonitoringLog
-	ovenLogs       map[uuid.UUID]*domain.OvenMonitoringLog
-	prefixCounters map[string]int64
+	parameters           map[uuid.UUID]*domain.QCParameter
+	sievingLogs          map[uuid.UUID]*domain.SievingMonitoringLog
+	magnetLogs           map[uuid.UUID]*domain.MagnetTrapLog
+	monthlyVerifications map[uuid.UUID]*domain.MagnetTrapMonthlyVerification
+	meshBoltLogs         map[uuid.UUID]*domain.MeshBoltMonitoringLog
+	filterMeshLogs       map[uuid.UUID]*domain.FilterMeshMonitoringLog
+	bladeLogs            map[uuid.UUID]*domain.BrontolBladeMonitoringLog
+	ovenLogs             map[uuid.UUID]*domain.OvenMonitoringLog
+	prefixCounters       map[string]int64
 }
 
 func newMockSievingOvenRepo() *mockSievingOvenRepo {
+	minGauss := 700.0
+	cmtParamID := uuid.New()
 	return &mockSievingOvenRepo{
-		sievingLogs:    make(map[uuid.UUID]*domain.SievingMonitoringLog),
-		magnetLogs:     make(map[uuid.UUID]*domain.MagnetTrapLog),
-		meshBoltLogs:   make(map[uuid.UUID]*domain.MeshBoltMonitoringLog),
-		filterMeshLogs: make(map[uuid.UUID]*domain.FilterMeshMonitoringLog),
-		bladeLogs:      make(map[uuid.UUID]*domain.BrontolBladeMonitoringLog),
-		ovenLogs:       make(map[uuid.UUID]*domain.OvenMonitoringLog),
-		prefixCounters: make(map[string]int64),
+		parameters: map[uuid.UUID]*domain.QCParameter{
+			cmtParamID: {
+				ProcessCode:   "CMT",
+				Name:          "Kekuatan Magnet Trap",
+				ParamType:     domain.ParamTypeNumeric,
+				UnitOfMeasure: "mT",
+				MinValue:      &minGauss,
+				IsGate:        true,
+				IsMandatory:   true,
+			},
+		},
+		sievingLogs:          make(map[uuid.UUID]*domain.SievingMonitoringLog),
+		magnetLogs:           make(map[uuid.UUID]*domain.MagnetTrapLog),
+		monthlyVerifications: make(map[uuid.UUID]*domain.MagnetTrapMonthlyVerification),
+		meshBoltLogs:         make(map[uuid.UUID]*domain.MeshBoltMonitoringLog),
+		filterMeshLogs:       make(map[uuid.UUID]*domain.FilterMeshMonitoringLog),
+		bladeLogs:            make(map[uuid.UUID]*domain.BrontolBladeMonitoringLog),
+		ovenLogs:             make(map[uuid.UUID]*domain.OvenMonitoringLog),
+		prefixCounters:       make(map[string]int64),
 	}
 }
 
@@ -84,9 +101,37 @@ func (m *mockSievingOvenRepo) GetMagnetTrapLogByID(ctx context.Context, id uuid.
 	return nil, errNotFound
 }
 
+func (m *mockSievingOvenRepo) ListParameters(ctx context.Context, productID *uuid.UUID, processCode string) ([]domain.QCParameter, error) {
+	var res []domain.QCParameter
+	for _, p := range m.parameters {
+		if strings.TrimSpace(processCode) != "" && !strings.EqualFold(p.ProcessCode, strings.TrimSpace(processCode)) {
+			continue
+		}
+		res = append(res, *p)
+	}
+	return res, nil
+}
+
+func (m *mockSievingOvenRepo) CreateParameter(ctx context.Context, param *domain.QCParameter) error {
+	if param.ID == uuid.Nil {
+		param.ID = uuid.New()
+	}
+	m.parameters[param.ID] = param
+	return nil
+}
+
 func (m *mockSievingOvenRepo) ListMagnetTrapLogs(ctx context.Context, month string, room string, machineNo string) ([]domain.MagnetTrapLog, error) {
 	var res []domain.MagnetTrapLog
 	for _, v := range m.magnetLogs {
+		if strings.TrimSpace(month) != "" && v.CheckMonth != strings.TrimSpace(month) {
+			continue
+		}
+		if strings.TrimSpace(room) != "" && !strings.EqualFold(v.Room, strings.TrimSpace(room)) {
+			continue
+		}
+		if strings.TrimSpace(machineNo) != "" && v.MachineNo != strings.TrimSpace(machineNo) {
+			continue
+		}
 		res = append(res, *v)
 	}
 	return res, nil
@@ -100,6 +145,95 @@ func (m *mockSievingOvenRepo) UpdateMagnetTrapLog(ctx context.Context, log *doma
 func (m *mockSievingOvenRepo) DeleteMagnetTrapLog(ctx context.Context, id uuid.UUID) error {
 	delete(m.magnetLogs, id)
 	return nil
+}
+
+func (m *mockSievingOvenRepo) CreateMagnetTrapMonthlyVerification(ctx context.Context, v *domain.MagnetTrapMonthlyVerification) error {
+	v.ID = uuid.New()
+	m.monthlyVerifications[v.ID] = v
+	return nil
+}
+
+func (m *mockSievingOvenRepo) GetMagnetTrapMonthlyVerificationByID(ctx context.Context, id uuid.UUID) (*domain.MagnetTrapMonthlyVerification, error) {
+	if item, ok := m.monthlyVerifications[id]; ok {
+		return item, nil
+	}
+	return nil, errNotFound
+}
+
+func (m *mockSievingOvenRepo) ListMagnetTrapMonthlyVerifications(ctx context.Context, month string, room string, status string) ([]domain.MagnetTrapMonthlyVerification, error) {
+	var res []domain.MagnetTrapMonthlyVerification
+	for _, v := range m.monthlyVerifications {
+		if strings.TrimSpace(month) != "" && v.CheckMonth != strings.TrimSpace(month) {
+			continue
+		}
+		if strings.TrimSpace(room) != "" && !strings.EqualFold(v.Room, strings.TrimSpace(room)) {
+			continue
+		}
+		if strings.TrimSpace(status) != "" && v.ApprovalStatus != strings.TrimSpace(status) {
+			continue
+		}
+		res = append(res, *v)
+	}
+	return res, nil
+}
+
+func (m *mockSievingOvenRepo) UpdateMagnetTrapMonthlyVerification(ctx context.Context, v *domain.MagnetTrapMonthlyVerification) error {
+	m.monthlyVerifications[v.ID] = v
+	return nil
+}
+
+func (m *mockSievingOvenRepo) DeleteMagnetTrapMonthlyVerification(ctx context.Context, id uuid.UUID) error {
+	delete(m.monthlyVerifications, id)
+	return nil
+}
+
+func (m *mockSievingOvenRepo) LinkMagnetTrapLogsToMonthlyVerification(ctx context.Context, logIDs []uuid.UUID, verificationID *uuid.UUID) error {
+	for _, id := range logIDs {
+		if log, ok := m.magnetLogs[id]; ok {
+			log.MonthlyVerificationID = verificationID
+		}
+	}
+	return nil
+}
+
+func (m *mockSievingOvenRepo) UnlinkMagnetTrapLogsFromMonthlyVerification(ctx context.Context, verificationID uuid.UUID) error {
+	for _, log := range m.magnetLogs {
+		if log.MonthlyVerificationID != nil && *log.MonthlyVerificationID == verificationID {
+			log.MonthlyVerificationID = nil
+		}
+	}
+	return nil
+}
+
+func (m *mockSievingOvenRepo) BulkStampMagnetTrapQAVerified(ctx context.Context, verificationID uuid.UUID, verifiedBy string, verifiedAt time.Time) error {
+	for _, log := range m.magnetLogs {
+		if log.MonthlyVerificationID != nil && *log.MonthlyVerificationID == verificationID {
+			log.QAVerifiedBy = verifiedBy
+			log.QAVerifiedAt = &verifiedAt
+		}
+	}
+	return nil
+}
+
+func (m *mockSievingOvenRepo) ListMagnetTrapLogsByMonthlyVerificationID(ctx context.Context, verificationID uuid.UUID) ([]domain.MagnetTrapLog, error) {
+	var res []domain.MagnetTrapLog
+	for _, log := range m.magnetLogs {
+		if log.MonthlyVerificationID != nil && *log.MonthlyVerificationID == verificationID {
+			res = append(res, *log)
+		}
+	}
+	return res, nil
+}
+
+func (m *mockSievingOvenRepo) HasApprovedMonthlyVerificationForPeriod(ctx context.Context, month string, room string) (bool, error) {
+	for _, v := range m.monthlyVerifications {
+		if v.CheckMonth == strings.TrimSpace(month) && v.ApprovalStatus == "approved" {
+			if strings.TrimSpace(room) == "" || v.Room == "" || strings.EqualFold(v.Room, strings.TrimSpace(room)) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 func (m *mockSievingOvenRepo) CreateMeshBoltLog(ctx context.Context, log *domain.MeshBoltMonitoringLog) error {

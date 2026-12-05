@@ -61,6 +61,8 @@ var approvalRules = []approvalRule{
 	rule(http.MethodPost, `/api/v1/manufacturing/production-orders/`+idSeg+`/release`, "manufacturing"),
 	rule(http.MethodPost, `/api/v1/manufacturing/production-orders/`+idSeg+`/(step-logs|batches)/`+idSeg+`/void`, "manufacturing"),
 	rule(http.MethodPost, `/api/v1/manufacturing/requisitions/`+idSeg+`/(acc-gudang|reject)`, "manufacturing"),
+	rule(http.MethodPost, `/api/v1/qc/sieving/cmt/`+idSeg+`/(approve|reject)`, "qc"),
+	rule(http.MethodPost, `/api/v1/qc/sieving/cmt/monthly/`+idSeg+`/(approve|reject)`, "qc"),
 	rule(http.MethodPost, `/api/v1/recruitment/candidates/`+idSeg+`/hire`, "recruitment"),
 }
 

@@ -1,11 +1,15 @@
 package http
 
 import (
+	"context"
 	"strconv"
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
+	"github.com/divinecoid/one-backend/internal/foundation/tenantctx"
+	approvalApp "github.com/divinecoid/one-backend/internal/modules/approval/application"
+	approvalInfra "github.com/divinecoid/one-backend/internal/modules/approval/infrastructure"
 	"github.com/divinecoid/one-backend/internal/modules/qc/application"
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
 	"github.com/divinecoid/one-backend/internal/modules/qc/infrastructure"
@@ -40,7 +44,16 @@ func (h *Handler) resolve(c *fiber.Ctx) (application.QCUseCase, error) {
 		return nil, apperrors.NewBadRequest("No active company. Please select or provision a company first.")
 	}
 	repo := infrastructure.NewQCRepository(tenantDB)
-	return application.NewQCUseCase(repo), nil
+	approvalRepo := approvalInfra.NewApprovalRepository(tenantDB)
+	approvalUC := approvalApp.NewApprovalUseCase(approvalRepo)
+	for docType, cb := range approvalApp.BuildCallbacks(tenantDB) {
+		approvalUC.RegisterCallback(docType, cb)
+	}
+	return application.NewQCUseCase(repo, application.WithApprovalUseCase(approvalUC)), nil
+}
+
+func (h *Handler) approvalCtx(c *fiber.Ctx) context.Context {
+	return tenantctx.WithTenantID(c.UserContext(), middleware.CurrentTenantID(c))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -948,6 +961,230 @@ func (h *Handler) DeleteMagnetTrapLog(c *fiber.Ctx) error {
 		return err
 	}
 	return response.OK(c, "Catatan magnet trap berhasil dihapus", fiber.Map{"id": id})
+}
+
+func (h *Handler) SubmitMagnetTrapLog(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	res, err := uc.SubmitMagnetTrapLog(h.approvalCtx(c), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Pengukuran magnet trap berhasil diajukan", res)
+}
+
+func (h *Handler) ApproveMagnetTrapLog(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.ApproveMagnetTrapLogDTO
+	if len(c.Body()) > 0 {
+		if err := c.BodyParser(&dto); err != nil {
+			return apperrors.NewBadRequest("Payload approval magnet trap tidak valid")
+		}
+	}
+	res, err := uc.ApproveMagnetTrapLog(h.approvalCtx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Monitoring magnet trap berhasil disetujui", res)
+}
+
+func (h *Handler) RejectMagnetTrapLog(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.RejectQCApprovalDTO
+	if len(c.Body()) > 0 {
+		if err := c.BodyParser(&dto); err != nil {
+			return apperrors.NewBadRequest("Payload penolakan magnet trap tidak valid")
+		}
+	}
+	res, err := uc.RejectMagnetTrapLog(h.approvalCtx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Pengukuran magnet trap ditolak", res)
+}
+
+// ─── Magnet Trap Monthly Verification (CMT-VER) Handlers ─────────────────────
+
+func (h *Handler) PreviewMagnetTrapMonthly(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	res, err := uc.PreviewMagnetTrapMonthlyVerification(h.approvalCtx(c), c.Query("month"), c.Query("room"), c.Query("machineNo"))
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Preview verifikasi bulanan magnet trap berhasil dimuat", res)
+}
+
+func (h *Handler) ListMagnetTrapMonthly(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	items, err := uc.ListMagnetTrapMonthlyVerifications(h.approvalCtx(c), c.Query("month"), c.Query("room"), c.Query("status"))
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Daftar verifikasi bulanan magnet trap berhasil diambil", items)
+}
+
+func (h *Handler) CreateMagnetTrapMonthly(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	var dto application.CreateMagnetTrapMonthlyDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Payload verifikasi bulanan tidak valid")
+	}
+	res, err := uc.CreateMagnetTrapMonthlyVerification(h.approvalCtx(c), dto)
+	if err != nil {
+		return err
+	}
+	return response.Created(c, "Rekap verifikasi bulanan berhasil dibuat", res)
+}
+
+func (h *Handler) GetMagnetTrapMonthly(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	res, err := uc.GetMagnetTrapMonthlyVerificationByID(h.approvalCtx(c), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Detail verifikasi bulanan berhasil diambil", res)
+}
+
+func (h *Handler) UpdateMagnetTrapMonthly(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.UpdateMagnetTrapMonthlyDTO
+	if len(c.Body()) > 0 {
+		if err := c.BodyParser(&dto); err != nil {
+			return apperrors.NewBadRequest("Payload pembaruan verifikasi bulanan tidak valid")
+		}
+	}
+	res, err := uc.UpdateMagnetTrapMonthlyVerification(h.approvalCtx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Rekap verifikasi bulanan berhasil diperbarui", res)
+}
+
+func (h *Handler) DeleteMagnetTrapMonthly(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	if err := uc.DeleteMagnetTrapMonthlyVerification(h.approvalCtx(c), id); err != nil {
+		return err
+	}
+	return response.OK(c, "Rekap verifikasi bulanan berhasil dihapus", fiber.Map{"id": id})
+}
+
+func (h *Handler) SubmitMagnetTrapMonthly(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.SubmitMagnetTrapMonthlyDTO
+	if len(c.Body()) > 0 {
+		if err := c.BodyParser(&dto); err != nil {
+			return apperrors.NewBadRequest("Payload pengajuan verifikasi bulanan tidak valid")
+		}
+	}
+	res, err := uc.SubmitMagnetTrapMonthlyVerification(h.approvalCtx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	if res.RequiresConfirmation {
+		return response.OK(c, res.WarningMessage, res)
+	}
+	return response.OK(c, "Rekap verifikasi bulanan berhasil diajukan ke Hierarki Approval", res)
+}
+
+func (h *Handler) ApproveMagnetTrapMonthly(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.ApproveMagnetTrapMonthlyDTO
+	if len(c.Body()) > 0 {
+		if err := c.BodyParser(&dto); err != nil {
+			return apperrors.NewBadRequest("Payload approval verifikasi bulanan tidak valid")
+		}
+	}
+	res, err := uc.ApproveMagnetTrapMonthlyVerification(h.approvalCtx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Verifikasi bulanan magnet trap berhasil disetujui", res)
+}
+
+func (h *Handler) RejectMagnetTrapMonthly(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.RejectQCApprovalDTO
+	if len(c.Body()) > 0 {
+		if err := c.BodyParser(&dto); err != nil {
+			return apperrors.NewBadRequest("Payload penolakan verifikasi bulanan tidak valid")
+		}
+	}
+	res, err := uc.RejectMagnetTrapMonthlyVerification(h.approvalCtx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Verifikasi bulanan magnet trap ditolak", res)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

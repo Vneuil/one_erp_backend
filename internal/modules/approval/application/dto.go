@@ -8,8 +8,10 @@ import (
 )
 
 type WorkflowLevelDTO struct {
-	LevelOrder   int    `json:"levelOrder"`
-	ApproverRole string `json:"approverRole"`
+	LevelOrder     int        `json:"levelOrder"`
+	ApproverRoleID *uuid.UUID `json:"approverRoleId,omitempty"`
+	ApproverRole   string     `json:"approverRole"`
+	StepName       string     `json:"stepName,omitempty"`
 }
 
 type CreateWorkflowDTO struct {
@@ -43,7 +45,12 @@ type WorkflowResponseDTO struct {
 func ToWorkflowResponse(w *domain.ApprovalWorkflow) WorkflowResponseDTO {
 	levels := make([]WorkflowLevelDTO, len(w.Levels))
 	for i, l := range w.Levels {
-		levels[i] = WorkflowLevelDTO{LevelOrder: l.LevelOrder, ApproverRole: l.ApproverRole}
+		levels[i] = WorkflowLevelDTO{
+			LevelOrder:     l.LevelOrder,
+			ApproverRoleID: l.ApproverRoleID,
+			ApproverRole:   l.ApproverRole,
+			StepName:       l.StepName,
+		}
 	}
 	return WorkflowResponseDTO{
 		ID: w.ID, DocumentType: w.DocumentType, Name: w.Name, MinAmount: w.MinAmount,
@@ -60,13 +67,15 @@ func ToWorkflowResponseList(items []domain.ApprovalWorkflow) []WorkflowResponseD
 }
 
 type StepResponseDTO struct {
-	ID           uuid.UUID  `json:"id"`
-	LevelOrder   int        `json:"levelOrder"`
-	ApproverRole string     `json:"approverRole"`
-	Status       string     `json:"status"`
-	ActedByName  string     `json:"actedByName,omitempty"`
-	ActedAt      *time.Time `json:"actedAt,omitempty"`
-	Comments     string     `json:"comments,omitempty"`
+	ID             uuid.UUID  `json:"id"`
+	LevelOrder     int        `json:"levelOrder"`
+	ApproverRoleID *uuid.UUID `json:"approverRoleId,omitempty"`
+	ApproverRole   string     `json:"approverRole"`
+	StepName       string     `json:"stepName,omitempty"`
+	Status         string     `json:"status"`
+	ActedByName    string     `json:"actedByName,omitempty"`
+	ActedAt        *time.Time `json:"actedAt,omitempty"`
+	Comments       string     `json:"comments,omitempty"`
 }
 
 type RequestResponseDTO struct {
@@ -76,7 +85,9 @@ type RequestResponseDTO struct {
 	DocumentID     uuid.UUID         `json:"documentId"`
 	DocumentNumber string            `json:"documentNumber"`
 	Amount         float64           `json:"amount"`
+	Summary        string            `json:"summary,omitempty"`
 	RequesterName  string            `json:"requesterName"`
+	RequesterEmail string            `json:"requesterEmail,omitempty"`
 	Status         string            `json:"status"`
 	CurrentLevel   int               `json:"currentLevel"`
 	Steps          []StepResponseDTO `json:"steps"`
@@ -87,13 +98,15 @@ func ToRequestResponse(r *domain.ApprovalRequest) RequestResponseDTO {
 	steps := make([]StepResponseDTO, len(r.Steps))
 	for i, s := range r.Steps {
 		steps[i] = StepResponseDTO{
-			ID: s.ID, LevelOrder: s.LevelOrder, ApproverRole: s.ApproverRole, Status: s.Status,
+			ID: s.ID, LevelOrder: s.LevelOrder, ApproverRoleID: s.ApproverRoleID,
+			ApproverRole: s.ApproverRole, StepName: s.StepName, Status: s.Status,
 			ActedByName: s.ActedByName, ActedAt: s.ActedAt, Comments: s.Comments,
 		}
 	}
 	return RequestResponseDTO{
 		ID: r.ID, WorkflowID: r.WorkflowID, DocumentType: r.DocumentType, DocumentID: r.DocumentID,
-		DocumentNumber: r.DocumentNumber, Amount: r.Amount, RequesterName: r.RequesterName,
+		DocumentNumber: r.DocumentNumber, Amount: r.Amount, Summary: r.Summary,
+		RequesterName: r.RequesterName, RequesterEmail: r.RequesterEmail,
 		Status: r.Status, CurrentLevel: r.CurrentLevel, Steps: steps, CreatedAt: r.CreatedAt,
 	}
 }
@@ -111,7 +124,10 @@ type SubmitDocumentDTO struct {
 	DocumentID     uuid.UUID
 	DocumentNumber string
 	Amount         float64
+	Summary        string
+	RequesterID    *uuid.UUID
 	RequesterName  string
+	RequesterEmail string
 }
 
 type SubmitResultDTO struct {

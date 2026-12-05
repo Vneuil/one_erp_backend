@@ -5,6 +5,8 @@ import (
 	"log/slog"
 
 	tenantMgr "github.com/divinecoid/one-backend/internal/foundation/tenant"
+	approvalApp "github.com/divinecoid/one-backend/internal/modules/approval/application"
+	approvalInfra "github.com/divinecoid/one-backend/internal/modules/approval/infrastructure"
 	"github.com/divinecoid/one-backend/internal/modules/qc/application"
 	"github.com/divinecoid/one-backend/internal/modules/qc/delivery/http"
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
@@ -33,6 +35,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 				&domain.RawMaterialIncomingCheck{},
 				&domain.SievingMonitoringLog{},
 				&domain.MagnetTrapLog{},
+				&domain.MagnetTrapMonthlyVerification{},
 				&domain.MeshBoltMonitoringLog{},
 				&domain.FilterMeshMonitoringLog{},
 				&domain.BrontolBladeMonitoringLog{},
@@ -68,6 +71,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 				{"qc_raw_material_incoming_checks", "document_no"},
 				{"qc_sieving_monitoring_logs", "document_no"},
 				{"qc_magnet_trap_logs", "document_no"},
+				{"qc_magnet_trap_monthly_verifications", "document_no"},
 				{"qc_mesh_bolt_monitoring_logs", "document_no"},
 				{"qc_filter_mesh_monitoring_logs", "document_no"},
 				{"qc_brontol_blade_monitoring_logs", "document_no"},
@@ -92,13 +96,61 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 					return err
 				}
 			}
+			// Idempotently ensure the editable CMT parameter exists on existing tenants
+			var cmtCount int64
+			if err := tenantDB.Model(&domain.QCParameter{}).Where("UPPER(process_code) = ?", "CMT").Count(&cmtCount).Error; err == nil && cmtCount == 0 {
+				minGauss := 700.0
+				_ = tenantDB.Create(&domain.QCParameter{
+					ProcessCode:   "CMT",
+					Name:          "Kekuatan Magnet Trap (Gauss Meter)",
+					ParamType:     domain.ParamTypeNumeric,
+					UnitOfMeasure: "mT",
+					MinValue:      &minGauss,
+					IsGate:        true,
+					IsMandatory:   true,
+					Description:   "Standar minimum kekuatan magnet trap (Form QC-038-CMT), dapat diubah melalui Parameter Mutu QC",
+				}).Error
+			}
 			return nil
 		},
+		SeedKind: tenantMgr.SeedReference,
 		Seed: func(tenantDB *gorm.DB) error {
 			repo := infrastructure.NewQCRepository(tenantDB)
 			uc := application.NewQCUseCase(repo)
 			return uc.SeedDefaultParameters(docseq.WithDB(context.Background(), tenantDB))
 		},
+	})
+
+	approvalApp.RegisterDocumentType(approvalApp.DocumentTypeDescriptor{
+		Code:                application.MagnetTrapLogDocumentType,
+		Module:              "qc",
+		Label:               "Pengukuran Kekuatan Magnet (CMT)",
+		ShortCode:           "CMT",
+		RequiresAmountRange: false,
+		BadgeTone:           "teal",
+		DetailRoute:         "/qc/sieving?tab=cmt&id={id}",
+	})
+	approvalApp.RegisterDocumentType(approvalApp.DocumentTypeDescriptor{
+		Code:                application.MagnetTrapMonthlyDocumentType,
+		Module:              "qc",
+		Label:               "Verifikasi Bulanan Kekuatan Magnet (CMT)",
+		ShortCode:           "CMT-BLN",
+		RequiresAmountRange: false,
+		BadgeTone:           "indigo",
+		DetailRoute:         "/qc/sieving?tab=cmt&monthlyId={id}",
+	})
+
+	approvalApp.RegisterCallbackFactory(application.MagnetTrapLogDocumentType, func(tenantDB *gorm.DB) approvalApp.DocumentStatusCallback {
+		repo := infrastructure.NewQCRepository(tenantDB)
+		approvalRepo := approvalInfra.NewApprovalRepository(tenantDB)
+		uc := application.NewQCUseCase(repo, application.WithApprovalUseCase(approvalApp.NewApprovalUseCase(approvalRepo)))
+		return application.NewMagnetTrapLogApprovalCallback(uc)
+	})
+	approvalApp.RegisterCallbackFactory(application.MagnetTrapMonthlyDocumentType, func(tenantDB *gorm.DB) approvalApp.DocumentStatusCallback {
+		repo := infrastructure.NewQCRepository(tenantDB)
+		approvalRepo := approvalInfra.NewApprovalRepository(tenantDB)
+		uc := application.NewQCUseCase(repo, application.WithApprovalUseCase(approvalApp.NewApprovalUseCase(approvalRepo)))
+		return application.NewMagnetTrapMonthlyApprovalCallback(uc)
 	})
 
 	handler := http.NewHandler()

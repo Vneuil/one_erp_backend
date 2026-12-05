@@ -90,6 +90,18 @@ type QCRepository interface {
 	UpdateMagnetTrapLog(ctx context.Context, log *MagnetTrapLog) error
 	DeleteMagnetTrapLog(ctx context.Context, id uuid.UUID) error
 
+	// Magnet Trap Monthly Verification (CMT-VER)
+	CreateMagnetTrapMonthlyVerification(ctx context.Context, v *MagnetTrapMonthlyVerification) error
+	GetMagnetTrapMonthlyVerificationByID(ctx context.Context, id uuid.UUID) (*MagnetTrapMonthlyVerification, error)
+	ListMagnetTrapMonthlyVerifications(ctx context.Context, month string, room string, status string) ([]MagnetTrapMonthlyVerification, error)
+	UpdateMagnetTrapMonthlyVerification(ctx context.Context, v *MagnetTrapMonthlyVerification) error
+	DeleteMagnetTrapMonthlyVerification(ctx context.Context, id uuid.UUID) error
+	LinkMagnetTrapLogsToMonthlyVerification(ctx context.Context, logIDs []uuid.UUID, verificationID *uuid.UUID) error
+	UnlinkMagnetTrapLogsFromMonthlyVerification(ctx context.Context, verificationID uuid.UUID) error
+	BulkStampMagnetTrapQAVerified(ctx context.Context, verificationID uuid.UUID, verifiedBy string, verifiedAt time.Time) error
+	ListMagnetTrapLogsByMonthlyVerificationID(ctx context.Context, verificationID uuid.UUID) ([]MagnetTrapLog, error)
+	HasApprovedMonthlyVerificationForPeriod(ctx context.Context, month string, room string) (bool, error)
+
 	// Mesh Bolt Monitoring (MNM / MNB / MBB — Form QC-011)
 	CreateMeshBoltLog(ctx context.Context, log *MeshBoltMonitoringLog) error
 	GetMeshBoltLogByID(ctx context.Context, id uuid.UUID) (*MeshBoltMonitoringLog, error)

@@ -15,6 +15,7 @@ type emailKey struct{}
 type nameKey struct{}
 type userIDKey struct{}
 type rolesKey struct{}
+type roleIDKey struct{}
 
 // WithEmail returns ctx carrying the caller's email address.
 func WithEmail(ctx context.Context, email string) context.Context {
@@ -81,6 +82,23 @@ func WithRoles(ctx context.Context, roles []string) context.Context {
 func RolesFrom(ctx context.Context) []string {
 	roles, _ := ctx.Value(rolesKey{}).([]string)
 	return roles
+}
+
+// WithRoleID returns ctx carrying the caller's assigned RBAC role UUID.
+func WithRoleID(ctx context.Context, id uuid.UUID) context.Context {
+	if id == uuid.Nil {
+		return ctx
+	}
+	return context.WithValue(ctx, roleIDKey{}, id)
+}
+
+// RoleIDFrom returns the caller's assigned RBAC role UUID, or nil when unavailable.
+func RoleIDFrom(ctx context.Context) *uuid.UUID {
+	id, ok := ctx.Value(roleIDKey{}).(uuid.UUID)
+	if !ok || id == uuid.Nil {
+		return nil
+	}
+	return &id
 }
 
 // IsAdminOrOwner reports whether any of the caller's effective roles grants

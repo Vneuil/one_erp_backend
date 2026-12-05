@@ -11,6 +11,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	tenantCtx := middleware.TenantContext(manager)
 
 	approval := router.Group("/approval", protected, tenantCtx)
+	approval.Get("/document-types", h.ListDocumentTypes)
 
 	workflows := approval.Group("/workflows")
 	workflows.Post("/", h.CreateWorkflow)

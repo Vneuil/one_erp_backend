@@ -8,6 +8,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/foundation/tenantctx"
 	"github.com/divinecoid/one-backend/internal/modules/approval/application"
 	"github.com/divinecoid/one-backend/internal/modules/approval/infrastructure"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/gofiber/fiber/v2"
@@ -40,6 +41,10 @@ func (h *Handler) resolve(c *fiber.Ctx) (application.ApprovalUseCase, error) {
 
 func (h *Handler) ctx(c *fiber.Ctx) context.Context {
 	return tenantctx.WithTenantID(c.UserContext(), middleware.CurrentTenantID(c))
+}
+
+func (h *Handler) ListDocumentTypes(c *fiber.Ctx) error {
+	return response.OK(c, "Approval document types retrieved successfully", application.ListDocumentTypes())
 }
 
 func (h *Handler) CreateWorkflow(c *fiber.Ctx) error {
@@ -121,7 +126,11 @@ func (h *Handler) ApproveStep(c *fiber.Ctx) error {
 	claims := middleware.CurrentUser(c)
 	if claims != nil {
 		if dto.ActorName == "" {
-			dto.ActorName = claims.Email
+			if name := actor.DisplayNameFrom(c.UserContext()); name != "" {
+				dto.ActorName = name
+			} else {
+				dto.ActorName = claims.Email
+			}
 		}
 		dto.ActorRole = claims.Role
 	}
@@ -148,7 +157,11 @@ func (h *Handler) RejectStep(c *fiber.Ctx) error {
 	claims := middleware.CurrentUser(c)
 	if claims != nil {
 		if dto.ActorName == "" {
-			dto.ActorName = claims.Email
+			if name := actor.DisplayNameFrom(c.UserContext()); name != "" {
+				dto.ActorName = name
+			} else {
+				dto.ActorName = claims.Email
+			}
 		}
 		dto.ActorRole = claims.Role
 	}

@@ -75,6 +75,7 @@ func Enforce(db *gorm.DB) fiber.Handler {
 			if err := db.Select("name").Where("id = ?", *user.RoleID).First(&assignedRole).Error; err == nil && assignedRole.Name != "" {
 				roles = append(roles, assignedRole.Name)
 			}
+			c.SetUserContext(actor.WithRoleID(c.UserContext(), *user.RoleID))
 		}
 		c.SetUserContext(actor.WithRoles(c.UserContext(), roles))
 

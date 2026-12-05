@@ -373,7 +373,8 @@ type MagnetTrapLog struct {
 	GaussPoint3        float64   `gorm:"type:decimal(8,2);not null;default:0" json:"gaussPoint3"` // mT
 	GaussPoints        []float64 `gorm:"type:text;serializer:json" json:"gaussPoints,omitempty"`
 	GaussAverage       float64   `gorm:"type:decimal(8,2);not null;default:0" json:"gaussAverage"` // mT
-	IsPowerSufficient  bool      `gorm:"not null;default:true" json:"isPowerSufficient"` // true jika >= 700 mT
+	MinGaussThreshold  float64   `gorm:"type:decimal(8,2);not null;default:0" json:"minGaussThreshold"`
+	IsPowerSufficient  bool      `gorm:"not null;default:true" json:"isPowerSufficient"` // true jika >= minGaussThreshold
 
 	ForeignMatterFound string     `gorm:"type:text" json:"foreignMatterFound,omitempty"`
 	Issues             string     `gorm:"type:text" json:"issues,omitempty"`
@@ -384,12 +385,59 @@ type MagnetTrapLog struct {
 	QAVerifiedBy       string     `gorm:"type:varchar(150)" json:"qaVerifiedBy,omitempty"`
 	QAVerifiedAt       *time.Time `json:"qaVerifiedAt,omitempty"`
 
+	ApprovalStatus        string     `gorm:"type:varchar(30);not null;default:'draft';index" json:"approvalStatus"` // draft, pending_approval, approved, rejected
+	SubmittedBy           string     `gorm:"type:varchar(150)" json:"submittedBy,omitempty"`
+	SubmittedByEmail      string     `gorm:"type:varchar(150)" json:"submittedByEmail,omitempty"`
+	SubmittedAt           *time.Time `json:"submittedAt,omitempty"`
+	QCMonitoredAt         *time.Time `json:"qcMonitoredAt,omitempty"`
+	QCMonitoringNotes     string     `gorm:"type:text" json:"qcMonitoringNotes,omitempty"`
+	RejectionReason       string     `gorm:"type:text" json:"rejectionReason,omitempty"`
+	MonthlyVerificationID *uuid.UUID `gorm:"type:uuid;index" json:"monthlyVerificationId,omitempty"`
+
 	OverallStatus string `gorm:"type:varchar(20);not null;default:'cleared'" json:"overallStatus"` // cleared, warning, replaced
 	Notes         string `gorm:"type:text" json:"notes,omitempty"`
 }
 
 func (MagnetTrapLog) TableName() string {
 	return "qc_magnet_trap_logs"
+}
+
+// MagnetTrapMonthlyVerification represents end-of-month verification of Magnet Trap logs via Hierarki Approval.
+type MagnetTrapMonthlyVerification struct {
+	types.BaseEntity
+	types.DocumentLockFields
+	CompanyID  *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
+	TenantID   *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	DocumentNo string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
+	CheckMonth string     `gorm:"type:varchar(7);not null;index" json:"checkMonth"` // YYYY-MM
+	Room       string     `gorm:"type:varchar(100);index" json:"room,omitempty"`  // empty = all rooms
+	MachineNo  string     `gorm:"type:varchar(100);index" json:"machineNo,omitempty"`
+
+	TotalLogs     int     `gorm:"not null;default:0" json:"totalLogs"`
+	MonitoredLogs int     `gorm:"not null;default:0" json:"monitoredLogs"`
+	PendingLogs   int     `gorm:"not null;default:0" json:"pendingLogs"`
+	RejectedLogs  int     `gorm:"not null;default:0" json:"rejectedLogs"`
+	WarningLogs   int     `gorm:"not null;default:0" json:"warningLogs"`
+	MinGauss      float64 `gorm:"type:decimal(8,2);not null;default:0" json:"minGauss"`
+	AvgGauss      float64 `gorm:"type:decimal(8,2);not null;default:0" json:"avgGauss"`
+	MaxGauss      float64 `gorm:"type:decimal(8,2);not null;default:0" json:"maxGauss"`
+
+	SubmittedWithWarning bool     `gorm:"not null;default:false" json:"submittedWithWarning"`
+	UnmonitoredCount     int      `gorm:"not null;default:0" json:"unmonitoredCount"`
+	UnmonitoredDocNos    []string `gorm:"type:text;serializer:json" json:"unmonitoredDocNos,omitempty"`
+
+	ApprovalStatus  string     `gorm:"type:varchar(30);not null;default:'draft';index" json:"approvalStatus"` // draft, pending_approval, approved, rejected
+	PreparedBy      string     `gorm:"type:varchar(150)" json:"preparedBy,omitempty"`
+	PreparedByEmail string     `gorm:"type:varchar(150)" json:"preparedByEmail,omitempty"`
+	SubmittedAt     *time.Time `json:"submittedAt,omitempty"`
+	VerifiedBy      string     `gorm:"type:varchar(150)" json:"verifiedBy,omitempty"`
+	VerifiedAt      *time.Time `json:"verifiedAt,omitempty"`
+	RejectionReason string     `gorm:"type:text" json:"rejectionReason,omitempty"`
+	Notes           string     `gorm:"type:text" json:"notes,omitempty"`
+}
+
+func (MagnetTrapMonthlyVerification) TableName() string {
+	return "qc_magnet_trap_monthly_verifications"
 }
 
 // MeshBoltMonitoringLog records bolt & nut integrity on sieving mesh and processing equipment to prevent physical hazard (Form QC-011-MNM/MNB/MBB)

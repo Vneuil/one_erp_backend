@@ -675,6 +675,85 @@ type UpdateMagnetTrapLogDTO struct {
 	Notes              string   `json:"notes,omitempty"`
 }
 
+type ApproveMagnetTrapLogDTO struct {
+	QCPassed    *bool  `json:"qcPassed,omitempty"`
+	ActionTaken string `json:"actionTaken,omitempty"`
+	Issues      string `json:"issues,omitempty"`
+	Comments    string `json:"comments,omitempty"`
+}
+
+type RejectQCApprovalDTO struct {
+	Comments string `json:"comments"`
+}
+
+type MagnetTrapActionResponseDTO struct {
+	Log             *domain.MagnetTrapLog `json:"log"`
+	ApprovalStatus  string                `json:"approvalStatus"`
+	ApprovalRequest interface{}           `json:"approvalRequest,omitempty"`
+}
+
+type CreateMagnetTrapMonthlyDTO struct {
+	CheckMonth string `json:"checkMonth" validate:"required"` // YYYY-MM
+	Room       string `json:"room,omitempty"`                 // empty = all rooms
+	MachineNo  string `json:"machineNo,omitempty"`            // empty = all machines
+	Notes      string `json:"notes,omitempty"`
+}
+
+type UpdateMagnetTrapMonthlyDTO struct {
+	Notes string `json:"notes,omitempty"`
+}
+
+type SubmitMagnetTrapMonthlyDTO struct {
+	AllowIncompleteLogs bool   `json:"allowIncompleteLogs"`
+	Notes               string `json:"notes,omitempty"`
+}
+
+type ApproveMagnetTrapMonthlyDTO struct {
+	Comments string `json:"comments,omitempty"`
+}
+
+type UnmonitoredLogSummaryDTO struct {
+	ID             uuid.UUID `json:"id"`
+	DocumentNo     string    `json:"documentNo"`
+	CheckDate      string    `json:"checkDate"`
+	Room           string    `json:"room"`
+	MachineNo      string    `json:"machineNo"`
+	ApprovalStatus string    `json:"approvalStatus"`
+	PICName        string    `json:"picName"`
+}
+
+type MagnetTrapMonthlyPreviewDTO struct {
+	CheckMonth      string                     `json:"checkMonth"`
+	Room            string                     `json:"room,omitempty"`
+	MachineNo       string                     `json:"machineNo,omitempty"`
+	TotalLogs       int                        `json:"totalLogs"`
+	MonitoredLogs   int                        `json:"monitoredLogs"`
+	PendingLogs     int                        `json:"pendingLogs"`
+	RejectedLogs    int                        `json:"rejectedLogs"`
+	WarningLogs     int                        `json:"warningLogs"`
+	MinGauss        float64                    `json:"minGauss"`
+	AvgGauss        float64                    `json:"avgGauss"`
+	MaxGauss        float64                    `json:"maxGauss"`
+	UnmonitoredLogs []UnmonitoredLogSummaryDTO `json:"unmonitoredLogs"`
+	Logs            []domain.MagnetTrapLog     `json:"logs"`
+}
+
+type MagnetTrapMonthlyDetailDTO struct {
+	Verification    *domain.MagnetTrapMonthlyVerification `json:"verification"`
+	Logs            []domain.MagnetTrapLog                `json:"logs"`
+	UnmonitoredLogs []UnmonitoredLogSummaryDTO            `json:"unmonitoredLogs"`
+}
+
+type SubmitMagnetTrapMonthlyResultDTO struct {
+	RequiresConfirmation bool                                  `json:"requiresConfirmation"`
+	WarningMessage       string                                `json:"warningMessage,omitempty"`
+	MonitoredCount       int                                   `json:"monitoredCount"`
+	UnmonitoredCount     int                                   `json:"unmonitoredCount"`
+	UnmonitoredLogs      []UnmonitoredLogSummaryDTO            `json:"unmonitoredLogs,omitempty"`
+	Verification         *domain.MagnetTrapMonthlyVerification `json:"verification,omitempty"`
+	ApprovalRequest      interface{}                           `json:"approvalRequest,omitempty"`
+}
+
 // ─── MNM / MNB / MBB (Mesh & Equipment Bolt Monitoring Log) DTOs ───────────
 
 type CreateMeshBoltLogDTO struct {

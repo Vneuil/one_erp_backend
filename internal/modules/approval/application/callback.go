@@ -32,6 +32,24 @@ type DocumentStatusCallback interface {
 	OnRejected(ctx context.Context, documentID uuid.UUID) error
 }
 
+// StepActionCallback is an optional extension of DocumentStatusCallback invoked
+// whenever an intermediate or final step is approved.
+type StepActionCallback interface {
+	OnStepApproved(ctx context.Context, documentID uuid.UUID, step StepResponseDTO) error
+}
+
+// ApproveWithActorCallback is an optional extension of DocumentStatusCallback
+// that passes the final approver's display name and comments.
+type ApproveWithActorCallback interface {
+	OnApprovedWithActor(ctx context.Context, documentID uuid.UUID, actorName string, comments string) error
+}
+
+// RejectWithReasonCallback is an optional extension of DocumentStatusCallback
+// that passes the rejection comments and acting user's display name.
+type RejectWithReasonCallback interface {
+	OnRejectedWithReason(ctx context.Context, documentID uuid.UUID, reason string, actorName string) error
+}
+
 // CallbackFactory builds a DocumentStatusCallback bound to a specific
 // tenant's database. Callbacks are tenant-scoped (like every other
 // repository/use case in this codebase), so they cannot be constructed
