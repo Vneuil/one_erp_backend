@@ -253,8 +253,8 @@ type RawMaterialIncomingCheck struct {
 	DeliveryNoteNo     string     `gorm:"type:varchar(100)" json:"deliveryNoteNo,omitempty"`
 	PONo               string     `gorm:"type:varchar(50)" json:"poNo,omitempty"`
 	ProductName        string     `gorm:"type:varchar(255);not null" json:"productName"`
-	ItemCode           string     `gorm:"type:varchar(100);index" json:"itemCode,omitempty"`               // Kode Barang
-	ItemType           string     `gorm:"type:varchar(100);default:'Bahan Baku'" json:"itemType,omitempty"` // Jenis Barang
+	ItemCode           string     `gorm:"type:varchar(100);index" json:"itemCode,omitempty"`                  // Kode Barang
+	ItemType           string     `gorm:"type:varchar(100);default:'Barang Mentah'" json:"itemType,omitempty"` // Jenis Barang (Barang Mentah, Barang Oven, Barang Jadi)
 	BatchNo            string     `gorm:"type:varchar(100);index" json:"batchNo,omitempty"`
 	// Kuantitas & Sampling (Military Standard AQL 0,1 & 2,5)
 	TotalBags          int        `gorm:"not null;default:0" json:"totalBags"`

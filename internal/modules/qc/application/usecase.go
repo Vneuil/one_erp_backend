@@ -1418,6 +1418,19 @@ func colorScoreLabel(score int) string {
 	}
 }
 
+func normalizePBDItemType(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "barang mentah":
+		return "Barang Mentah", nil
+	case "barang oven":
+		return "Barang Oven", nil
+	case "barang jadi":
+		return "Barang Jadi", nil
+	default:
+		return "", apperrors.NewBadRequest("Jenis barang harus salah satu dari: Barang Mentah, Barang Oven, atau Barang Jadi")
+	}
+}
+
 func computePBDStatus(acceptedWeight, rejectedWeight float64, moisture *float64, foreignClean bool) (status string, recommendedAction string) {
 	if !foreignClean || (rejectedWeight > 0 && acceptedWeight == 0) {
 		return "rejected", "Ditolak / Retur ke Supplier (Tercemar atau Rusak Total)"
@@ -1528,7 +1541,7 @@ func mapIncomingCheckToDTO(c *domain.RawMaterialIncomingCheck) IncomingCheckResp
 	}
 	itemType := c.ItemType
 	if itemType == "" {
-		itemType = "Bahan Baku"
+		itemType = "Barang Mentah"
 	}
 	itemCode := c.ItemCode
 	if itemCode == "" {
@@ -1625,9 +1638,9 @@ func (uc *qcUseCase) CreateIncomingCheck(ctx context.Context, dto CreateIncoming
 	if certs == "" {
 		certs = "NATURAL"
 	}
-	itemType := strings.TrimSpace(dto.ItemType)
-	if itemType == "" {
-		itemType = "Bahan Baku"
+	itemType, err := normalizePBDItemType(dto.ItemType)
+	if err != nil {
+		return nil, err
 	}
 	itemCode := strings.TrimSpace(dto.ItemCode)
 	batchNo := strings.TrimSpace(dto.BatchNo)
@@ -1692,7 +1705,7 @@ func (uc *qcUseCase) CreateIncomingCheck(ctx context.Context, dto CreateIncoming
 		CheckPackageLabel:  boolOrDefault(dto.CheckPackageLabel, true),
 		ColorAppearance:    dto.ColorAppearance,
 		AromaFlavor:        dto.AromaFlavor,
-		ForeignMatterClean: dto.ForeignMatterClean,
+		ForeignMatterClean: boolOrDefault(dto.ForeignMatterClean, true),
 		MeshSize:           dto.MeshSize,
 		QCName:             dto.QCName,
 		QCDate:             qcDate,
@@ -1824,8 +1837,12 @@ func (uc *qcUseCase) UpdateIncomingCheck(ctx context.Context, id uuid.UUID, dto 
 	if dto.ItemCode != "" {
 		check.ItemCode = dto.ItemCode
 	}
-	if dto.ItemType != "" {
-		check.ItemType = dto.ItemType
+	if strings.TrimSpace(dto.ItemType) != "" {
+		itemType, err := normalizePBDItemType(dto.ItemType)
+		if err != nil {
+			return nil, err
+		}
+		check.ItemType = itemType
 	}
 	if dto.BatchNo != "" {
 		check.BatchNo = dto.BatchNo
@@ -1881,7 +1898,11 @@ func (uc *qcUseCase) UpdateIncomingCheck(ctx context.Context, id uuid.UUID, dto 
 	if dto.AromaFlavor != "" {
 		check.AromaFlavor = dto.AromaFlavor
 	}
-	check.ForeignMatterClean = dto.ForeignMatterClean
+	if dto.ForeignMatterClean != nil {
+		check.ForeignMatterClean = *dto.ForeignMatterClean
+	} else if !check.ForeignMatterClean && strings.EqualFold(strings.TrimSpace(dto.InspectionDecision), "LOLOS") {
+		check.ForeignMatterClean = true
+	}
 	if dto.MoistureContent != nil {
 		check.MoistureContent = dto.MoistureContent
 	}

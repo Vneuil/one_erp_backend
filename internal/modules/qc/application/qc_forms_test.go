@@ -267,7 +267,7 @@ func TestIncomingCheckPBDRev05Lifecycle(t *testing.T) {
 		SupplierName:       "Pak Wiryo",
 		ProductName:        "Gula Semut Kelapa Organik",
 		ItemCode:           "26O48PW01",
-		ItemType:           "Gula Semut",
+		ItemType:           "barang oven",
 		SampleBags:         13,
 		NetWeight:          1000,
 		AcceptedWeight:     1000,
@@ -283,7 +283,6 @@ func TestIncomingCheckPBDRev05Lifecycle(t *testing.T) {
 		CheckPackageLabel:  &bTrue,
 		PassRatePercent:    &passRate,
 		InspectionDecision: "LOLOS",
-		ForeignMatterClean: true,
 		QCName:             "Adin",
 		QAName:             "Mario",
 	})
@@ -296,8 +295,11 @@ func TestIncomingCheckPBDRev05Lifecycle(t *testing.T) {
 	if created.FairtradeStatus != "FAIRTRADE" || created.Certifications != "ORGANIC EU, ORGANIC USDA" {
 		t.Errorf("unexpected certification metadata: %s / %s", created.FairtradeStatus, created.Certifications)
 	}
-	if created.ItemCode != "26O48PW01" || created.BatchNo != "26O48PW01" || created.ItemType != "Gula Semut" {
+	if created.ItemCode != "26O48PW01" || created.BatchNo != "26O48PW01" || created.ItemType != "Barang Oven" {
 		t.Errorf("unexpected item identity: %+v", created)
+	}
+	if !created.ForeignMatterClean {
+		t.Errorf("expected omitted ForeignMatterClean to default to true")
 	}
 	if created.ColorScore != 1 || created.PhValue == nil || *created.PhValue != 6.4 {
 		t.Errorf("unexpected color/pH: %d / %v", created.ColorScore, created.PhValue)
@@ -306,23 +308,46 @@ func TestIncomingCheckPBDRev05Lifecycle(t *testing.T) {
 		t.Errorf("unexpected passRate/decision: %v / %s", created.PassRatePercent, created.InspectionDecision)
 	}
 
+	defaultItem, err := uc.CreateIncomingCheck(ctx, CreateIncomingCheckDTO{
+		CheckDate:    "2026-11-26",
+		SupplierName: "Pak Budi",
+		ProductName:  "Gula Kelapa",
+	})
+	if err != nil {
+		t.Fatalf("CreateIncomingCheck default itemType error: %v", err)
+	}
+	if defaultItem.ItemType != "Barang Mentah" {
+		t.Errorf("expected default itemType Barang Mentah, got %s", defaultItem.ItemType)
+	}
+	if _, err := uc.CreateIncomingCheck(ctx, CreateIncomingCheckDTO{
+		CheckDate:    "2026-11-26",
+		SupplierName: "Pak Budi",
+		ProductName:  "Gula Kelapa",
+		ItemType:     "Bahan Baku",
+	}); err == nil {
+		t.Errorf("expected error for invalid itemType Bahan Baku")
+	}
+
 	listed, err := uc.ListIncomingChecks(ctx, "2026-11", "", "")
-	if err != nil || len(listed) != 1 {
-		t.Fatalf("ListIncomingChecks by month expected 1, got %d (err=%v)", len(listed), err)
+	if err != nil || len(listed) != 2 {
+		t.Fatalf("ListIncomingChecks by month expected 2, got %d (err=%v)", len(listed), err)
 	}
 
 	passRateLow := 60.0
 	updated, err := uc.UpdateIncomingCheck(ctx, created.ID, UpdateIncomingCheckDTO{
+		ItemType:           "Barang Jadi",
 		CheckTaste:         &bFalse,
 		ColorScore:         3,
 		PassRatePercent:    &passRateLow,
 		InspectionDecision: "DITOLAK",
-		ForeignMatterClean: true,
 		AcceptedWeight:     600,
 		RejectedWeight:     400,
 	})
 	if err != nil {
 		t.Fatalf("UpdateIncomingCheck error: %v", err)
+	}
+	if updated.ItemType != "Barang Jadi" {
+		t.Errorf("expected updated itemType Barang Jadi, got %s", updated.ItemType)
 	}
 	if updated.InspectionDecision != "DITOLAK" || updated.OverallStatus != "rejected" {
 		t.Errorf("expected DITOLAK / rejected, got %s / %s", updated.InspectionDecision, updated.OverallStatus)

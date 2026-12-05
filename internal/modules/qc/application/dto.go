@@ -406,7 +406,7 @@ type CreateIncomingCheckDTO struct {
 	PONo               string     `json:"poNo,omitempty"`
 	ProductName        string     `json:"productName" validate:"required"`
 	ItemCode           string     `json:"itemCode,omitempty"`
-	ItemType           string     `json:"itemType,omitempty"`
+	ItemType           string     `json:"itemType,omitempty"` // Barang Mentah, Barang Oven, Barang Jadi
 	BatchNo            string     `json:"batchNo,omitempty"`
 	TotalBags          int        `json:"totalBags"`
 	SampleBags         int        `json:"sampleBags"`
@@ -431,7 +431,7 @@ type CreateIncomingCheckDTO struct {
 	SugarCondition     string     `json:"sugarCondition,omitempty"`
 	ColorAppearance    string     `json:"colorAppearance,omitempty"`
 	AromaFlavor        string     `json:"aromaFlavor,omitempty"`
-	ForeignMatterClean bool       `json:"foreignMatterClean"`
+	ForeignMatterClean *bool      `json:"foreignMatterClean,omitempty"`
 	PackagingCondition string     `json:"packagingCondition,omitempty"`
 	MeshSize           string     `json:"meshSize,omitempty"`
 	RecommendedAction  string     `json:"recommendedAction,omitempty"`
@@ -453,7 +453,7 @@ type UpdateIncomingCheckDTO struct {
 	PONo               string     `json:"poNo,omitempty"`
 	ProductName        string     `json:"productName,omitempty"`
 	ItemCode           string     `json:"itemCode,omitempty"`
-	ItemType           string     `json:"itemType,omitempty"`
+	ItemType           string     `json:"itemType,omitempty"` // Barang Mentah, Barang Oven, Barang Jadi
 	BatchNo            string     `json:"batchNo,omitempty"`
 	TotalBags          int        `json:"totalBags,omitempty"`
 	SampleBags         int        `json:"sampleBags,omitempty"`
@@ -476,7 +476,7 @@ type UpdateIncomingCheckDTO struct {
 	SugarCondition     string     `json:"sugarCondition,omitempty"`
 	ColorAppearance    string     `json:"colorAppearance,omitempty"`
 	AromaFlavor        string     `json:"aromaFlavor,omitempty"`
-	ForeignMatterClean bool       `json:"foreignMatterClean"`
+	ForeignMatterClean *bool      `json:"foreignMatterClean,omitempty"`
 	PackagingCondition string     `json:"packagingCondition,omitempty"`
 	MeshSize           string     `json:"meshSize,omitempty"`
 	RecommendedAction  string     `json:"recommendedAction,omitempty"`
@@ -502,7 +502,7 @@ type IncomingCheckResponseDTO struct {
 	PONo               string     `json:"poNo,omitempty"`
 	ProductName        string     `json:"productName"`
 	ItemCode           string     `json:"itemCode,omitempty"`
-	ItemType           string     `json:"itemType,omitempty"`
+	ItemType           string     `json:"itemType,omitempty"` // Barang Mentah, Barang Oven, Barang Jadi
 	BatchNo            string     `json:"batchNo,omitempty"`
 	TotalBags          int        `json:"totalBags"`
 	SampleBags         int        `json:"sampleBags"`

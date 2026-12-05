@@ -229,6 +229,7 @@ func TestAutoCreateBrontolOnIncomingCheckReject(t *testing.T) {
 	ctx := context.Background()
 
 	moisture := 3.2
+	foreignClean := false
 	supID := uuid.New()
 	dto := CreateIncomingCheckDTO{
 		CheckDate:          "2026-11-22",
@@ -243,7 +244,7 @@ func TestAutoCreateBrontolOnIncomingCheckReject(t *testing.T) {
 		AcceptedWeight:     0,
 		RejectedWeight:     980, // Entire shipment rejected
 		SugarCondition:     "Basah & Menggumpal",
-		ForeignMatterClean: false,
+		ForeignMatterClean: &foreignClean,
 		MoistureContent:    &moisture,
 		QCName:             "Dewi QC",
 	}
