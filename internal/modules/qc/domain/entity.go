@@ -222,7 +222,9 @@ type SupplierArmadaCheck struct {
 	WallRightClean    bool       `gorm:"not null;default:true" json:"wallRightClean"`
 	WallLeftClean     bool       `gorm:"not null;default:true" json:"wallLeftClean"`
 	CeilingClean      bool       `gorm:"not null;default:true" json:"ceilingClean"`
+	TarpCondition     string     `gorm:"type:varchar(10)" json:"tarpCondition,omitempty"` // terpal: clean, dirty, na
 	DoorClean         bool       `gorm:"not null;default:true" json:"doorClean"`
+	RowRemarks        string     `gorm:"type:text" json:"rowRemarks,omitempty"` // JSON {rowKey: keterangan} per baris pemeriksaan
 	OverallStatus     string     `gorm:"type:varchar(20);not null;default:'cleared'" json:"overallStatus"` // cleared, flagged, rejected
 	QCName            string     `gorm:"type:varchar(150)" json:"qcName,omitempty"`
 	QCDate            *time.Time `json:"qcDate,omitempty"`

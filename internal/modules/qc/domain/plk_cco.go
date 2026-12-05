@@ -115,6 +115,7 @@ type ContainerChecklistLog struct {
 	LeftWallCleanliness   string  `gorm:"type:varchar(50);not null;default:'bersih'" json:"leftWallCleanliness"`   // bersih, kotor
 	RoofCleanliness       string  `gorm:"type:varchar(50);not null;default:'bersih'" json:"roofCleanliness"`       // bersih, kotor
 	DoorCleanliness       string  `gorm:"type:varchar(50);not null;default:'bersih'" json:"doorCleanliness"`       // bersih, kotor
+	TarpCleanliness       string  `gorm:"type:varchar(10)" json:"tarpCleanliness,omitempty"`                       // bersih, kotor, na (terpal)
 	CleanlinessNotes      string  `gorm:"type:text" json:"cleanlinessNotes,omitempty"`
 
 	// Leak / Hole Check (Posisi Dua Pintu Tertutup Rapat - Bebas bocor cahaya/air)

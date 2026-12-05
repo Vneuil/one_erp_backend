@@ -313,7 +313,9 @@ type CreateArmadaCheckDTO struct {
 	WallRightClean    bool       `json:"wallRightClean"`
 	WallLeftClean     bool       `json:"wallLeftClean"`
 	CeilingClean      bool       `json:"ceilingClean"`
+	TarpCondition     string     `json:"tarpCondition,omitempty"`
 	DoorClean         bool       `json:"doorClean"`
+	RowRemarks        string     `json:"rowRemarks,omitempty"`
 	QCName            string     `json:"qcName,omitempty"`
 	QAName            string     `json:"qaName,omitempty"`
 	Notes             string     `json:"notes,omitempty"`
@@ -343,7 +345,9 @@ type UpdateArmadaCheckDTO struct {
 	WallRightClean    bool       `json:"wallRightClean"`
 	WallLeftClean     bool       `json:"wallLeftClean"`
 	CeilingClean      bool       `json:"ceilingClean"`
+	TarpCondition     string     `json:"tarpCondition,omitempty"`
 	DoorClean         bool       `json:"doorClean"`
+	RowRemarks        string     `json:"rowRemarks,omitempty"`
 	QCName            string     `json:"qcName,omitempty"`
 	QAName            string     `json:"qaName,omitempty"`
 	Notes             string     `json:"notes,omitempty"`
@@ -375,7 +379,9 @@ type ArmadaCheckResponseDTO struct {
 	WallRightClean    bool       `json:"wallRightClean"`
 	WallLeftClean     bool       `json:"wallLeftClean"`
 	CeilingClean      bool       `json:"ceilingClean"`
+	TarpCondition     string     `json:"tarpCondition,omitempty"`
 	DoorClean         bool       `json:"doorClean"`
+	RowRemarks        string     `json:"rowRemarks,omitempty"`
 	OverallStatus     string     `json:"overallStatus"`
 	QCName            string     `json:"qcName,omitempty"`
 	QCDate            *time.Time `json:"qcDate,omitempty"`

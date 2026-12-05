@@ -451,6 +451,7 @@ type CreateContainerChecklistDTO struct {
 	LeftWallCleanliness   string  `json:"leftWallCleanliness"`
 	RoofCleanliness       string  `json:"roofCleanliness"`
 	DoorCleanliness       string  `json:"doorCleanliness"`
+	TarpCleanliness       string  `json:"tarpCleanliness,omitempty"`
 	CleanlinessNotes      string  `json:"cleanlinessNotes,omitempty"`
 	FloorHoleStatus       string  `json:"floorHoleStatus"`
 	RightWallHoleStatus   string  `json:"rightWallHoleStatus"`
@@ -501,6 +502,7 @@ type UpdateContainerChecklistDTO struct {
 	LeftWallCleanliness   string  `json:"leftWallCleanliness,omitempty"`
 	RoofCleanliness       string  `json:"roofCleanliness,omitempty"`
 	DoorCleanliness       string  `json:"doorCleanliness,omitempty"`
+	TarpCleanliness       string  `json:"tarpCleanliness,omitempty"`
 	CleanlinessNotes      string  `json:"cleanlinessNotes,omitempty"`
 	FloorHoleStatus       string  `json:"floorHoleStatus,omitempty"`
 	RightWallHoleStatus   string  `json:"rightWallHoleStatus,omitempty"`
@@ -549,7 +551,7 @@ func (uc *qcUseCase) CreateContainerChecklist(ctx context.Context, dto CreateCon
 	overall := dto.OverallDecision
 	if overall == "" {
 		hasSuspicious := dto.CabinAreaStatus == "mencurigakan" || dto.UnderVehicleStatus == "mencurigakan" || dto.InsideContainerStatus == "mencurigakan"
-		hasDirt := dto.FloorCleanliness == "kotor" || dto.RightWallCleanliness == "kotor" || dto.LeftWallCleanliness == "kotor" || dto.RoofCleanliness == "kotor" || dto.DoorCleanliness == "kotor"
+		hasDirt := dto.FloorCleanliness == "kotor" || dto.RightWallCleanliness == "kotor" || dto.LeftWallCleanliness == "kotor" || dto.RoofCleanliness == "kotor" || dto.DoorCleanliness == "kotor" || dto.TarpCleanliness == "kotor"
 		hasLeak := dto.FloorHoleStatus == "bocor" || dto.RightWallHoleStatus == "bocor" || dto.LeftWallHoleStatus == "bocor" || dto.RoofHoleStatus == "bocor" || dto.DoorHoleStatus == "bocor"
 
 		if hasSuspicious || hasDirt || hasLeak {
@@ -592,6 +594,7 @@ func (uc *qcUseCase) CreateContainerChecklist(ctx context.Context, dto CreateCon
 		LeftWallCleanliness:   dto.LeftWallCleanliness,
 		RoofCleanliness:       dto.RoofCleanliness,
 		DoorCleanliness:       dto.DoorCleanliness,
+		TarpCleanliness:       dto.TarpCleanliness,
 		CleanlinessNotes:      dto.CleanlinessNotes,
 		FloorHoleStatus:       dto.FloorHoleStatus,
 		RightWallHoleStatus:   dto.RightWallHoleStatus,
@@ -732,6 +735,9 @@ func (uc *qcUseCase) UpdateContainerChecklist(ctx context.Context, id uuid.UUID,
 	}
 	if dto.DoorCleanliness != "" {
 		existing.DoorCleanliness = dto.DoorCleanliness
+	}
+	if dto.TarpCleanliness != "" {
+		existing.TarpCleanliness = dto.TarpCleanliness
 	}
 	if dto.CleanlinessNotes != "" {
 		existing.CleanlinessNotes = dto.CleanlinessNotes

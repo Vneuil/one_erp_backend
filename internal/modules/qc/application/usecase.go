@@ -1155,6 +1155,14 @@ func computeCASStatus(cabinSafe, undercarriageSafe, cargoAreaSafe, floorClean, w
 	return "cleared"
 }
 
+// casStatusWithTarp adds the tarpaulin check: "dirty" downgrades a cleared armada to flagged; "na"/empty is ignored.
+func casStatusWithTarp(base, tarpCondition string) string {
+	if base == "cleared" && tarpCondition == "dirty" {
+		return "flagged"
+	}
+	return base
+}
+
 func mapArmadaCheckToDTO(c *domain.SupplierArmadaCheck) ArmadaCheckResponseDTO {
 	return ArmadaCheckResponseDTO{
 		ID:                c.ID,
@@ -1182,6 +1190,8 @@ func mapArmadaCheckToDTO(c *domain.SupplierArmadaCheck) ArmadaCheckResponseDTO {
 		WallRightClean:    c.WallRightClean,
 		WallLeftClean:     c.WallLeftClean,
 		CeilingClean:      c.CeilingClean,
+		TarpCondition:     c.TarpCondition,
+		RowRemarks:        c.RowRemarks,
 		DoorClean:         c.DoorClean,
 		OverallStatus:     c.OverallStatus,
 		QCName:            c.QCName,
@@ -1204,10 +1214,10 @@ func (uc *qcUseCase) CreateArmadaCheck(ctx context.Context, dto CreateArmadaChec
 		return nil, apperrors.NewBadRequest("Nama pengemudi dan tanggal checklist wajib diisi")
 	}
 
-	overallStatus := computeCASStatus(
+	overallStatus := casStatusWithTarp(computeCASStatus(
 		dto.CabinSafe, dto.UndercarriageSafe, dto.CargoAreaSafe,
 		dto.FloorClean, dto.WallRightClean, dto.WallLeftClean, dto.CeilingClean, dto.DoorClean,
-	)
+	), dto.TarpCondition)
 
 	now := time.Now()
 	var qcDate *time.Time
@@ -1249,6 +1259,8 @@ func (uc *qcUseCase) CreateArmadaCheck(ctx context.Context, dto CreateArmadaChec
 		WallRightClean:    dto.WallRightClean,
 		WallLeftClean:     dto.WallLeftClean,
 		CeilingClean:      dto.CeilingClean,
+		TarpCondition:     dto.TarpCondition,
+		RowRemarks:        dto.RowRemarks,
 		DoorClean:         dto.DoorClean,
 		OverallStatus:     overallStatus,
 		QCName:            dto.QCName,
@@ -1352,12 +1364,14 @@ func (uc *qcUseCase) UpdateArmadaCheck(ctx context.Context, id uuid.UUID, dto Up
 	check.WallRightClean = dto.WallRightClean
 	check.WallLeftClean = dto.WallLeftClean
 	check.CeilingClean = dto.CeilingClean
+	check.TarpCondition = dto.TarpCondition
+	check.RowRemarks = dto.RowRemarks
 	check.DoorClean = dto.DoorClean
 
-	check.OverallStatus = computeCASStatus(
+	check.OverallStatus = casStatusWithTarp(computeCASStatus(
 		check.CabinSafe, check.UndercarriageSafe, check.CargoAreaSafe,
 		check.FloorClean, check.WallRightClean, check.WallLeftClean, check.CeilingClean, check.DoorClean,
-	)
+	), check.TarpCondition)
 
 	now := time.Now()
 	if dto.QCName != "" {
