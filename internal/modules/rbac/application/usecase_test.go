@@ -189,3 +189,46 @@ func TestUpdateRoleJobDescriptionAndGuards(t *testing.T) {
 		t.Fatalf("expected 404 NotFound for cross-company update, got: %v", err)
 	}
 }
+
+func TestListRolesSeedsAllFiveSystemRolesIdempotently(t *testing.T) {
+	ctx := context.Background()
+	companyID := uuid.New()
+	repo := newStubRBACRepo()
+	uc := NewRBACUseCase(repo)
+
+	roles, err := uc.ListRoles(ctx, companyID)
+	if err != nil {
+		t.Fatalf("ListRoles failed: %v", err)
+	}
+	if len(roles) != 5 {
+		t.Fatalf("expected 5 system roles, got %d", len(roles))
+	}
+	names := map[string]bool{}
+	var accountingID uuid.UUID
+	for _, r := range roles {
+		names[r.Name] = true
+		if r.Name == "Accounting" {
+			accountingID = r.ID
+		}
+	}
+	for _, want := range []string{"Admin", "Manager", "Staff", "Accounting", "Finance"} {
+		if !names[want] {
+			t.Fatalf("missing system role %q", want)
+		}
+	}
+
+	// Second call must not duplicate roles.
+	roles2, err := uc.ListRoles(ctx, companyID)
+	if err != nil || len(roles2) != 5 {
+		t.Fatalf("expected idempotent 5 roles, got %d, err=%v", len(roles2), err)
+	}
+
+	finPerm, err := repo.GetPermission(ctx, accountingID, "finance")
+	if err != nil || finPerm == nil || !finPerm.CanManage || !finPerm.CanApprove {
+		t.Fatalf("Accounting should have full finance permissions, got %+v", finPerm)
+	}
+	bankPerm, err := repo.GetPermission(ctx, accountingID, "banking")
+	if err != nil || bankPerm == nil || !bankPerm.CanManage || !bankPerm.CanApprove {
+		t.Fatalf("Accounting should have full banking permissions, got %+v", bankPerm)
+	}
+}

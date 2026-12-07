@@ -217,7 +217,7 @@ func SyncTable(db *gorm.DB, tableName, columnName string) error {
 
 	query := fmt.Sprintf(`
 		WITH matched AS (
-			SELECT regexp_match(UPPER(TRIM("%s")), '^([A-Z0-9]{1,20})-([0-9]{1,9})-((0[1-9]|1[0-2])[0-9]{2})$') AS m
+			SELECT regexp_match(UPPER(TRIM("%s")), '^([A-Z0-9][A-Z0-9-]{0,29})-([0-9]{1,9})-((0[1-9]|1[0-2])[0-9]{2})$') AS m
 			FROM "%s"
 			WHERE "%s" IS NOT NULL
 		),

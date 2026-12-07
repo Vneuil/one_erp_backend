@@ -60,6 +60,8 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	sales.Post("/invoices", h.CreateInvoice)
 	sales.Get("/invoices", h.ListInvoices)
 	sales.Post("/invoices/:id/payments", h.RecordInvoicePayment)
+	sales.Get("/invoices/:id/payments", h.ListInvoicePayments)
+	sales.Post("/invoices/:id/payments/:voucherId/cancel", h.CancelInvoicePayment)
 
 	sales.Post("/deliveries", h.CreateDelivery)
 	sales.Get("/deliveries", h.ListDeliveries)

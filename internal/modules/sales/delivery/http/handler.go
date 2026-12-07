@@ -12,6 +12,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/foundation/tenantctx"
 	approvalApp "github.com/divinecoid/one-backend/internal/modules/approval/application"
 	approvalInfra "github.com/divinecoid/one-backend/internal/modules/approval/infrastructure"
+	bankingInfra "github.com/divinecoid/one-backend/internal/modules/banking/infrastructure"
 	currencyApp "github.com/divinecoid/one-backend/internal/modules/currency/application"
 	currencyInfra "github.com/divinecoid/one-backend/internal/modules/currency/infrastructure"
 	customerInfra "github.com/divinecoid/one-backend/internal/modules/customer/infrastructure"
@@ -53,9 +54,11 @@ func (h *Handler) resolve(c *fiber.Ctx) (application.SalesUseCase, error) {
 	for docType, cb := range approvalApp.BuildCallbacks(tenantDB) {
 		approvalUC.RegisterCallback(docType, cb)
 	}
-	ledger := financeApp.NewLedgerPoster(financeInfra.NewFinanceRepository(tenantDB))
+	finRepo := financeInfra.NewFinanceRepository(tenantDB)
+	ledger := financeApp.NewLedgerPoster(finRepo)
+	cashBank := financeApp.NewCashBankService(finRepo, bankingInfra.NewCashBankAccountResolver(tenantDB), currencyInfra.NewExchangeRateProvider(tenantDB))
 	customerRepo := customerInfra.NewCustomerRepository(tenantDB)
-	return application.NewSalesUseCase(repo, currencyUC, inventoryUC, approvalUC, application.WithLedger(ledger), application.WithProducts(productRepo), application.WithCustomers(customerRepo)), nil
+	return application.NewSalesUseCase(repo, currencyUC, inventoryUC, approvalUC, application.WithLedger(ledger), application.WithCashBank(cashBank), application.WithProducts(productRepo), application.WithCustomers(customerRepo)), nil
 }
 
 // actorFromRequest builds a SalesApprovalActionDTO from the caller's JWT
@@ -414,6 +417,46 @@ func (h *Handler) RecordInvoicePayment(c *fiber.Ctx) error {
 	}
 
 	return response.OK(c, "Payment recorded successfully", inv)
+}
+
+func (h *Handler) ListInvoicePayments(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid invoice ID format")
+	}
+	items, err := uc.ListInvoicePayments(h.ctx(c), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Riwayat pembayaran invoice berhasil dimuat", items)
+}
+
+func (h *Handler) CancelInvoicePayment(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid invoice ID format")
+	}
+	voucherID, err := uuid.Parse(c.Params("voucherId"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid voucher ID format")
+	}
+	var dto application.CancelInvoicePaymentDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.ParseBodyError(err)
+	}
+	inv, err := uc.CancelInvoicePayment(h.ctx(c), id, voucherID, dto.Reason)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Pembayaran invoice berhasil dibatalkan", inv)
 }
 
 func (h *Handler) CreateDelivery(c *fiber.Ctx) error {

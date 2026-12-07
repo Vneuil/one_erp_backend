@@ -54,13 +54,31 @@ func (uc *rbacUseCase) AvailableModules() []string {
 	return allModules
 }
 
-// seedSystemRoles lazily creates the three built-in roles for a company
-// the first time its roles are listed, so no separate hook is needed in
-// the company-creation flow. Admin gets full access to every module;
-// Manager gets view+manage everywhere except Users/RBAC/Settings;
-// Staff gets view-only everywhere except Users/RBAC/Settings.
-func (uc *rbacUseCase) seedSystemRoles(ctx context.Context, companyID uuid.UUID) error {
+// ensureSystemRoles lazily creates the built-in roles for a company (Admin,
+// Manager, Staff, Accounting, Finance) if any of them are missing, so both new
+// and existing companies receive the Accounting and Finance roles cleanly.
+func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUID) error {
 	restricted := map[string]bool{"users": true, "rbac": true, "tenant": true, "company": true}
+	financeModules := map[string]bool{"finance": true, "banking": true}
+	financeReadModules := map[string]bool{
+		"sales": true, "procurement": true, "customers": true, "suppliers": true,
+		"report": true, "hrm": true, "assets": true,
+	}
+
+	fullGrant := func(m string) PermissionDTO {
+		return PermissionDTO{
+			Module:        m,
+			CanView:       true,
+			CanCreate:     true,
+			CanEdit:       true,
+			CanDelete:     true,
+			CanSubmit:     true,
+			CanManage:     true,
+			CanApprove:    true,
+			CanViewPrices: true,
+			CanEditPrices: true,
+		}
+	}
 
 	seed := []struct {
 		name           string
@@ -72,20 +90,7 @@ func (uc *rbacUseCase) seedSystemRoles(ctx context.Context, companyID uuid.UUID)
 			"Admin",
 			"Full access to every module",
 			"Mengelola seluruh operasional sistem, pengaturan perusahaan, manajemen akun pengguna, peran (RBAC), serta pengawasan dan persetujuan penuh atas seluruh modul bisnis.",
-			func(m string) PermissionDTO {
-				return PermissionDTO{
-					Module:        m,
-					CanView:       true,
-					CanCreate:     true,
-					CanEdit:       true,
-					CanDelete:     true,
-					CanSubmit:     true,
-					CanManage:     true,
-					CanApprove:    true,
-					CanViewPrices: true,
-					CanEditPrices: true,
-				}
-			},
+			fullGrant,
 		},
 		{
 			"Manager",
@@ -95,18 +100,7 @@ func (uc *rbacUseCase) seedSystemRoles(ctx context.Context, companyID uuid.UUID)
 				if restricted[m] {
 					return PermissionDTO{Module: m, CanView: true, CanManage: false, CanViewPrices: false}
 				}
-				return PermissionDTO{
-					Module:        m,
-					CanView:       true,
-					CanCreate:     true,
-					CanEdit:       true,
-					CanDelete:     true,
-					CanSubmit:     true,
-					CanManage:     true,
-					CanApprove:    true,
-					CanViewPrices: true,
-					CanEditPrices: true,
-				}
+				return fullGrant(m)
 			},
 		},
 		{
@@ -120,9 +114,44 @@ func (uc *rbacUseCase) seedSystemRoles(ctx context.Context, companyID uuid.UUID)
 				return PermissionDTO{Module: m, CanView: true, CanManage: false, CanViewPrices: false}
 			},
 		},
+		{
+			"Accounting",
+			"Full access to accounting, banking, journal, period closing and financial reports",
+			"Mengelola pembukuan akuntansi, daftar akun, kas dan bank, jurnal umum dan memorial, nota debit/kredit, rekonsiliasi, laporan keuangan, serta tutup buku dan buka periode.",
+			func(m string) PermissionDTO {
+				if financeModules[m] {
+					return fullGrant(m)
+				}
+				if financeReadModules[m] {
+					return PermissionDTO{Module: m, CanView: true, CanViewPrices: true}
+				}
+				return PermissionDTO{Module: m}
+			},
+		},
+		{
+			"Finance",
+			"Full access to treasury, banking, cash vouchers, receivables/payables and period controls",
+			"Mengelola operasional keuangan, master bank dan rekening, penerimaan dan pengeluaran kas/bank, pelunasan piutang/hutang, rekap rekening/bank, serta tutup buku dan buka periode.",
+			func(m string) PermissionDTO {
+				if financeModules[m] {
+					return fullGrant(m)
+				}
+				if financeReadModules[m] {
+					return PermissionDTO{Module: m, CanView: true, CanViewPrices: true}
+				}
+				return PermissionDTO{Module: m}
+			},
+		},
 	}
 
 	for _, s := range seed {
+		existing, err := uc.repo.GetRoleByCompanyAndName(ctx, companyID, s.name)
+		if err != nil {
+			return err
+		}
+		if existing != nil {
+			continue
+		}
 		role := &domain.Role{
 			CompanyID:      companyID,
 			Name:           s.name,
@@ -159,18 +188,12 @@ func (uc *rbacUseCase) seedSystemRoles(ctx context.Context, companyID uuid.UUID)
 }
 
 func (uc *rbacUseCase) ListRoles(ctx context.Context, companyID uuid.UUID) ([]RoleResponseDTO, error) {
+	if err := uc.ensureSystemRoles(ctx, companyID); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to seed default roles")
+	}
 	roles, err := uc.repo.ListRolesByCompany(ctx, companyID)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to list roles")
-	}
-	if len(roles) == 0 {
-		if err := uc.seedSystemRoles(ctx, companyID); err != nil {
-			return nil, apperrors.NewInternal(err, "Failed to seed default roles")
-		}
-		roles, err = uc.repo.ListRolesByCompany(ctx, companyID)
-		if err != nil {
-			return nil, apperrors.NewInternal(err, "Failed to list roles")
-		}
 	}
 	return ToRoleResponseList(roles), nil
 }

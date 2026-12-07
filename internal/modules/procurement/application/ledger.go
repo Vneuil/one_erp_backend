@@ -2,6 +2,7 @@ package application
 
 import (
 	"fmt"
+	"math"
 
 	financeApp "github.com/divinecoid/one-backend/internal/modules/finance/application"
 	"github.com/divinecoid/one-backend/internal/modules/procurement/domain"
@@ -14,32 +15,46 @@ const (
 	PurchaseDownPaymentSourcePrefix    = "purchase-dp:"
 )
 
-// PurchaseInvoiceLedgerEntry is Dr Inventory / Cr Accounts Payable. Inventory is
-// carried at cost: the supplier's discount lowers it and additional cost
-// (freight, handling) raises it. Rounding goes to the Rounding Adjustment
-// account. Inventory is derived as total - rounding (= subtotal - discount +
-// additional cost), which equals the plain total for legacy invoices, so the
-// entry always balances.
-//
-// PPN Masukan: a creditable VAT is debited to Input VAT (1600) instead of
-// inventory; a non-creditable one stays in the inventory cost.
+// PurchaseInvoiceLedgerEntry is Dr Inventory / Cr Accounts Payable. Multi-currency
+// purchase invoices are booked in IDR at inv.ExchangeRate while preserving FC values.
 func PurchaseInvoiceLedgerEntry(inv *domain.PurchaseInvoice) financeApp.LedgerEntry {
-	inputVAT := 0.0
+	curr := inv.Currency
+	if curr == "" {
+		curr = "IDR"
+	}
+	rate := inv.ExchangeRate
+	if rate <= 0 {
+		rate = 1
+	}
+	conv := func(fc float64) float64 {
+		if rate == 1 {
+			return fc
+		}
+		return math.Round(fc*rate*100) / 100
+	}
+
+	inputVATFC := 0.0
 	if inv.VATCreditable {
-		inputVAT = inv.VATAmount
+		inputVATFC = inv.VATAmount
 	}
+	totalIDR := conv(inv.TotalAmount)
+	roundIDR := conv(inv.RoundingAmount)
+	inputVATIDR := conv(inputVATFC)
+	invCostFC := math.Round((inv.TotalAmount-inv.RoundingAmount-inputVATFC)*100) / 100
+	invCostIDR := math.Round((totalIDR-roundIDR-inputVATIDR)*100) / 100
+	supID := inv.SupplierID
+
 	lines := []financeApp.LedgerLine{
-		{AccountCode: financeApp.AccountInventory, Debit: inv.TotalAmount - inv.RoundingAmount - inputVAT, Description: inv.SupplierName},
-		{AccountCode: financeApp.AccountPayable, Credit: inv.TotalAmount, Description: inv.InvoiceNumber},
+		{AccountCode: financeApp.AccountInventory, Debit: invCostIDR, Currency: curr, ExchangeRate: rate, DebitFC: invCostFC, Description: inv.SupplierName},
+		{AccountCode: financeApp.AccountPayable, Credit: totalIDR, Currency: curr, ExchangeRate: rate, CreditFC: inv.TotalAmount, PartyType: "supplier", PartyID: &supID, PartyName: inv.SupplierName, Description: inv.InvoiceNumber},
 	}
-	// Rounding up raises the payable above the inventory cost: expense the difference.
-	if inv.RoundingAmount > 0 {
-		lines = append(lines, financeApp.LedgerLine{AccountCode: financeApp.AccountRounding, Debit: inv.RoundingAmount, Description: inv.InvoiceNumber})
-	} else if inv.RoundingAmount < 0 {
-		lines = append(lines, financeApp.LedgerLine{AccountCode: financeApp.AccountRounding, Credit: -inv.RoundingAmount, Description: inv.InvoiceNumber})
+	if roundIDR > 0 {
+		lines = append(lines, financeApp.LedgerLine{AccountCode: financeApp.AccountRounding, Debit: roundIDR, Currency: curr, ExchangeRate: rate, DebitFC: inv.RoundingAmount, Description: inv.InvoiceNumber})
+	} else if roundIDR < 0 {
+		lines = append(lines, financeApp.LedgerLine{AccountCode: financeApp.AccountRounding, Credit: -roundIDR, Currency: curr, ExchangeRate: rate, CreditFC: -inv.RoundingAmount, Description: inv.InvoiceNumber})
 	}
-	if inputVAT != 0 {
-		lines = append(lines, financeApp.LedgerLine{AccountCode: financeApp.AccountInputVAT, Debit: inputVAT, Description: "PPN Masukan " + inv.InvoiceNumber})
+	if inputVATIDR != 0 {
+		lines = append(lines, financeApp.LedgerLine{AccountCode: financeApp.AccountInputVAT, Debit: inputVATIDR, Currency: curr, ExchangeRate: rate, DebitFC: inputVATFC, Description: "PPN Masukan " + inv.InvoiceNumber})
 	}
 	return financeApp.LedgerEntry{
 		SourceDoc: PurchaseInvoiceSourcePrefix + inv.ID.String(),
@@ -79,9 +94,15 @@ func DownPaymentLedgerEntry(dp *domain.PurchaseDownPayment) financeApp.LedgerEnt
 	}
 }
 
-// PurchaseInvoiceSubledgerDoc mirrors a purchase invoice into finance's payables.
+// PurchaseInvoiceSubledgerDoc mirrors a purchase invoice into finance's payables in IDR.
 func PurchaseInvoiceSubledgerDoc(inv *domain.PurchaseInvoice) financeApp.SubledgerDoc {
 	supplierID := inv.SupplierID
+	rate := inv.ExchangeRate
+	if rate <= 0 {
+		rate = 1
+	}
+	totalIDR := math.Round((inv.TotalAmount-inv.CreditedAmount)*rate*100) / 100
+	paidIDR := math.Round(inv.PaidAmount*rate*100) / 100
 	return financeApp.SubledgerDoc{
 		SourceDoc:    PurchaseInvoiceSourcePrefix + inv.ID.String(),
 		PartyID:      &supplierID,
@@ -90,7 +111,7 @@ func PurchaseInvoiceSubledgerDoc(inv *domain.PurchaseInvoice) financeApp.Subledg
 		IssueDate:    inv.InvoiceDate,
 		DueDate:      inv.DueDate,
 		PaymentTerms: inv.PaymentTerm,
-		Total:        inv.TotalAmount - inv.CreditedAmount,
-		Paid:         inv.PaidAmount,
+		Total:        totalIDR,
+		Paid:         paidIDR,
 	}
 }

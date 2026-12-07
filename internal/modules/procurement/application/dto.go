@@ -378,10 +378,41 @@ type CreatePurchaseInvoiceDTO struct {
 	VATRate           float64 `json:"vatRate"`
 	VATOtherValueBase *bool   `json:"vatOtherValueBase,omitempty"`
 	VATCreditable     *bool   `json:"vatCreditable,omitempty"`
+	Currency          string  `json:"currency,omitempty"`
+	ExchangeRate      float64 `json:"exchangeRate,omitempty"`
 }
 
 type RecordInvoicePaymentDTO struct {
-	Amount float64 `json:"amount"`
+	Amount            float64    `json:"amount"`
+	CashBankAccountID *uuid.UUID `json:"cashBankAccountId,omitempty"`
+	Date              string     `json:"date,omitempty"`
+	ExchangeRate      float64    `json:"exchangeRate,omitempty"`
+	AmountIDR         float64    `json:"amountIdr,omitempty"`
+	PaymentMethod     string     `json:"paymentMethod,omitempty"`
+	ReferenceNo       string     `json:"referenceNo,omitempty"`
+	Notes             string     `json:"notes,omitempty"`
+}
+
+type CancelInvoicePaymentDTO struct {
+	Reason string `json:"reason"`
+}
+
+type PurchaseInvoicePaymentItemDTO struct {
+	ID                uuid.UUID  `json:"id"`
+	Number            string     `json:"number"`
+	Date              string     `json:"date"`
+	CashBankAccountID *uuid.UUID `json:"cashBankAccountId,omitempty"`
+	Currency          string     `json:"currency"`
+	ExchangeRate      float64    `json:"exchangeRate"`
+	TotalFC           float64    `json:"totalFc"`
+	Total             float64    `json:"total"`
+	SettledInvoiceAmt float64    `json:"settledInvoiceAmount"`
+	PaymentMethod     string     `json:"paymentMethod,omitempty"`
+	ReferenceNo       string     `json:"referenceNo,omitempty"`
+	Status            string     `json:"status"`
+	Voided            bool       `json:"voided"`
+	VoidReason        string     `json:"voidReason,omitempty"`
+	CreatedAt         time.Time  `json:"createdAt"`
 }
 
 type PurchaseInvoiceResponseDTO struct {
@@ -396,6 +427,9 @@ type PurchaseInvoiceResponseDTO struct {
 	TaxRateID           *uuid.UUID `json:"taxRateId,omitempty"`
 	InvoiceDate         string     `json:"invoiceDate"`
 	DueDate             string     `json:"dueDate"`
+	Currency            string     `json:"currency"`
+	ExchangeRate        float64    `json:"exchangeRate"`
+	BaseTotal           float64    `json:"baseTotal"`
 	TotalAmount         float64    `json:"totalAmount"`
 	Subtotal            float64    `json:"subtotal"`
 	DiscountAmount      float64    `json:"discountAmount"`
@@ -418,6 +452,18 @@ func ToPurchaseInvoiceResponse(inv *domain.PurchaseInvoice, poNumber string) *Pu
 	if inv == nil {
 		return nil
 	}
+	curr := inv.Currency
+	if curr == "" {
+		curr = "IDR"
+	}
+	rate := inv.ExchangeRate
+	if rate <= 0 {
+		rate = 1
+	}
+	baseTotal := inv.BaseTotal
+	if baseTotal == 0 && inv.TotalAmount > 0 {
+		baseTotal = inv.TotalAmount * rate
+	}
 	return &PurchaseInvoiceResponseDTO{
 		ID: inv.ID, SupplierID: inv.SupplierID, SupplierName: inv.SupplierName, PurchaseOrderID: inv.PurchaseOrderID,
 		PurchaseOrderNumber: poNumber,
@@ -425,6 +471,7 @@ func ToPurchaseInvoiceResponse(inv *domain.PurchaseInvoice, poNumber string) *Pu
 		PaymentTerm:         inv.PaymentTerm,
 		TaxRateID:           inv.TaxRateID,
 		InvoiceNumber:       inv.InvoiceNumber, InvoiceDate: inv.InvoiceDate, DueDate: inv.DueDate,
+		Currency: curr, ExchangeRate: rate, BaseTotal: baseTotal,
 		TotalAmount: inv.TotalAmount, PaidAmount: inv.PaidAmount, CreditedAmount: inv.CreditedAmount, Outstanding: inv.TotalAmount - inv.CreditedAmount - inv.PaidAmount,
 		Subtotal: inv.Subtotal, DiscountAmount: inv.DiscountAmount, AdditionalCost: inv.AdditionalCost, RoundingAmount: inv.RoundingAmount,
 		TaxBase: inv.TaxBase, DPPOtherValue: inv.DPPOtherValue, VATRate: inv.VATRate, VATOtherValueBase: inv.VATOtherValueBase,
@@ -448,40 +495,61 @@ func ToPurchaseInvoiceResponseList(items []domain.PurchaseInvoice, poNumbers map
 // Purchase down payments
 
 type CreateDownPaymentDTO struct {
-	PurchaseOrderID uuid.UUID `json:"purchaseOrderId"`
-	SupplierID      uuid.UUID `json:"supplierId"`
-	SupplierName    string    `json:"supplierName"`
-	Amount          float64   `json:"amount"`
-	PaymentDate     string    `json:"paymentDate"`
-	PaymentMethod   string    `json:"paymentMethod"`
-	Notes           string    `json:"notes"`
+	PurchaseOrderID   uuid.UUID  `json:"purchaseOrderId"`
+	SupplierID        uuid.UUID  `json:"supplierId"`
+	SupplierName      string     `json:"supplierName"`
+	Amount            float64    `json:"amount"`
+	Currency          string     `json:"currency,omitempty"`
+	ExchangeRate      float64    `json:"exchangeRate,omitempty"`
+	CashBankAccountID *uuid.UUID `json:"cashBankAccountId,omitempty"`
+	PaymentDate       string     `json:"paymentDate"`
+	PaymentMethod     string     `json:"paymentMethod"`
+	ReferenceNo       string     `json:"referenceNo,omitempty"`
+	Notes             string     `json:"notes"`
 }
 
 type PurchaseDownPaymentResponseDTO struct {
-	ID                  uuid.UUID `json:"id"`
-	DPNumber            string    `json:"dpNumber"`
-	PurchaseOrderID     uuid.UUID `json:"purchaseOrderId"`
-	PurchaseOrderNumber string    `json:"purchaseOrderNumber,omitempty"`
-	SupplierID          uuid.UUID `json:"supplierId"`
-	SupplierName        string    `json:"supplierName"`
-	Amount              float64   `json:"amount"`
-	AppliedAmount       float64   `json:"appliedAmount"`
-	RemainingAmount     float64   `json:"remainingAmount"`
-	PaymentDate         string    `json:"paymentDate"`
-	PaymentMethod       string    `json:"paymentMethod"`
-	Status              string    `json:"status"`
-	Notes               string    `json:"notes,omitempty"`
-	CreatedAt           time.Time `json:"createdAt"`
+	ID                  uuid.UUID  `json:"id"`
+	DPNumber            string     `json:"dpNumber"`
+	PurchaseOrderID     uuid.UUID  `json:"purchaseOrderId"`
+	PurchaseOrderNumber string     `json:"purchaseOrderNumber,omitempty"`
+	SupplierID          uuid.UUID  `json:"supplierId"`
+	SupplierName        string     `json:"supplierName"`
+	Amount              float64    `json:"amount"`
+	AppliedAmount       float64    `json:"appliedAmount"`
+	RemainingAmount     float64    `json:"remainingAmount"`
+	Currency            string     `json:"currency"`
+	ExchangeRate        float64    `json:"exchangeRate"`
+	BaseAmount          float64    `json:"baseAmount"`
+	CashBankAccountID   *uuid.UUID `json:"cashBankAccountId,omitempty"`
+	PaymentDate         string     `json:"paymentDate"`
+	PaymentMethod       string     `json:"paymentMethod"`
+	Status              string     `json:"status"`
+	Notes               string     `json:"notes,omitempty"`
+	CreatedAt           time.Time  `json:"createdAt"`
 }
 
 func ToDownPaymentResponse(dp *domain.PurchaseDownPayment, poNumber string) *PurchaseDownPaymentResponseDTO {
 	if dp == nil {
 		return nil
 	}
+	curr := dp.Currency
+	if curr == "" {
+		curr = "IDR"
+	}
+	rate := dp.ExchangeRate
+	if rate <= 0 {
+		rate = 1
+	}
+	baseAmt := dp.BaseAmount
+	if baseAmt == 0 && dp.Amount > 0 {
+		baseAmt = dp.Amount * rate
+	}
 	return &PurchaseDownPaymentResponseDTO{
 		ID: dp.ID, DPNumber: dp.DPNumber, PurchaseOrderID: dp.PurchaseOrderID, PurchaseOrderNumber: poNumber,
 		SupplierID: dp.SupplierID, SupplierName: dp.SupplierName, Amount: dp.Amount, AppliedAmount: dp.AppliedAmount,
-		RemainingAmount: dp.Amount - dp.AppliedAmount, PaymentDate: dp.PaymentDate, PaymentMethod: dp.PaymentMethod,
+		RemainingAmount: dp.Amount - dp.AppliedAmount, Currency: curr, ExchangeRate: rate, BaseAmount: baseAmt,
+		CashBankAccountID: dp.CashBankAccountID, PaymentDate: dp.PaymentDate, PaymentMethod: dp.PaymentMethod,
 		Status: dp.Status, Notes: dp.Notes, CreatedAt: dp.CreatedAt,
 	}
 }

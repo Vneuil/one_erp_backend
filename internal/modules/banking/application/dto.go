@@ -7,47 +7,152 @@ import (
 	"github.com/google/uuid"
 )
 
-// Bank accounts
+// Master Bank
+
+type CreateBankDTO struct {
+	Code           string `json:"code"`
+	Name           string `json:"name"`
+	ShortName      string `json:"shortName"`
+	SwiftCode      string `json:"swiftCode,omitempty"`
+	BIClearingCode string `json:"biClearingCode,omitempty"`
+	IsActive       *bool  `json:"isActive,omitempty"`
+}
+
+type BankResponseDTO struct {
+	ID             uuid.UUID `json:"id"`
+	Code           string    `json:"code"`
+	Name           string    `json:"name"`
+	ShortName      string    `json:"shortName"`
+	SwiftCode      string    `json:"swiftCode,omitempty"`
+	BIClearingCode string    `json:"biClearingCode,omitempty"`
+	IsActive       bool      `json:"isActive"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+func ToBankResponse(b *domain.Bank) *BankResponseDTO {
+	if b == nil {
+		return nil
+	}
+	return &BankResponseDTO{
+		ID:             b.ID,
+		Code:           b.Code,
+		Name:           b.Name,
+		ShortName:      b.ShortName,
+		SwiftCode:      b.SwiftCode,
+		BIClearingCode: b.BIClearingCode,
+		IsActive:       b.IsActive,
+		CreatedAt:      b.CreatedAt,
+	}
+}
+
+// Master Rekening (Cash, Bank, Credit Card)
 
 type CreateBankAccountDTO struct {
+	Type              string     `json:"type"` // cash | bank | credit_card
+	BankID            *uuid.UUID `json:"bankId,omitempty"`
 	BankName          string     `json:"bankName"`
+	Code              string     `json:"code"`
+	Name              string     `json:"name"`
 	AccountNumber     string     `json:"accountNumber"`
 	AccountHolder     string     `json:"accountHolder"`
 	Currency          string     `json:"currency"`
+	VoucherPrefix     string     `json:"voucherPrefix"`
 	Branch            string     `json:"branch"`
 	LinkedGLAccountID *uuid.UUID `json:"linkedGlAccountId,omitempty"`
 	Status            string     `json:"status"`
+	IsActive          *bool      `json:"isActive,omitempty"`
 	InitialBalance    float64    `json:"initialBalance"`
+	OpeningBalance    float64    `json:"openingBalance"`
+	OpeningBalanceFC  float64    `json:"openingBalanceFc"`
+	OpeningRate       float64    `json:"openingRate"`
+	OpeningDate       string     `json:"openingDate"`
+	CreditLimit       float64    `json:"creditLimit"`
 }
 
 type BankAccountResponseDTO struct {
 	ID                uuid.UUID  `json:"id"`
+	Type              string     `json:"type"`
+	BankID            *uuid.UUID `json:"bankId,omitempty"`
 	BankName          string     `json:"bankName"`
+	Code              string     `json:"code"`
+	Name              string     `json:"name"`
 	AccountNumber     string     `json:"accountNumber"`
 	AccountHolder     string     `json:"accountHolder"`
 	Currency          string     `json:"currency"`
+	VoucherPrefix     string     `json:"voucherPrefix"`
 	CurrentBalance    float64    `json:"currentBalance"`
+	CurrentBalanceFC  float64    `json:"currentBalanceFc"`
+	OpeningBalance    float64    `json:"openingBalance"`
+	OpeningBalanceFC  float64    `json:"openingBalanceFc"`
+	OpeningRate       float64    `json:"openingRate"`
+	OpeningDate       string     `json:"openingDate"`
+	CreditLimit       float64    `json:"creditLimit"`
 	Branch            string     `json:"branch"`
 	LinkedGLAccountID *uuid.UUID `json:"linkedGlAccountId,omitempty"`
+	GLAccountCode     string     `json:"glAccountCode,omitempty"`
+	GLAccountName     string     `json:"glAccountName,omitempty"`
 	Status            string     `json:"status"`
+	IsActive          bool       `json:"isActive"`
+	HasTransactions   bool       `json:"hasTransactions"`
 	UnreconciledCount int64      `json:"unreconciledCount"`
 	CreatedAt         time.Time  `json:"createdAt"`
+}
+
+type BankAccountOptionDTO struct {
+	ID            uuid.UUID  `json:"id"`
+	Type          string     `json:"type"`
+	BankID        *uuid.UUID `json:"bankId,omitempty"`
+	BankName      string     `json:"bankName"`
+	Code          string     `json:"code"`
+	Name          string     `json:"name"`
+	AccountNumber string     `json:"accountNumber"`
+	Currency      string     `json:"currency"`
+	VoucherPrefix string     `json:"voucherPrefix"`
+	GLAccountID   *uuid.UUID `json:"glAccountId,omitempty"`
+	GLAccountCode string     `json:"glAccountCode"`
+	BalanceIDR    float64    `json:"balanceIdr"`
+	BalanceFC     float64    `json:"balanceFc"`
+	CreditLimit   float64    `json:"creditLimit"`
 }
 
 func ToBankAccountResponse(a *domain.BankAccount, unreconciledCount int64) *BankAccountResponseDTO {
 	if a == nil {
 		return nil
 	}
+	typ := a.Type
+	if typ == "" {
+		typ = "bank"
+	}
+	curr := a.Currency
+	if curr == "" {
+		curr = "IDR"
+	}
+	name := a.Name
+	if name == "" {
+		name = a.BankName
+	}
 	return &BankAccountResponseDTO{
 		ID:                a.ID,
+		Type:              typ,
+		BankID:            a.BankID,
 		BankName:          a.BankName,
+		Code:              a.Code,
+		Name:              name,
 		AccountNumber:     a.AccountNumber,
 		AccountHolder:     a.AccountHolder,
-		Currency:          a.Currency,
+		Currency:          curr,
+		VoucherPrefix:     a.VoucherPrefix,
 		CurrentBalance:    a.CurrentBalance,
+		CurrentBalanceFC:  a.CurrentBalance,
+		OpeningBalance:    a.OpeningBalance,
+		OpeningBalanceFC:  a.OpeningBalanceFC,
+		OpeningRate:       a.OpeningRate,
+		OpeningDate:       a.OpeningDate,
+		CreditLimit:       a.CreditLimit,
 		Branch:            a.Branch,
 		LinkedGLAccountID: a.LinkedGLAccountID,
 		Status:            a.Status,
+		IsActive:          a.IsActive,
 		UnreconciledCount: unreconciledCount,
 		CreatedAt:         a.CreatedAt,
 	}

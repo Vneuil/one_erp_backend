@@ -20,6 +20,9 @@ type Account struct {
 	Type     string     `gorm:"type:varchar(50);not null" json:"type"`
 	ParentID *uuid.UUID `gorm:"type:uuid;index" json:"parentId,omitempty"`
 	IsActive bool       `gorm:"default:true" json:"isActive"`
+	IsCashBank bool     `gorm:"default:false" json:"isCashBank"`
+	IsHeader   bool     `gorm:"default:false" json:"isHeader"`
+	Currency   string   `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
 	// Category sub-classifies revenue/expense accounts for the statutory
 	// expense reports: marketing, admin_general or non_operating. Empty falls
 	// back to the default mapping in application.ClassifyAccount.
@@ -33,14 +36,23 @@ func (Account) TableName() string {
 // JournalEntry is the double-entry journal voucher header
 type JournalEntry struct {
 	types.BaseEntity
-	CompanyID   *uuid.UUID    `gorm:"type:uuid;index" json:"companyId,omitempty"`
-	TenantID    *uuid.UUID    `gorm:"type:uuid;index" json:"tenantId,omitempty"`
-	EntryNumber string        `gorm:"type:varchar(50);not null;index" json:"entryNumber"`
-	Date        string        `gorm:"type:varchar(50);not null" json:"date"`
-	Memo        string        `gorm:"type:text" json:"memo"`
-	SourceDoc   string        `gorm:"type:varchar(100)" json:"sourceDoc"`
-	Status      string        `gorm:"type:varchar(50);default:'draft'" json:"status"`
-	Lines       []JournalLine `gorm:"foreignKey:JournalEntryID" json:"lines,omitempty"`
+	CompanyID      *uuid.UUID    `gorm:"type:uuid;index" json:"companyId,omitempty"`
+	TenantID       *uuid.UUID    `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	EntryNumber    string        `gorm:"type:varchar(50);not null;index" json:"entryNumber"`
+	Date           string        `gorm:"type:varchar(50);not null;index" json:"date"`
+	Period         string        `gorm:"type:varchar(7);index" json:"period,omitempty"`
+	JournalType    string        `gorm:"type:varchar(20);index" json:"journalType,omitempty"`
+	Memo           string        `gorm:"type:text" json:"memo"`
+	SourceDoc      string        `gorm:"type:varchar(100)" json:"sourceDoc"`
+	SourceType     string        `gorm:"type:varchar(40);index" json:"sourceType,omitempty"`
+	SourceID       *uuid.UUID    `gorm:"type:uuid;index" json:"sourceId,omitempty"`
+	Status         string        `gorm:"type:varchar(50);default:'draft'" json:"status"`
+	ReversalOfID   *uuid.UUID    `gorm:"type:uuid;index" json:"reversalOfId,omitempty"`
+	ReversedByID   *uuid.UUID    `gorm:"type:uuid;index" json:"reversedById,omitempty"`
+	PostedAt       *time.Time    `json:"postedAt,omitempty"`
+	PostedBy       string        `gorm:"type:varchar(255)" json:"postedBy,omitempty"`
+	CreatedByEmail string        `gorm:"type:varchar(255)" json:"createdByEmail,omitempty"`
+	Lines          []JournalLine `gorm:"foreignKey:JournalEntryID" json:"lines,omitempty"`
 }
 
 func (JournalEntry) TableName() string {
@@ -50,11 +62,18 @@ func (JournalEntry) TableName() string {
 // JournalLine is a single debit/credit line of a journal entry
 type JournalLine struct {
 	types.BaseEntity
-	JournalEntryID uuid.UUID `gorm:"type:uuid;not null;index" json:"journalEntryId"`
-	AccountID      uuid.UUID `gorm:"type:uuid;not null;index" json:"accountId"`
-	Debit          float64   `gorm:"type:decimal(15,2);default:0" json:"debit"`
-	Credit         float64   `gorm:"type:decimal(15,2);default:0" json:"credit"`
-	Description    string    `gorm:"type:varchar(255)" json:"description"`
+	JournalEntryID uuid.UUID  `gorm:"type:uuid;not null;index" json:"journalEntryId"`
+	AccountID      uuid.UUID  `gorm:"type:uuid;not null;index" json:"accountId"`
+	Debit          float64    `gorm:"type:decimal(18,2);default:0" json:"debit"`
+	Credit         float64    `gorm:"type:decimal(18,2);default:0" json:"credit"`
+	Currency       string     `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
+	ExchangeRate   float64    `gorm:"type:decimal(18,6);default:1" json:"exchangeRate"`
+	DebitFC        float64    `gorm:"type:decimal(18,2);default:0" json:"debitFc"`
+	CreditFC       float64    `gorm:"type:decimal(18,2);default:0" json:"creditFc"`
+	PartyType      string     `gorm:"type:varchar(20);index" json:"partyType,omitempty"`
+	PartyID        *uuid.UUID `gorm:"type:uuid;index" json:"partyId,omitempty"`
+	PartyName      string     `gorm:"type:varchar(255)" json:"partyName,omitempty"`
+	Description    string     `gorm:"type:varchar(255)" json:"description"`
 }
 
 func (JournalLine) TableName() string {
@@ -195,17 +214,35 @@ func (OtherIncome) TableName() string { return "finance_other_income" }
 // counter accounts. It posts to the general ledger when saved.
 type CashVoucher struct {
 	types.BaseEntity
-	CompanyID       *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
-	TenantID        *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
-	Number          string     `gorm:"type:varchar(50);not null;index" json:"number"`
-	Type            string     `gorm:"type:varchar(20);not null;index" json:"type"` // receipt | payment
-	Date            string     `gorm:"type:varchar(10);not null;index" json:"date"`
-	CashAccountCode string     `gorm:"type:varchar(50);not null" json:"cashAccountCode"`
-	Counterparty    string     `gorm:"type:varchar(255)" json:"counterparty"`
-	Description     string     `gorm:"type:varchar(500)" json:"description"`
-	Total           float64    `gorm:"type:decimal(15,2);not null" json:"total"`
-	Posted          bool       `gorm:"not null;default:false" json:"posted"`
-	CreatedByEmail  string     `gorm:"type:varchar(255)" json:"createdByEmail,omitempty"`
+	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
+	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	Number            string     `gorm:"type:varchar(50);not null;index" json:"number"`
+	Type              string     `gorm:"type:varchar(20);not null;index" json:"type"` // receipt | payment
+	Kind              string     `gorm:"type:varchar(20);index" json:"kind,omitempty"` // cash_in | cash_out | bank_in | bank_out
+	Date              string     `gorm:"type:varchar(10);not null;index" json:"date"`
+	CashBankAccountID *uuid.UUID `gorm:"type:uuid;index" json:"cashBankAccountId,omitempty"`
+	CashAccountCode   string     `gorm:"type:varchar(50);not null" json:"cashAccountCode"`
+	Counterparty      string     `gorm:"type:varchar(255)" json:"counterparty"`
+	PartyType         string     `gorm:"type:varchar(20);index" json:"partyType,omitempty"`
+	PartyID           *uuid.UUID `gorm:"type:uuid;index" json:"partyId,omitempty"`
+	PartyName         string     `gorm:"type:varchar(255)" json:"partyName,omitempty"`
+	Description       string     `gorm:"type:varchar(500)" json:"description"`
+	Currency          string     `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
+	ExchangeRate      float64    `gorm:"type:decimal(18,6);default:1" json:"exchangeRate"`
+	TotalFC           float64    `gorm:"type:decimal(18,2);default:0" json:"totalFc"`
+	Total             float64    `gorm:"type:decimal(18,2);not null" json:"total"`
+	Status            string     `gorm:"type:varchar(20);default:'posted';index" json:"status"` // draft | posted | void
+	Posted            bool       `gorm:"not null;default:false" json:"posted"`
+	PostedAt          *time.Time `json:"postedAt,omitempty"`
+	PostedBy          string     `gorm:"type:varchar(255)" json:"postedBy,omitempty"`
+	SourceDoc         string     `gorm:"type:varchar(120);index" json:"sourceDoc,omitempty"`
+	SourceType        string     `gorm:"type:varchar(40);index" json:"sourceType,omitempty"` // manual | sales_invoice | purchase_invoice | sales_dp | purchase_dp | payable | receivable
+	SourceID          *uuid.UUID `gorm:"type:uuid;index" json:"sourceId,omitempty"`
+	SourceNo          string     `gorm:"type:varchar(60)" json:"sourceNo,omitempty"`
+	PaymentMethod     string     `gorm:"type:varchar(40)" json:"paymentMethod,omitempty"`
+	ReferenceNo       string     `gorm:"type:varchar(100)" json:"referenceNo,omitempty"`
+	JournalEntryID    *uuid.UUID `gorm:"type:uuid;index" json:"journalEntryId,omitempty"`
+	CreatedByEmail    string     `gorm:"type:varchar(255)" json:"createdByEmail,omitempty"`
 	// Voided vouchers stay on record; their journal entry has been reversed.
 	Voided     bool              `gorm:"not null;default:false;index" json:"voided"`
 	VoidedAt   *time.Time        `json:"voidedAt,omitempty"`
@@ -219,10 +256,14 @@ func (CashVoucher) TableName() string { return "finance_cash_vouchers" }
 // CashVoucherLine is one counter-account allocation of a cash voucher.
 type CashVoucherLine struct {
 	types.BaseEntity
-	VoucherID   uuid.UUID `gorm:"type:uuid;not null;index" json:"voucherId"`
-	AccountCode string    `gorm:"type:varchar(50);not null" json:"accountCode"`
-	Description string    `gorm:"type:varchar(255)" json:"description"`
-	Amount      float64   `gorm:"type:decimal(15,2);not null" json:"amount"`
+	VoucherID   uuid.UUID  `gorm:"type:uuid;not null;index" json:"voucherId"`
+	AccountCode string     `gorm:"type:varchar(50);not null" json:"accountCode"`
+	Description string     `gorm:"type:varchar(255)" json:"description"`
+	AmountFC    float64    `gorm:"type:decimal(18,2);default:0" json:"amountFc"`
+	Amount      float64    `gorm:"type:decimal(18,2);not null" json:"amount"`
+	PartyType   string     `gorm:"type:varchar(20)" json:"partyType,omitempty"`
+	PartyID     *uuid.UUID `gorm:"type:uuid" json:"partyId,omitempty"`
+	PartyName   string     `gorm:"type:varchar(255)" json:"partyName,omitempty"`
 }
 
 func (CashVoucherLine) TableName() string { return "finance_cash_voucher_lines" }
@@ -337,14 +378,245 @@ func (CashAdvanceSettlementLine) TableName() string { return "finance_cash_advan
 // JournalLineDetail is a posted journal line joined with its entry header,
 // used by the general ledger and cash book reports.
 type JournalLineDetail struct {
-	AccountID   uuid.UUID
-	Date        string
-	EntryNumber string
-	Memo        string
-	SourceDoc   string
-	Description string
-	Debit       float64
-	Credit      float64
+	JournalEntryID uuid.UUID
+	AccountID      uuid.UUID
+	Date           string
+	EntryNumber    string
+	JournalType    string
+	Memo           string
+	SourceDoc      string
+	SourceType     string
+	SourceID       *uuid.UUID
+	Description    string
+	Currency       string
+	ExchangeRate   float64
+	Debit          float64
+	Credit         float64
+	DebitFC        float64
+	CreditFC       float64
+	PartyType      string
+	PartyID        *uuid.UUID
+	PartyName      string
+}
+
+// AccountingPeriod governs monthly and year-end period locking (Tutup Buku).
+type AccountingPeriod struct {
+	types.BaseEntity
+	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
+	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	Period            string     `gorm:"type:varchar(7);not null;uniqueIndex:idx_fin_period_tenant" json:"period"` // YYYY-MM
+	FiscalYear        int        `gorm:"not null;index" json:"fiscalYear"`
+	Status            string     `gorm:"type:varchar(20);not null;default:'open'" json:"status"` // open | closed
+	IsCutoffStart     bool       `gorm:"not null;default:false" json:"isCutoffStart"`
+	ClosedAt          *time.Time `json:"closedAt,omitempty"`
+	ClosedBy          string     `gorm:"type:varchar(255)" json:"closedBy,omitempty"`
+	ReopenedAt        *time.Time `json:"reopenedAt,omitempty"`
+	ReopenedBy        string     `gorm:"type:varchar(255)" json:"reopenedBy,omitempty"`
+	ReopenReason      string     `gorm:"type:text" json:"reopenReason,omitempty"`
+	ChecklistSnapshot string     `gorm:"type:text" json:"checklistSnapshot,omitempty"`
+	ClosingJournalID  *uuid.UUID `gorm:"type:uuid" json:"closingJournalId,omitempty"`
+}
+
+func (AccountingPeriod) TableName() string { return "finance_accounting_periods" }
+
+type AccountingPeriodLog struct {
+	types.BaseEntity
+	CompanyID *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
+	TenantID  *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	Period    string     `gorm:"type:varchar(7);not null;index" json:"period"`
+	Action    string     `gorm:"type:varchar(30);not null" json:"action"` // close | reopen | set_cutoff
+	Actor     string     `gorm:"type:varchar(255)" json:"actor"`
+	Reason    string     `gorm:"type:text" json:"reason,omitempty"`
+	Snapshot  string     `gorm:"type:text" json:"snapshot,omitempty"`
+}
+
+func (AccountingPeriodLog) TableName() string { return "finance_period_logs" }
+
+// CashBankTransfer records a transfer between two Cash/Bank/Credit-Card accounts.
+type CashBankTransfer struct {
+	types.BaseEntity
+	CompanyID       *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
+	TenantID        *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	Number          string     `gorm:"type:varchar(50);not null;index" json:"number"`
+	Date            string     `gorm:"type:varchar(10);not null;index" json:"date"`
+	FromAccountID   uuid.UUID  `gorm:"type:uuid;not null;index" json:"fromAccountId"`
+	FromAccountCode string     `gorm:"type:varchar(50)" json:"fromAccountCode"`
+	FromAccountName string     `gorm:"type:varchar(255)" json:"fromAccountName"`
+	FromCurrency    string     `gorm:"type:varchar(10);default:'IDR'" json:"fromCurrency"`
+	FromAmountFC    float64    `gorm:"type:decimal(18,2);not null" json:"fromAmountFc"`
+	FromRate        float64    `gorm:"type:decimal(18,6);default:1" json:"fromRate"`
+	FromAmountIDR   float64    `gorm:"type:decimal(18,2);not null" json:"fromAmountIdr"`
+	ToAccountID     uuid.UUID  `gorm:"type:uuid;not null;index" json:"toAccountId"`
+	ToAccountCode   string     `gorm:"type:varchar(50)" json:"toAccountCode"`
+	ToAccountName   string     `gorm:"type:varchar(255)" json:"toAccountName"`
+	ToCurrency      string     `gorm:"type:varchar(10);default:'IDR'" json:"toCurrency"`
+	ToAmountFC      float64    `gorm:"type:decimal(18,2);not null" json:"toAmountFc"`
+	ToRate          float64    `gorm:"type:decimal(18,6);default:1" json:"toRate"`
+	ToAmountIDR     float64    `gorm:"type:decimal(18,2);not null" json:"toAmountIdr"`
+	BankFeeIDR      float64    `gorm:"type:decimal(18,2);default:0" json:"bankFeeIdr"`
+	Description     string     `gorm:"type:varchar(500)" json:"description"`
+	ReferenceNo     string     `gorm:"type:varchar(100)" json:"referenceNo,omitempty"`
+	Status          string     `gorm:"type:varchar(20);not null;default:'draft';index" json:"status"` // draft | posted | void
+	JournalEntryID  *uuid.UUID `gorm:"type:uuid;index" json:"journalEntryId,omitempty"`
+	PostedAt        *time.Time `json:"postedAt,omitempty"`
+	PostedBy        string     `gorm:"type:varchar(255)" json:"postedBy,omitempty"`
+	VoidedAt        *time.Time `json:"voidedAt,omitempty"`
+	VoidedBy        string     `gorm:"type:varchar(255)" json:"voidedBy,omitempty"`
+	VoidReason      string     `gorm:"type:varchar(255)" json:"voidReason,omitempty"`
+	CreatedByEmail  string     `gorm:"type:varchar(255)" json:"createdByEmail,omitempty"`
+}
+
+func (CashBankTransfer) TableName() string { return "finance_cash_bank_transfers" }
+
+// OtherParty represents recurring internal/non-trade counterparties (e.g. Bu Ela loans, KBKP).
+type OtherParty struct {
+	types.BaseEntity
+	CompanyID *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
+	TenantID  *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	Code      string     `gorm:"type:varchar(40);not null;index" json:"code"`
+	Name      string     `gorm:"type:varchar(255);not null" json:"name"`
+	Category  string     `gorm:"type:varchar(40);default:'lainnya'" json:"category"` // internal | pemegang_saham | vendor_jasa | lainnya
+	Phone     string     `gorm:"type:varchar(50)" json:"phone,omitempty"`
+	Notes     string     `gorm:"type:text" json:"notes,omitempty"`
+	IsActive  bool       `gorm:"default:true" json:"isActive"`
+}
+
+func (OtherParty) TableName() string { return "finance_other_parties" }
+
+// DebitCreditNote is a manual Nota Debit (ND) or Nota Kredit (NK), standalone or linked to an invoice.
+type DebitCreditNote struct {
+	types.BaseEntity
+	CompanyID          *uuid.UUID            `gorm:"type:uuid;index" json:"companyId,omitempty"`
+	TenantID           *uuid.UUID            `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	Number             string                `gorm:"type:varchar(50);not null;index" json:"number"`
+	Type               string                `gorm:"type:varchar(20);not null;index" json:"type"` // debit | credit
+	Date               string                `gorm:"type:varchar(10);not null;index" json:"date"`
+	DueDate            string                `gorm:"type:varchar(10)" json:"dueDate,omitempty"`
+	PartyType          string                `gorm:"type:varchar(20);not null;index" json:"partyType"` // customer | supplier | employee | other
+	PartyID            *uuid.UUID            `gorm:"type:uuid;index" json:"partyId,omitempty"`
+	PartyName          string                `gorm:"type:varchar(255);not null" json:"partyName"`
+	ControlAccountCode string                `gorm:"type:varchar(50);not null" json:"controlAccountCode"`
+	RefInvoiceType     string                `gorm:"type:varchar(30)" json:"refInvoiceType,omitempty"` // sales_invoice | purchase_invoice
+	RefInvoiceID       *uuid.UUID            `gorm:"type:uuid;index" json:"refInvoiceId,omitempty"`
+	RefInvoiceNo       string                `gorm:"type:varchar(60)" json:"refInvoiceNo,omitempty"`
+	Currency           string                `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
+	ExchangeRate       float64               `gorm:"type:decimal(18,6);default:1" json:"exchangeRate"`
+	TotalFC            float64               `gorm:"type:decimal(18,2);default:0" json:"totalFc"`
+	Total              float64               `gorm:"type:decimal(18,2);not null" json:"total"`
+	PaidAmount         float64               `gorm:"type:decimal(18,2);default:0" json:"paidAmount"`
+	Description        string                `gorm:"type:text" json:"description,omitempty"`
+	ReferenceNo        string                `gorm:"type:varchar(100)" json:"referenceNo,omitempty"`
+	Status             string                `gorm:"type:varchar(20);not null;default:'draft';index" json:"status"` // draft | posted | void
+	JournalEntryID     *uuid.UUID            `gorm:"type:uuid;index" json:"journalEntryId,omitempty"`
+	PostedAt           *time.Time            `json:"postedAt,omitempty"`
+	PostedBy           string                `gorm:"type:varchar(255)" json:"postedBy,omitempty"`
+	VoidedAt           *time.Time            `json:"voidedAt,omitempty"`
+	VoidedBy           string                `gorm:"type:varchar(255)" json:"voidedBy,omitempty"`
+	VoidReason         string                `gorm:"type:varchar(255)" json:"voidReason,omitempty"`
+	CreatedByEmail     string                `gorm:"type:varchar(255)" json:"createdByEmail,omitempty"`
+	Lines              []DebitCreditNoteLine `gorm:"foreignKey:NoteID" json:"lines,omitempty"`
+}
+
+func (DebitCreditNote) TableName() string { return "finance_notes" }
+
+type DebitCreditNoteLine struct {
+	types.BaseEntity
+	NoteID      uuid.UUID `gorm:"type:uuid;not null;index" json:"noteId"`
+	AccountCode string    `gorm:"type:varchar(50);not null" json:"accountCode"`
+	Description string    `gorm:"type:varchar(255)" json:"description"`
+	AmountFC    float64   `gorm:"type:decimal(18,2);default:0" json:"amountFc"`
+	Amount      float64   `gorm:"type:decimal(18,2);not null" json:"amount"`
+}
+
+func (DebitCreditNoteLine) TableName() string { return "finance_note_lines" }
+
+// JournalFilter defines query filters for General Journal listing.
+type JournalFilter struct {
+	Page        int
+	PerPage     int
+	Search      string
+	JournalType string
+	Period      string
+	From        string
+	To          string
+	Status      string
+	SourceType  string
+	AccountID   *uuid.UUID
+}
+
+// CashVoucherFilter defines query filters for Cash/Bank vouchers.
+type CashVoucherFilter struct {
+	Type              string
+	Kind              string
+	Status            string
+	CashBankAccountID *uuid.UUID
+	SourceType        string
+	PartyType         string
+	From              string
+	To                string
+}
+
+// NoteFilter defines query filters for Debit/Credit notes.
+type NoteFilter struct {
+	Type      string
+	Status    string
+	PartyType string
+	From      string
+	To        string
+}
+
+// Optional extension interfaces (kept separate from FinanceRepository so existing
+// test fakes that embed nil FinanceRepository continue to pass untouched).
+
+type AccountLookupRepository interface {
+	GetAccountByCode(ctx context.Context, code string) (*Account, error)
+}
+
+type ExtendedJournalRepository interface {
+	ListJournalEntriesFiltered(ctx context.Context, f JournalFilter) ([]JournalEntry, int64, error)
+	ListPostedLinesFiltered(ctx context.Context, from, to string, accountIDs []uuid.UUID, partyType string, partyID *uuid.UUID, partyName string) ([]JournalLineDetail, error)
+	SumPostedByAccountExcludingType(ctx context.Context, from, to, excludeJournalType string) ([]JournalActualByAccount, error)
+	MarkJournalEntryReversed(ctx context.Context, originalID, reversalID uuid.UUID) error
+}
+
+type ExtendedCashVoucherRepository interface {
+	ListCashVouchersFiltered(ctx context.Context, f CashVoucherFilter) ([]CashVoucher, error)
+	ListCashVouchersBySource(ctx context.Context, sourceType string, sourceID uuid.UUID) ([]CashVoucher, error)
+	GetCashVoucherBySourceDoc(ctx context.Context, sourceDoc string) (*CashVoucher, error)
+	SaveCashVoucherFull(ctx context.Context, v *CashVoucher) error
+	DeleteCashVoucher(ctx context.Context, id uuid.UUID) error
+}
+
+type PeriodRepository interface {
+	GetAccountingPeriod(ctx context.Context, period string) (*AccountingPeriod, error)
+	GetCutoffPeriod(ctx context.Context) (*AccountingPeriod, error)
+	ListAccountingPeriods(ctx context.Context, year int) ([]AccountingPeriod, error)
+	UpsertAccountingPeriod(ctx context.Context, p *AccountingPeriod) error
+	CreateAccountingPeriodLog(ctx context.Context, l *AccountingPeriodLog) error
+	ListAccountingPeriodLogs(ctx context.Context, period string) ([]AccountingPeriodLog, error)
+	CountDraftDocsInPeriod(ctx context.Context, period string) (draftVouchers int64, draftNotes int64, draftTransfers int64, draftMemorials int64, err error)
+}
+
+type TransferRepository interface {
+	CreateTransfer(ctx context.Context, t *CashBankTransfer) error
+	UpdateTransfer(ctx context.Context, t *CashBankTransfer) error
+	GetTransferByID(ctx context.Context, id uuid.UUID) (*CashBankTransfer, error)
+	ListTransfers(ctx context.Context, status, from, to string) ([]CashBankTransfer, error)
+}
+
+type OtherPartyRepository interface {
+	CreateOtherParty(ctx context.Context, p *OtherParty) error
+	UpdateOtherParty(ctx context.Context, p *OtherParty) error
+	GetOtherPartyByID(ctx context.Context, id uuid.UUID) (*OtherParty, error)
+	ListOtherParties(ctx context.Context, search, category string) ([]OtherParty, error)
+	DeleteOtherParty(ctx context.Context, id uuid.UUID) error
+}
+
+type NoteRepository interface {
+	CreateNote(ctx context.Context, n *DebitCreditNote) error
+	UpdateNote(ctx context.Context, n *DebitCreditNote) error
+	GetNoteByID(ctx context.Context, id uuid.UUID) (*DebitCreditNote, error)
+	ListNotes(ctx context.Context, f NoteFilter) ([]DebitCreditNote, error)
 }
 
 type FinanceRepository interface {

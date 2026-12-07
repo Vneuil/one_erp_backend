@@ -46,6 +46,8 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	invoices.Get("/", h.ListPurchaseInvoices)
 	invoices.Get("/:id", h.GetPurchaseInvoiceByID)
 	invoices.Post("/:id/payments", h.RecordInvoicePayment)
+	invoices.Get("/:id/payments", h.ListInvoicePayments)
+	invoices.Post("/:id/payments/:voucherId/cancel", h.CancelInvoicePayment)
 
 	downPayments := procurement.Group("/down-payments")
 	downPayments.Post("/", h.CreateDownPayment)

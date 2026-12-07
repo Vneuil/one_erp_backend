@@ -2,10 +2,12 @@ package application
 
 import (
 	"fmt"
-	"github.com/divinecoid/one-backend/internal/shared/actor"
-	"github.com/divinecoid/one-backend/internal/shared/sod"
+	"math"
 	"strings"
 	"time"
+
+	"github.com/divinecoid/one-backend/internal/shared/actor"
+	"github.com/divinecoid/one-backend/internal/shared/sod"
 
 	"context"
 
@@ -27,6 +29,7 @@ type FinanceUseCase interface {
 	CreateJournalEntry(ctx context.Context, dto CreateJournalEntryDTO) (*JournalEntryResponseDTO, error)
 	GetJournalEntryByID(ctx context.Context, id uuid.UUID) (*JournalEntryResponseDTO, error)
 	ListJournalEntries(ctx context.Context, query types.PaginationQuery) ([]JournalEntryResponseDTO, types.PaginationMeta, error)
+	ListJournalEntriesFiltered(ctx context.Context, f domain.JournalFilter) ([]JournalEntryResponseDTO, types.PaginationMeta, error)
 	PostJournalEntry(ctx context.Context, id uuid.UUID) (*JournalEntryResponseDTO, error)
 	ReverseJournalEntry(ctx context.Context, id uuid.UUID) (*JournalEntryResponseDTO, error)
 
@@ -60,9 +63,35 @@ type FinanceUseCase interface {
 
 	// Cash vouchers (Penerimaan / Pengeluaran Kas dan Bank)
 	CreateCashVoucher(ctx context.Context, in CashVoucherInput) (*domain.CashVoucher, error)
+	UpdateCashVoucher(ctx context.Context, id uuid.UUID, in CashVoucherInput) (*domain.CashVoucher, error)
+	PostCashVoucher(ctx context.Context, id uuid.UUID) (*domain.CashVoucher, error)
+	DeleteDraftCashVoucher(ctx context.Context, id uuid.UUID) error
 	GetCashVoucher(ctx context.Context, id uuid.UUID) (*domain.CashVoucher, error)
 	VoidCashVoucher(ctx context.Context, id uuid.UUID, reason string) (*domain.CashVoucher, error)
 	ListCashVouchers(ctx context.Context, typ, from, to string) ([]domain.CashVoucher, error)
+	ListCashVouchersFiltered(ctx context.Context, f domain.CashVoucherFilter) ([]domain.CashVoucher, error)
+
+	// Cash & Bank transfers (Transfer Antar Rekening)
+	CreateTransfer(ctx context.Context, in CashBankTransferInput) (*domain.CashBankTransfer, error)
+	PostTransfer(ctx context.Context, id uuid.UUID) (*domain.CashBankTransfer, error)
+	VoidTransfer(ctx context.Context, id uuid.UUID, reason string) (*domain.CashBankTransfer, error)
+	GetTransfer(ctx context.Context, id uuid.UUID) (*domain.CashBankTransfer, error)
+	ListTransfers(ctx context.Context, status, from, to string) ([]domain.CashBankTransfer, error)
+
+	// Master Pihak Lain & Kartu Pihak
+	CreateOtherParty(ctx context.Context, in OtherPartyInput) (*domain.OtherParty, error)
+	UpdateOtherParty(ctx context.Context, id uuid.UUID, in OtherPartyInput) (*domain.OtherParty, error)
+	ListOtherParties(ctx context.Context, search, category string) ([]domain.OtherParty, error)
+	DeleteOtherParty(ctx context.Context, id uuid.UUID) error
+	GetPartyLedger(ctx context.Context, partyType string, partyID *uuid.UUID, partyName, from, to string) (*PartyLedgerDTO, error)
+
+	// Nota Debit & Kredit
+	CreateNote(ctx context.Context, in DebitCreditNoteInput) (*domain.DebitCreditNote, error)
+	UpdateNote(ctx context.Context, id uuid.UUID, in DebitCreditNoteInput) (*domain.DebitCreditNote, error)
+	PostNote(ctx context.Context, id uuid.UUID) (*domain.DebitCreditNote, error)
+	VoidNote(ctx context.Context, id uuid.UUID, reason string) (*domain.DebitCreditNote, error)
+	GetNote(ctx context.Context, id uuid.UUID) (*domain.DebitCreditNote, error)
+	ListNotes(ctx context.Context, f domain.NoteFilter) ([]domain.DebitCreditNote, error)
 
 	// Temporary cash advances (Kas Bon Sementara)
 	IssueTempAdvance(ctx context.Context, in TempAdvanceInput) (*domain.TempAdvance, error)
@@ -74,17 +103,27 @@ type FinanceUseCase interface {
 
 	// Statutory reports
 	GeneralLedger(ctx context.Context, accountID *uuid.UUID, from, to string) (*GeneralLedgerDTO, error)
+	GeneralLedgerFiltered(ctx context.Context, f GeneralLedgerFilter) (*GeneralLedgerDTO, error)
 	CashBook(ctx context.Context, accountCode, from, to string) (*GeneralLedgerDTO, error)
 	ExpenseBreakdown(ctx context.Context, from, to string) (*ExpenseBreakdownDTO, error)
 	NonOperating(ctx context.Context, from, to string) (*NonOperatingDTO, error)
 
 	// Reports
 	TrialBalance(ctx context.Context, asOf string) (*TrialBalanceDTO, error)
+	TrialBalancePeriod(ctx context.Context, from, to string, includeZero bool) (*TrialBalanceDTO, error)
 	Insights(ctx context.Context, from string) ([]Insight, error)
 	ProfitAndLoss(ctx context.Context, from, to string) (*ProfitLossDTO, error)
 	BalanceSheet(ctx context.Context, asOf string) (*BalanceSheetDTO, error)
 	CashFlow(ctx context.Context, from, to string) (*CashFlowDTO, error)
 	MemorialJournals(ctx context.Context, from, to string) ([]JournalEntryResponseDTO, error)
+
+	// Accounting periods (Tutup Buku)
+	ListPeriods(ctx context.Context, year int) ([]PeriodSummaryDTO, error)
+	ActivateCutoff(ctx context.Context, period string) (*domain.AccountingPeriod, error)
+	GetPeriodChecklist(ctx context.Context, period string) (*PeriodChecklistDTO, error)
+	ClosePeriod(ctx context.Context, period string, closeFiscalYear bool) (*domain.AccountingPeriod, error)
+	ReopenPeriod(ctx context.Context, period, reason string) (*domain.AccountingPeriod, error)
+	ListPeriodLogs(ctx context.Context, period string) ([]domain.AccountingPeriodLog, error)
 
 	RecordCapital(ctx context.Context, typ string, in CapitalInput) (*domain.CapitalTransaction, error)
 	ListCapital(ctx context.Context, typ, period string) ([]domain.CapitalTransaction, error)
@@ -110,12 +149,40 @@ type FinanceUseCase interface {
 	SeedInitialData(ctx context.Context) error
 }
 
-type financeUseCase struct {
-	repo domain.FinanceRepository
+type FinanceOption func(*financeUseCase)
+
+func WithReconciliationChecker(rc ReconciliationChecker) FinanceOption {
+	return func(uc *financeUseCase) { uc.reconChecker = rc }
 }
 
-func NewFinanceUseCase(repo domain.FinanceRepository) FinanceUseCase {
-	return &financeUseCase{repo: repo}
+func WithAccountResolver(r CashBankAccountResolver) FinanceOption {
+	return func(uc *financeUseCase) { uc.acctResolver = r }
+}
+
+func WithRateProvider(rp ExchangeRateProvider) FinanceOption {
+	return func(uc *financeUseCase) { uc.rateProvider = rp }
+}
+
+func WithInvoiceAdjuster(ia InvoiceAdjuster) FinanceOption {
+	return func(uc *financeUseCase) { uc.invoiceAdj = ia }
+}
+
+type financeUseCase struct {
+	repo         domain.FinanceRepository
+	reconChecker ReconciliationChecker
+	acctResolver CashBankAccountResolver
+	rateProvider ExchangeRateProvider
+	invoiceAdj   InvoiceAdjuster
+}
+
+func NewFinanceUseCase(repo domain.FinanceRepository, opts ...FinanceOption) FinanceUseCase {
+	uc := &financeUseCase{repo: repo}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(uc)
+		}
+	}
+	return uc
 }
 
 func (uc *financeUseCase) accountBalance(ctx context.Context, accountID uuid.UUID, accountType string) (float64, error) {
@@ -164,13 +231,31 @@ func (uc *financeUseCase) CreateAccount(ctx context.Context, dto CreateAccountDT
 		category = c
 	}
 
+	isCashBank := false
+	if dto.IsCashBank != nil {
+		isCashBank = *dto.IsCashBank
+	} else if dto.Type == "asset" && strings.HasPrefix(dto.Code, "10") && dto.Code != "1000" {
+		isCashBank = true
+	}
+	isHeader := false
+	if dto.IsHeader != nil {
+		isHeader = *dto.IsHeader
+	}
+	currency := strings.ToUpper(strings.TrimSpace(dto.Currency))
+	if currency == "" {
+		currency = "IDR"
+	}
+
 	a := &domain.Account{
-		Code:     dto.Code,
-		Name:     dto.Name,
-		Type:     dto.Type,
-		ParentID: dto.ParentID,
-		IsActive: isActive,
-		Category: category,
+		Code:       dto.Code,
+		Name:       dto.Name,
+		Type:       dto.Type,
+		ParentID:   dto.ParentID,
+		IsActive:   isActive,
+		IsCashBank: isCashBank,
+		IsHeader:   isHeader,
+		Currency:   currency,
+		Category:   category,
 	}
 
 	if err := uc.repo.CreateAccount(ctx, a); err != nil {
@@ -247,6 +332,15 @@ func (uc *financeUseCase) UpdateAccount(ctx context.Context, id uuid.UUID, dto C
 	if dto.IsActive != nil {
 		a.IsActive = *dto.IsActive
 	}
+	if dto.IsCashBank != nil {
+		a.IsCashBank = *dto.IsCashBank
+	}
+	if dto.IsHeader != nil {
+		a.IsHeader = *dto.IsHeader
+	}
+	if strings.TrimSpace(dto.Currency) != "" {
+		a.Currency = strings.ToUpper(strings.TrimSpace(dto.Currency))
+	}
 	if dto.Category != nil {
 		c, err := validCategory(*dto.Category)
 		if err != nil {
@@ -271,11 +365,30 @@ func (uc *financeUseCase) CreateJournalEntry(ctx context.Context, dto CreateJour
 		return nil, apperrors.NewBadRequest("A journal entry requires at least two lines")
 	}
 
+	accounts, err := uc.repo.ListAllAccounts(ctx)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load accounts")
+	}
+	byID := make(map[uuid.UUID]domain.Account, len(accounts))
+	for _, a := range accounts {
+		byID[a.ID] = a
+	}
+
 	var totalDebit, totalCredit float64
 	lines := make([]domain.JournalLine, len(dto.Lines))
 	for i, l := range dto.Lines {
 		if l.AccountID == uuid.Nil {
 			return nil, apperrors.NewBadRequest("Each journal line requires an accountId")
+		}
+		if acc, ok := byID[l.AccountID]; ok {
+			if acc.IsHeader {
+				return nil, apperrors.NewBadRequest(fmt.Sprintf("Akun %s (%s) adalah akun induk/header dan tidak dapat dijurnal", acc.Code, acc.Name))
+			}
+			if acc.Name != "" && !acc.IsActive {
+				return nil, apperrors.NewBadRequest(fmt.Sprintf("Akun %s (%s) sedang nonaktif", acc.Code, acc.Name))
+			}
+		} else if len(accounts) > 0 {
+			return nil, apperrors.NewBadRequest("Akun tidak ditemukan pada Daftar Akun")
 		}
 		if l.Debit < 0 || l.Credit < 0 {
 			return nil, apperrors.NewBadRequest("Debit and credit amounts cannot be negative")
@@ -283,46 +396,126 @@ func (uc *financeUseCase) CreateJournalEntry(ctx context.Context, dto CreateJour
 		if l.Debit > 0 && l.Credit > 0 {
 			return nil, apperrors.NewBadRequest("A journal line cannot have both debit and credit amounts")
 		}
+		curr := strings.ToUpper(strings.TrimSpace(l.Currency))
+		if curr == "" {
+			curr = "IDR"
+		}
+		rate := l.ExchangeRate
+		if rate <= 0 {
+			rate = 1
+		}
+		debitFC := l.DebitFC
+		creditFC := l.CreditFC
+		if debitFC == 0 && l.Debit > 0 && curr == "IDR" {
+			debitFC = l.Debit
+		}
+		if creditFC == 0 && l.Credit > 0 && curr == "IDR" {
+			creditFC = l.Credit
+		}
 		totalDebit += l.Debit
 		totalCredit += l.Credit
 		lines[i] = domain.JournalLine{
-			AccountID:   l.AccountID,
-			Debit:       l.Debit,
-			Credit:      l.Credit,
-			Description: l.Description,
+			AccountID:    l.AccountID,
+			Debit:        round2(l.Debit),
+			Credit:       round2(l.Credit),
+			Currency:     curr,
+			ExchangeRate: rate,
+			DebitFC:      round2(debitFC),
+			CreditFC:     round2(creditFC),
+			PartyType:    l.PartyType,
+			PartyID:      l.PartyID,
+			PartyName:    strings.TrimSpace(l.PartyName),
+			Description:  l.Description,
 		}
 	}
 
-	if totalDebit != totalCredit {
+	if math.Abs(totalDebit-totalCredit) > 0.005 {
 		return nil, apperrors.NewBadRequest(fmt.Sprintf("Total debit (%.2f) must equal total credit (%.2f)", totalDebit, totalCredit))
 	}
 
-	date := dto.Date
+	date := strings.TrimSpace(dto.Date)
 	if date == "" {
 		date = time.Now().Format("2006-01-02")
 	}
-	entryNumber := dto.EntryNumber
+	if !validDate(date) {
+		return nil, apperrors.NewBadRequest("Tanggal jurnal harus YYYY-MM-DD")
+	}
+
+	if dto.AutoPost {
+		if err := EnsurePeriodOpen(ctx, uc.repo, date); err != nil {
+			return nil, err
+		}
+	}
+
+	jType := strings.ToUpper(strings.TrimSpace(dto.JournalType))
+	if jType == "" {
+		jType = "JM"
+	}
+	entryNumber := strings.TrimSpace(dto.EntryNumber)
 	if entryNumber == "" {
 		var err error
-		entryNumber, err = docseq.Next(ctx, uc.repo, "JE", date)
+		entryNumber, err = docseq.Next(ctx, uc.repo, jType, date)
 		if err != nil {
 			return nil, apperrors.NewInternal(err, "Failed to generate journal entry number")
 		}
 	}
+	period := ""
+	if len(date) >= 7 {
+		period = date[:7]
+	}
+
+	status := "draft"
+	var postedAt *time.Time
+	var postedBy string
+	actorEmail := actor.EmailFrom(ctx)
+	if dto.AutoPost {
+		now := time.Now()
+		status = "posted"
+		postedAt = &now
+		postedBy = actorEmail
+	}
 
 	je := &domain.JournalEntry{
-		EntryNumber: entryNumber,
-		Date:        date,
-		Memo:        dto.Memo,
-		SourceDoc:   dto.SourceDoc,
-		Status:      "draft",
-		Lines:       lines,
+		EntryNumber:    entryNumber,
+		Date:           date,
+		Period:         period,
+		JournalType:    jType,
+		Memo:           dto.Memo,
+		SourceDoc:      dto.SourceDoc,
+		SourceType:     "manual",
+		Status:         status,
+		PostedAt:       postedAt,
+		PostedBy:       postedBy,
+		CreatedByEmail: actorEmail,
+		Lines:          lines,
 	}
 
 	if err := uc.repo.CreateJournalEntry(ctx, je); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to create journal entry")
 	}
-	return ToJournalEntryResponse(je), nil
+	return uc.enrichJournalResponse(ctx, je), nil
+}
+
+func (uc *financeUseCase) enrichJournalResponse(ctx context.Context, je *domain.JournalEntry) *JournalEntryResponseDTO {
+	dto := ToJournalEntryResponse(je)
+	if dto == nil || len(dto.Lines) == 0 {
+		return dto
+	}
+	accounts, err := uc.repo.ListAllAccounts(ctx)
+	if err != nil {
+		return dto
+	}
+	byID := make(map[uuid.UUID]domain.Account, len(accounts))
+	for _, a := range accounts {
+		byID[a.ID] = a
+	}
+	for i := range dto.Lines {
+		if a, ok := byID[dto.Lines[i].AccountID]; ok {
+			dto.Lines[i].AccountCode = a.Code
+			dto.Lines[i].AccountName = a.Name
+		}
+	}
+	return dto
 }
 
 func (uc *financeUseCase) GetJournalEntryByID(ctx context.Context, id uuid.UUID) (*JournalEntryResponseDTO, error) {
@@ -333,7 +526,7 @@ func (uc *financeUseCase) GetJournalEntryByID(ctx context.Context, id uuid.UUID)
 	if je == nil {
 		return nil, apperrors.NewNotFound("Journal entry not found")
 	}
-	return ToJournalEntryResponse(je), nil
+	return uc.enrichJournalResponse(ctx, je), nil
 }
 
 func (uc *financeUseCase) ListJournalEntries(ctx context.Context, query types.PaginationQuery) ([]JournalEntryResponseDTO, types.PaginationMeta, error) {
@@ -343,7 +536,49 @@ func (uc *financeUseCase) ListJournalEntries(ctx context.Context, query types.Pa
 		return nil, types.PaginationMeta{}, apperrors.NewInternal(err, "Failed to list journal entries")
 	}
 	meta := types.NewPaginationMeta(total, query.Page, query.PerPage)
-	return ToJournalEntryResponseList(entries), meta, nil
+	return uc.enrichJournalResponseList(ctx, entries), meta, nil
+}
+
+func (uc *financeUseCase) ListJournalEntriesFiltered(ctx context.Context, f domain.JournalFilter) ([]JournalEntryResponseDTO, types.PaginationMeta, error) {
+	if f.Page <= 0 {
+		f.Page = 1
+	}
+	if f.PerPage <= 0 {
+		f.PerPage = 20
+	}
+	if err := checkDateRange(f.From, f.To); err != nil {
+		return nil, types.PaginationMeta{}, err
+	}
+	if er, ok := uc.repo.(domain.ExtendedJournalRepository); ok {
+		entries, total, err := er.ListJournalEntriesFiltered(ctx, f)
+		if err != nil {
+			return nil, types.PaginationMeta{}, apperrors.NewInternal(err, "Failed to list journal entries")
+		}
+		meta := types.NewPaginationMeta(total, f.Page, f.PerPage)
+		return uc.enrichJournalResponseList(ctx, entries), meta, nil
+	}
+	return uc.ListJournalEntries(ctx, types.PaginationQuery{Page: f.Page, PerPage: f.PerPage, Search: f.Search})
+}
+
+func (uc *financeUseCase) enrichJournalResponseList(ctx context.Context, entries []domain.JournalEntry) []JournalEntryResponseDTO {
+	out := ToJournalEntryResponseList(entries)
+	accounts, err := uc.repo.ListAllAccounts(ctx)
+	if err != nil {
+		return out
+	}
+	byID := make(map[uuid.UUID]domain.Account, len(accounts))
+	for _, a := range accounts {
+		byID[a.ID] = a
+	}
+	for i := range out {
+		for j := range out[i].Lines {
+			if a, ok := byID[out[i].Lines[j].AccountID]; ok {
+				out[i].Lines[j].AccountCode = a.Code
+				out[i].Lines[j].AccountName = a.Name
+			}
+		}
+	}
+	return out
 }
 
 func (uc *financeUseCase) PostJournalEntry(ctx context.Context, id uuid.UUID) (*JournalEntryResponseDTO, error) {
@@ -357,21 +592,29 @@ func (uc *financeUseCase) PostJournalEntry(ctx context.Context, id uuid.UUID) (*
 	if je.Status == "posted" {
 		return nil, apperrors.NewConflict("Journal entry is already posted")
 	}
+	if err := EnsurePeriodOpen(ctx, uc.repo, je.Date); err != nil {
+		return nil, err
+	}
 
 	var totalDebit, totalCredit float64
 	for _, l := range je.Lines {
 		totalDebit += l.Debit
 		totalCredit += l.Credit
 	}
-	if totalDebit != totalCredit {
+	if math.Abs(totalDebit-totalCredit) > 0.005 {
 		return nil, apperrors.NewBadRequest("Cannot post an unbalanced journal entry")
 	}
 
-	if err := uc.repo.UpdateJournalEntryStatus(ctx, id, "posted"); err != nil {
-		return nil, apperrors.NewInternal(err, "Failed to post journal entry")
-	}
+	now := time.Now()
 	je.Status = "posted"
-	return ToJournalEntryResponse(je), nil
+	je.PostedAt = &now
+	je.PostedBy = actor.EmailFrom(ctx)
+	if err := uc.repo.UpdateJournalEntry(ctx, je); err != nil {
+		if err2 := uc.repo.UpdateJournalEntryStatus(ctx, id, "posted"); err2 != nil {
+			return nil, apperrors.NewInternal(err2, "Failed to post journal entry")
+		}
+	}
+	return uc.enrichJournalResponse(ctx, je), nil
 }
 
 // ReverseJournalEntry creates a new balancing journal entry that reverses a posted one.
@@ -387,30 +630,61 @@ func (uc *financeUseCase) ReverseJournalEntry(ctx context.Context, id uuid.UUID)
 	if original.Status != "posted" {
 		return nil, apperrors.NewBadRequest("Only posted journal entries can be reversed")
 	}
+	if original.ReversedByID != nil {
+		return nil, apperrors.NewConflict("Jurnal ini sudah pernah dibalik sebelumnya")
+	}
+	if original.ReversalOfID != nil {
+		return nil, apperrors.NewBadRequest("Jurnal pembalik tidak dapat dibalik ulang")
+	}
+
+	revDate := time.Now().Format("2006-01-02")
+	if err := EnsurePeriodOpen(ctx, uc.repo, revDate); err != nil {
+		return nil, err
+	}
 
 	lines := make([]domain.JournalLine, len(original.Lines))
 	for i, l := range original.Lines {
 		lines[i] = domain.JournalLine{
-			AccountID:   l.AccountID,
-			Debit:       l.Credit,
-			Credit:      l.Debit,
-			Description: fmt.Sprintf("Reversal of %s: %s", original.EntryNumber, l.Description),
+			AccountID:    l.AccountID,
+			Debit:        l.Credit,
+			Credit:       l.Debit,
+			Currency:     l.Currency,
+			ExchangeRate: l.ExchangeRate,
+			DebitFC:      l.CreditFC,
+			CreditFC:     l.DebitFC,
+			PartyType:    l.PartyType,
+			PartyID:      l.PartyID,
+			PartyName:    l.PartyName,
+			Description:  fmt.Sprintf("Reversal of %s: %s", original.EntryNumber, l.Description),
 		}
 	}
 
+	now := time.Now()
+	revOf := original.ID
+	actorEmail := actor.EmailFrom(ctx)
 	reversal := &domain.JournalEntry{
-		EntryNumber: fmt.Sprintf("%s-REV", original.EntryNumber),
-		Date:        time.Now().Format("2006-01-02"),
-		Memo:        fmt.Sprintf("Reversal of %s", original.EntryNumber),
-		SourceDoc:   original.EntryNumber,
-		Status:      "posted",
-		Lines:       lines,
+		EntryNumber:    fmt.Sprintf("%s-REV", original.EntryNumber),
+		Date:           revDate,
+		Period:         revDate[:7],
+		JournalType:    original.JournalType,
+		Memo:           fmt.Sprintf("Reversal of %s", original.EntryNumber),
+		SourceDoc:      original.EntryNumber,
+		SourceType:     "reversal",
+		ReversalOfID:   &revOf,
+		Status:         "posted",
+		PostedAt:       &now,
+		PostedBy:       actorEmail,
+		CreatedByEmail: actorEmail,
+		Lines:          lines,
 	}
 
 	if err := uc.repo.CreateJournalEntry(ctx, reversal); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to create reversing journal entry")
 	}
-	return ToJournalEntryResponse(reversal), nil
+	if er, ok := uc.repo.(domain.ExtendedJournalRepository); ok {
+		_ = er.MarkJournalEntryReversed(ctx, original.ID, reversal.ID)
+	}
+	return uc.enrichJournalResponse(ctx, reversal), nil
 }
 
 func (uc *financeUseCase) MemorialJournals(ctx context.Context, from, to string) ([]JournalEntryResponseDTO, error) {
@@ -496,13 +770,54 @@ func (uc *financeUseCase) RecordPayablePayment(ctx context.Context, id uuid.UUID
 	if p == nil {
 		return nil, apperrors.NewNotFound("Payable not found")
 	}
-	if p.SourceDoc != "" {
+	if p.SourceDoc != "" && !strings.HasPrefix(p.SourceDoc, "credit-note:") {
 		return nil, apperrors.NewConflict("This payable comes from a purchase invoice; record the payment on that invoice instead")
 	}
-	if dto.Amount > p.TotalInvoice-p.PaidAmount {
+	if dto.Amount > p.TotalInvoice-p.PaidAmount+0.005 {
 		return nil, apperrors.NewBadRequest("Payment amount exceeds outstanding balance")
 	}
-	p.PaidAmount += dto.Amount
+	payDate := strings.TrimSpace(dto.Date)
+	if payDate == "" {
+		payDate = time.Now().Format("2006-01-02")
+	}
+	if err := EnsurePeriodOpen(ctx, uc.repo, payDate); err != nil {
+		return nil, err
+	}
+
+	newPaid := round2(p.PaidAmount + dto.Amount)
+	sourceDoc := fmt.Sprintf("payable-payment:%s:%.2f", p.ID.String(), newPaid)
+	if dto.CashBankAccountID != nil && *dto.CashBankAccountID != uuid.Nil && uc.acctResolver != nil {
+		svc := NewCashBankService(uc.repo, uc.acctResolver, uc.rateProvider)
+		if _, err := svc.RecordFromSource(ctx, SourceCashBankInput{
+			Type:              "payment",
+			Date:              payDate,
+			CashBankAccountID: *dto.CashBankAccountID,
+			SourceDoc:         sourceDoc,
+			SourceType:        "payable",
+			SourceID:          p.ID,
+			SourceNo:          p.InvoiceNo,
+			PartyType:         "supplier",
+			PartyID:           p.SupplierID,
+			PartyName:         p.VendorName,
+			CounterAccount:    AccountPayable,
+			Description:       "Pelunasan hutang " + p.InvoiceNo,
+			PaymentMethod:     dto.PaymentMethod,
+			ReferenceNo:       dto.ReferenceNo,
+			AmountFC:          dto.Amount,
+			AmountIDR:         dto.AmountIDR,
+			ExchangeRate:      dto.ExchangeRate,
+			CounterAmountIDR:  dto.Amount,
+		}); err != nil {
+			return nil, err
+		}
+	} else {
+		_ = NewLedgerPoster(uc.repo).PostEntryOn(ctx, payDate, sourceDoc, "Pelunasan hutang "+p.InvoiceNo, []LedgerLine{
+			{AccountCode: AccountPayable, Debit: dto.Amount, PartyType: "supplier", PartyID: p.SupplierID, PartyName: p.VendorName, Description: p.InvoiceNo},
+			{AccountCode: AccountCash, Credit: dto.Amount, Description: p.VendorName},
+		})
+	}
+
+	p.PaidAmount = newPaid
 	p.Status = paymentStatus(p.TotalInvoice, p.PaidAmount, p.DueDate)
 	if err := uc.repo.UpdatePayable(ctx, p); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to record payment")
@@ -581,13 +896,54 @@ func (uc *financeUseCase) RecordReceivablePayment(ctx context.Context, id uuid.U
 	if r == nil {
 		return nil, apperrors.NewNotFound("Receivable not found")
 	}
-	if r.SourceDoc != "" {
+	if r.SourceDoc != "" && !strings.HasPrefix(r.SourceDoc, "debit-note:") {
 		return nil, apperrors.NewConflict("This receivable comes from a sales invoice; record the payment on that invoice instead")
 	}
-	if dto.Amount > r.TotalInvoice-r.PaidAmount {
+	if dto.Amount > r.TotalInvoice-r.PaidAmount+0.005 {
 		return nil, apperrors.NewBadRequest("Payment amount exceeds outstanding balance")
 	}
-	r.PaidAmount += dto.Amount
+	payDate := strings.TrimSpace(dto.Date)
+	if payDate == "" {
+		payDate = time.Now().Format("2006-01-02")
+	}
+	if err := EnsurePeriodOpen(ctx, uc.repo, payDate); err != nil {
+		return nil, err
+	}
+
+	newPaid := round2(r.PaidAmount + dto.Amount)
+	sourceDoc := fmt.Sprintf("receivable-payment:%s:%.2f", r.ID.String(), newPaid)
+	if dto.CashBankAccountID != nil && *dto.CashBankAccountID != uuid.Nil && uc.acctResolver != nil {
+		svc := NewCashBankService(uc.repo, uc.acctResolver, uc.rateProvider)
+		if _, err := svc.RecordFromSource(ctx, SourceCashBankInput{
+			Type:              "receipt",
+			Date:              payDate,
+			CashBankAccountID: *dto.CashBankAccountID,
+			SourceDoc:         sourceDoc,
+			SourceType:        "receivable",
+			SourceID:          r.ID,
+			SourceNo:          r.InvoiceNo,
+			PartyType:         "customer",
+			PartyID:           r.CustomerID,
+			PartyName:         r.CustomerName,
+			CounterAccount:    AccountReceivble,
+			Description:       "Pelunasan piutang " + r.InvoiceNo,
+			PaymentMethod:     dto.PaymentMethod,
+			ReferenceNo:       dto.ReferenceNo,
+			AmountFC:          dto.Amount,
+			AmountIDR:         dto.AmountIDR,
+			ExchangeRate:      dto.ExchangeRate,
+			CounterAmountIDR:  dto.Amount,
+		}); err != nil {
+			return nil, err
+		}
+	} else {
+		_ = NewLedgerPoster(uc.repo).PostEntryOn(ctx, payDate, sourceDoc, "Pelunasan piutang "+r.InvoiceNo, []LedgerLine{
+			{AccountCode: AccountCash, Debit: dto.Amount, Description: r.InvoiceNo},
+			{AccountCode: AccountReceivble, Credit: dto.Amount, PartyType: "customer", PartyID: r.CustomerID, PartyName: r.CustomerName, Description: r.CustomerName},
+		})
+	}
+
+	r.PaidAmount = newPaid
 	r.Status = paymentStatus(r.TotalInvoice, r.PaidAmount, r.DueDate)
 	if err := uc.repo.UpdateReceivable(ctx, r); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to record payment")
@@ -897,7 +1253,12 @@ func (uc *financeUseCase) budgetActual(ctx context.Context, b *domain.Budget) (f
 	}
 	to := periodStart.AddDate(0, 1, -1).Format("2006-01-02")
 
-	sums, err := uc.repo.SumPostedByAccount(ctx, from, to)
+	var sums []domain.JournalActualByAccount
+	if er, ok := uc.repo.(domain.ExtendedJournalRepository); ok {
+		sums, err = er.SumPostedByAccountExcludingType(ctx, from, to, "CL")
+	} else {
+		sums, err = uc.repo.SumPostedByAccount(ctx, from, to)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -932,55 +1293,144 @@ func (uc *financeUseCase) ListBudgets(ctx context.Context, query types.Paginatio
 // Reports
 
 func (uc *financeUseCase) TrialBalance(ctx context.Context, asOf string) (*TrialBalanceDTO, error) {
+	return uc.TrialBalancePeriod(ctx, "", asOf, false)
+}
+
+func (uc *financeUseCase) TrialBalancePeriod(ctx context.Context, from, to string, includeZero bool) (*TrialBalanceDTO, error) {
+	if err := checkDateRange(from, to); err != nil {
+		return nil, err
+	}
 	accounts, err := uc.repo.ListAllAccounts(ctx)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to list accounts")
 	}
-	sums, err := uc.repo.SumPostedByAccount(ctx, "", asOf)
+
+	var openSums []domain.JournalActualByAccount
+	if from != "" {
+		prevDay := prevDateString(from)
+		openSums, err = uc.repo.SumPostedByAccount(ctx, "", prevDay)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to compute opening totals")
+		}
+	}
+	openByID := make(map[uuid.UUID]domain.JournalActualByAccount, len(openSums))
+	for _, s := range openSums {
+		openByID[s.AccountID] = s
+	}
+
+	var mutSums []domain.JournalActualByAccount
+	if from != "" {
+		if er, ok := uc.repo.(domain.ExtendedJournalRepository); ok {
+			mutSums, err = er.SumPostedByAccountExcludingType(ctx, from, to, "CL")
+		} else {
+			mutSums, err = uc.repo.SumPostedByAccount(ctx, from, to)
+		}
+	} else {
+		mutSums, err = uc.repo.SumPostedByAccount(ctx, "", to)
+	}
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to compute posted totals")
 	}
-	sumByID := make(map[uuid.UUID]domain.JournalActualByAccount, len(sums))
-	for _, s := range sums {
-		sumByID[s.AccountID] = s
+	mutByID := make(map[uuid.UUID]domain.JournalActualByAccount, len(mutSums))
+	for _, s := range mutSums {
+		mutByID[s.AccountID] = s
+	}
+
+	splitNorm := func(accType string, dr, cr float64) (outDr, outCr float64) {
+		net := round2(dr - cr)
+		if accType == "asset" || accType == "expense" {
+			if net >= 0 {
+				return net, 0
+			}
+			return 0, -net
+		}
+		if net <= 0 {
+			return 0, -net
+		}
+		return net, 0
 	}
 
 	var lines []TrialBalanceLineDTO
-	var totalDebit, totalCredit float64
+	var totOpenDr, totOpenCr, totMutDr, totMutCr, totCloseDr, totCloseCr float64
 	for _, a := range accounts {
-		s, ok := sumByID[a.ID]
-		if !ok {
+		op := openByID[a.ID]
+		mu := mutByID[a.ID]
+		hasActivity := (op.TotalDebit != 0 || op.TotalCredit != 0 || mu.TotalDebit != 0 || mu.TotalCredit != 0)
+		if !hasActivity && !includeZero {
 			continue
 		}
-		var debit, credit float64
-		net := s.TotalDebit - s.TotalCredit
-		if a.Type == "asset" || a.Type == "expense" {
-			if net >= 0 {
-				debit = net
-			} else {
-				credit = -net
-			}
+		if a.IsHeader && !hasActivity {
+			continue
+		}
+
+		openDr, openCr := splitNorm(a.Type, op.TotalDebit, op.TotalCredit)
+		mutDr := round2(mu.TotalDebit)
+		mutCr := round2(mu.TotalCredit)
+
+		var closeDr, closeCr float64
+		if from != "" {
+			closeDr, closeCr = splitNorm(a.Type, op.TotalDebit+mu.TotalDebit, op.TotalCredit+mu.TotalCredit)
 		} else {
-			if net <= 0 {
-				credit = -net
-			} else {
-				debit = net
-			}
+			closeDr, closeCr = splitNorm(a.Type, mu.TotalDebit, mu.TotalCredit)
+			mutDr, mutCr = closeDr, closeCr
 		}
-		if debit == 0 && credit == 0 {
+
+		if !includeZero && openDr == 0 && openCr == 0 && mutDr == 0 && mutCr == 0 && closeDr == 0 && closeCr == 0 {
 			continue
 		}
-		totalDebit += debit
-		totalCredit += credit
+		totOpenDr += openDr
+		totOpenCr += openCr
+		totMutDr += mutDr
+		totMutCr += mutCr
+		totCloseDr += closeDr
+		totCloseCr += closeCr
+
 		lines = append(lines, TrialBalanceLineDTO{
-			AccountID: a.ID, AccountCode: a.Code, AccountName: a.Name, Debit: debit, Credit: credit,
+			AccountID:      a.ID,
+			AccountCode:    a.Code,
+			AccountName:    a.Name,
+			AccountType:    a.Type,
+			OpeningDebit:   openDr,
+			OpeningCredit:  openCr,
+			MutationDebit:  mutDr,
+			MutationCredit: mutCr,
+			ClosingDebit:   closeDr,
+			ClosingCredit:  closeCr,
+			Debit:          closeDr,
+			Credit:         closeCr,
 		})
 	}
 
+	asOf := to
 	if asOf == "" {
 		asOf = time.Now().Format("2006-01-02")
 	}
-	return &TrialBalanceDTO{AsOf: asOf, Lines: lines, TotalDebit: totalDebit, TotalCredit: totalCredit}, nil
+	totOpenDr, totOpenCr = round2(totOpenDr), round2(totOpenCr)
+	totMutDr, totMutCr = round2(totMutDr), round2(totMutCr)
+	totCloseDr, totCloseCr = round2(totCloseDr), round2(totCloseCr)
+	return &TrialBalanceDTO{
+		From:                from,
+		To:                  to,
+		AsOf:                asOf,
+		Lines:               lines,
+		TotalOpeningDebit:   totOpenDr,
+		TotalOpeningCredit:  totOpenCr,
+		TotalMutationDebit:  totMutDr,
+		TotalMutationCredit: totMutCr,
+		TotalClosingDebit:   totCloseDr,
+		TotalClosingCredit:  totCloseCr,
+		TotalDebit:          totCloseDr,
+		TotalCredit:         totCloseCr,
+		IsBalanced:          math.Abs(totCloseDr-totCloseCr) <= 0.01,
+	}, nil
+}
+
+func prevDateString(dateStr string) string {
+	t, err := time.Parse("2006-01-02", dateStr)
+	if err != nil {
+		return dateStr
+	}
+	return t.AddDate(0, 0, -1).Format("2006-01-02")
 }
 
 func (uc *financeUseCase) ProfitAndLoss(ctx context.Context, from, to string) (*ProfitLossDTO, error) {
@@ -988,7 +1438,12 @@ func (uc *financeUseCase) ProfitAndLoss(ctx context.Context, from, to string) (*
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to list accounts")
 	}
-	sums, err := uc.repo.SumPostedByAccount(ctx, from, to)
+	var sums []domain.JournalActualByAccount
+	if er, ok := uc.repo.(domain.ExtendedJournalRepository); ok {
+		sums, err = er.SumPostedByAccountExcludingType(ctx, from, to, "CL")
+	} else {
+		sums, err = uc.repo.SumPostedByAccount(ctx, from, to)
+	}
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to compute posted totals")
 	}
@@ -1070,7 +1525,7 @@ func (uc *financeUseCase) BalanceSheet(ctx context.Context, asOf string) (*Balan
 
 // isCashAccount reports whether an account holds cash or bank balances.
 func isCashAccount(a domain.Account) bool {
-	return a.Type == "asset" && strings.HasPrefix(a.Code, "10")
+	return (a.IsCashBank || (a.Type == "asset" && strings.HasPrefix(a.Code, "10"))) && !a.IsHeader
 }
 
 func (uc *financeUseCase) CashFlow(ctx context.Context, from, to string) (*CashFlowDTO, error) {
@@ -1088,7 +1543,12 @@ func (uc *financeUseCase) CashFlow(ctx context.Context, from, to string) (*CashF
 		}
 	}
 
-	sums, err := uc.repo.SumPostedByAccount(ctx, from, to)
+	var sums []domain.JournalActualByAccount
+	if er, ok := uc.repo.(domain.ExtendedJournalRepository); ok {
+		sums, err = er.SumPostedByAccountExcludingType(ctx, from, to, "CL")
+	} else {
+		sums, err = uc.repo.SumPostedByAccount(ctx, from, to)
+	}
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to compute posted totals")
 	}
@@ -1113,6 +1573,18 @@ func (uc *financeUseCase) CashFlow(ctx context.Context, from, to string) (*CashF
 
 // SeedInitialData populates a minimal chart of accounts on first boot
 func (uc *financeUseCase) SeedInitialData(ctx context.Context) error {
+	if pr, ok := uc.repo.(domain.PeriodRepository); ok {
+		existingP, _ := pr.GetAccountingPeriod(ctx, DefaultCutoffPeriod)
+		if existingP == nil {
+			_ = pr.UpsertAccountingPeriod(ctx, &domain.AccountingPeriod{
+				Period:        DefaultCutoffPeriod,
+				FiscalYear:    2026,
+				Status:        "open",
+				IsCutoffStart: false,
+			})
+		}
+	}
+
 	count, err := uc.repo.CountAccounts(ctx)
 	if err != nil {
 		return err
@@ -1121,8 +1593,9 @@ func (uc *financeUseCase) SeedInitialData(ctx context.Context) error {
 		return nil
 	}
 
+	tVal := true
 	accounts := []CreateAccountDTO{
-		{Code: "1000", Name: "Cash and Cash Equivalents", Type: "asset"},
+		{Code: "1000", Name: "Cash and Cash Equivalents", Type: "asset", IsCashBank: &tVal},
 		{Code: "1100", Name: "Accounts Receivable", Type: "asset"},
 		{Code: "1200", Name: "Inventory", Type: "asset"},
 		{Code: "1300", Name: "Supplier Advances", Type: "asset"},

@@ -6,7 +6,10 @@ import (
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
 	"github.com/divinecoid/one-backend/internal/foundation/tenantctx"
+	bankingInfra "github.com/divinecoid/one-backend/internal/modules/banking/infrastructure"
+	currencyInfra "github.com/divinecoid/one-backend/internal/modules/currency/infrastructure"
 	"github.com/divinecoid/one-backend/internal/modules/finance/application"
+	"github.com/divinecoid/one-backend/internal/modules/finance/domain"
 	"github.com/divinecoid/one-backend/internal/modules/finance/infrastructure"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/divinecoid/one-backend/internal/shared/types"
@@ -37,7 +40,13 @@ func (h *Handler) resolve(c *fiber.Ctx) (application.FinanceUseCase, error) {
 		return nil, apperrors.NewBadRequest("No active company. Please select or provision a company first.")
 	}
 	repo := infrastructure.NewFinanceRepository(tenantDB)
-	return application.NewFinanceUseCase(repo), nil
+	return application.NewFinanceUseCase(
+		repo,
+		application.WithReconciliationChecker(bankingInfra.NewReconciliationChecker(tenantDB)),
+		application.WithAccountResolver(bankingInfra.NewCashBankAccountResolver(tenantDB)),
+		application.WithRateProvider(currencyInfra.NewExchangeRateProvider(tenantDB)),
+		application.WithInvoiceAdjuster(newInvoiceAdjuster(tenantDB, repo)),
+	), nil
 }
 
 // ctx returns the request context with the active Tenant ID (see
@@ -168,7 +177,29 @@ func (h *Handler) ListJournalEntries(c *fiber.Ctx) error {
 	if err := c.QueryParser(&query); err != nil {
 		return apperrors.NewBadRequest("Invalid query parameters")
 	}
-	items, meta, err := uc.ListJournalEntries(h.ctx(c), query)
+	query.SetDefaults()
+
+	var accountID *uuid.UUID
+	if raw := c.Query("accountId"); raw != "" {
+		parsed, err := uuid.Parse(raw)
+		if err != nil {
+			return apperrors.NewBadRequest("Invalid accountId format")
+		}
+		accountID = &parsed
+	}
+
+	items, meta, err := uc.ListJournalEntriesFiltered(h.ctx(c), domain.JournalFilter{
+		Page:        query.Page,
+		PerPage:     query.PerPage,
+		Search:      query.Search,
+		JournalType: c.Query("journalType"),
+		Period:      c.Query("period"),
+		From:        c.Query("from"),
+		To:          c.Query("to"),
+		Status:      c.Query("status"),
+		SourceType:  c.Query("sourceType"),
+		AccountID:   accountID,
+	})
 	if err != nil {
 		return err
 	}
@@ -576,7 +607,14 @@ func (h *Handler) TrialBalance(c *fiber.Ctx) error {
 		return err
 	}
 
-	report, err := uc.TrialBalance(h.ctx(c), c.Query("asOf"))
+	from := c.Query("from")
+	to := c.Query("to")
+	if to == "" {
+		to = c.Query("asOf")
+	}
+	includeZero := c.Query("includeZero") == "true"
+
+	report, err := uc.TrialBalancePeriod(h.ctx(c), from, to, includeZero)
 	if err != nil {
 		return err
 	}
@@ -780,7 +818,24 @@ func (h *Handler) ListCashVouchers(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	v, err := uc.ListCashVouchers(h.ctx(c), c.Query("type"), c.Query("from"), c.Query("to"))
+	var cbID *uuid.UUID
+	if raw := c.Query("cashBankAccountId"); raw != "" {
+		parsed, err := uuid.Parse(raw)
+		if err != nil {
+			return apperrors.NewBadRequest("Invalid cashBankAccountId format")
+		}
+		cbID = &parsed
+	}
+	v, err := uc.ListCashVouchersFiltered(h.ctx(c), domain.CashVoucherFilter{
+		Type:              c.Query("type"),
+		Kind:              c.Query("kind"),
+		Status:            c.Query("status"),
+		CashBankAccountID: cbID,
+		SourceType:        c.Query("sourceType"),
+		PartyType:         c.Query("partyType"),
+		From:              c.Query("from"),
+		To:                c.Query("to"),
+	})
 	if err != nil {
 		return err
 	}
@@ -896,7 +951,30 @@ func (h *Handler) GeneralLedger(c *fiber.Ctx) error {
 		}
 		accountID = &id
 	}
-	report, err := uc.GeneralLedger(h.ctx(c), accountID, c.Query("from"), c.Query("to"))
+	var cbID *uuid.UUID
+	if raw := c.Query("cashBankAccountId"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return apperrors.NewBadRequest("Invalid cashBankAccountId format")
+		}
+		cbID = &id
+	}
+	var partyID *uuid.UUID
+	if raw := c.Query("partyId"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return apperrors.NewBadRequest("Invalid partyId format")
+		}
+		partyID = &id
+	}
+	report, err := uc.GeneralLedgerFiltered(h.ctx(c), application.GeneralLedgerFilter{
+		AccountID:         accountID,
+		CashBankAccountID: cbID,
+		PartyType:         c.Query("partyType"),
+		PartyID:           partyID,
+		From:              c.Query("from"),
+		To:                c.Query("to"),
+	})
 	if err != nil {
 		return err
 	}

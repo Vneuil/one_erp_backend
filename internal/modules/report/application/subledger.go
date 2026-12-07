@@ -7,6 +7,7 @@ import (
 	"time"
 
 	financeApp "github.com/divinecoid/one-backend/internal/modules/finance/application"
+	financeDomain "github.com/divinecoid/one-backend/internal/modules/finance/domain"
 	financeInfra "github.com/divinecoid/one-backend/internal/modules/finance/infrastructure"
 	procApp "github.com/divinecoid/one-backend/internal/modules/procurement/application"
 	salesApp "github.com/divinecoid/one-backend/internal/modules/sales/application"
@@ -36,6 +37,8 @@ type partyDoc struct {
 type partyPayment struct {
 	Date      string
 	SourceDoc string
+	DocNo     string
+	Party     string
 	Amount    float64
 }
 
@@ -78,11 +81,20 @@ func partyEntries(docs []partyDoc, pays []partyPayment, kind partyKind) map[stri
 	pk := func(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
 
 	for _, p := range pays {
-		id := strings.TrimPrefix(p.SourceDoc, kind.paymentPrefix)
-		if i := strings.Index(id, ":"); i >= 0 {
-			id = id[:i]
+		var doc partyDoc
+		var ok bool
+		if strings.HasPrefix(p.SourceDoc, kind.paymentPrefix) {
+			id := strings.TrimPrefix(p.SourceDoc, kind.paymentPrefix)
+			if i := strings.Index(id, ":"); i >= 0 {
+				id = id[:i]
+			}
+			doc, ok = byKey[kind.invoicePrefix+id]
+		} else if strings.HasPrefix(p.SourceDoc, "credit-note:") || strings.HasPrefix(p.SourceDoc, "debit-note:") {
+			// Standalone Credit Note (customer) or Debit Note (supplier) reducing party balance
+			out[pk(p.Party)] = append(out[pk(p.Party)], ledgerEntry{Date: p.Date, Type: "payment", Reference: p.DocNo,
+				Description: "Nota " + p.DocNo, Payment: p.Amount, docKey: p.SourceDoc})
+			continue
 		}
-		doc, ok := byKey[kind.invoicePrefix+id]
 		if !ok {
 			continue
 		}
@@ -296,6 +308,40 @@ func (q *ReportQuery) loadParty(ctx context.Context, receivable bool, to string)
 			}
 			if amount > 0 {
 				pays = append(pays, partyPayment{Date: l.Date, SourceDoc: l.SourceDoc, Amount: amount})
+			}
+		}
+	}
+	// Also include posted standalone reducing Debit/Credit notes (Customer Credit Notes, Supplier Debit Notes).
+	if q.db != nil && q.db.Migrator().HasTable(&financeDomain.DebitCreditNote{}) {
+		var notes []financeDomain.DebitCreditNote
+		noteType := "credit"
+		partyType := "customer"
+		if !receivable {
+			noteType = "debit"
+			partyType = "supplier"
+		}
+		if err := q.db.WithContext(ctx).
+			Where("status = ? AND type = ? AND party_type = ? AND ref_invoice_id IS NULL", "posted", noteType, partyType).
+			Find(&notes).Error; err == nil {
+			for _, n := range notes {
+				if to != "" && n.Date > to {
+					continue
+				}
+				k := strings.ToLower(strings.TrimSpace(n.PartyName))
+				if _, ok := names[k]; !ok {
+					names[k] = strings.TrimSpace(n.PartyName)
+				}
+				prefix := financeApp.CreditNoteSourcePrefix
+				if noteType == "debit" {
+					prefix = financeApp.DebitNoteSourcePrefix
+				}
+				pays = append(pays, partyPayment{
+					Date:      n.Date,
+					SourceDoc: prefix + n.ID.String(),
+					DocNo:     n.Number,
+					Party:     n.PartyName,
+					Amount:    n.Total,
+				})
 			}
 		}
 	}

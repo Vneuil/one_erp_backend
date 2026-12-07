@@ -95,6 +95,11 @@ func (uc *salesUseCase) CreateSalesReturn(ctx context.Context, dto CreateSalesRe
 	if returnDate == "" {
 		returnDate = time.Now().Format("2006-01-02")
 	}
+	if pg, ok := uc.ledger.(financeApp.PeriodGuard); ok {
+		if err := pg.EnsureOpen(ctx, returnDate); err != nil {
+			return nil, err
+		}
+	}
 
 	shipped := map[uuid.UUID]float64{}
 	for _, l := range delivery.Lines {

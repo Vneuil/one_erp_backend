@@ -38,7 +38,7 @@ func ClassifyAccount(a domain.Account) string {
 	}
 	switch a.Type {
 	case "revenue":
-		if a.Code == AccountOtherIncome {
+		if a.Code == AccountOtherIncome || a.Code == AccountFXGain {
 			return CategoryNonOperating
 		}
 	case "expense":
@@ -47,7 +47,7 @@ func ClassifyAccount(a domain.Account) string {
 			return CategoryCOGS
 		case AccountDeliveryExpense:
 			return CategoryMarketing
-		case AccountRounding, AccountDisposalLoss:
+		case AccountRounding, AccountDisposalLoss, AccountFXLoss:
 			return CategoryNonOperating
 		default:
 			return CategoryAdminGeneral
@@ -74,26 +74,51 @@ func checkDateRange(from, to string) error {
 // General ledger / cash book
 
 type LedgerLineDTO struct {
-	Date        string  `json:"date"`
-	EntryNumber string  `json:"entryNumber"`
-	Memo        string  `json:"memo"`
-	Description string  `json:"description"`
-	SourceDoc   string  `json:"sourceDoc"`
-	Debit       float64 `json:"debit"`
-	Credit      float64 `json:"credit"`
-	Balance     float64 `json:"balance"`
+	JournalEntryID uuid.UUID  `json:"journalEntryId,omitempty"`
+	Date           string     `json:"date"`
+	EntryNumber    string     `json:"entryNumber"`
+	JournalType    string     `json:"journalType,omitempty"`
+	Memo           string     `json:"memo"`
+	Description    string     `json:"description"`
+	SourceDoc      string     `json:"sourceDoc"`
+	SourceType     string     `json:"sourceType,omitempty"`
+	SourceID       *uuid.UUID `json:"sourceId,omitempty"`
+	Currency       string     `json:"currency,omitempty"`
+	ExchangeRate   float64    `json:"exchangeRate,omitempty"`
+	Debit          float64    `json:"debit"`
+	Credit         float64    `json:"credit"`
+	Balance        float64    `json:"balance"`
+	DebitFC        float64    `json:"debitFc,omitempty"`
+	CreditFC       float64    `json:"creditFc,omitempty"`
+	BalanceFC      float64    `json:"balanceFc,omitempty"`
+	PartyName      string     `json:"partyName,omitempty"`
 }
 
 type LedgerAccountDTO struct {
-	AccountID   uuid.UUID       `json:"accountId"`
-	Code        string          `json:"code"`
-	Name        string          `json:"name"`
-	Type        string          `json:"type"`
-	Opening     float64         `json:"openingBalance"`
-	Lines       []LedgerLineDTO `json:"lines"`
-	TotalDebit  float64         `json:"totalDebit"`
-	TotalCredit float64         `json:"totalCredit"`
-	Closing     float64         `json:"closingBalance"`
+	AccountID     uuid.UUID       `json:"accountId"`
+	Code          string          `json:"code"`
+	Name          string          `json:"name"`
+	Type          string          `json:"type"`
+	Currency      string          `json:"currency"`
+	IsCashBank    bool            `json:"isCashBank"`
+	Opening       float64         `json:"openingBalance"`
+	OpeningFC     float64         `json:"openingBalanceFc,omitempty"`
+	Lines         []LedgerLineDTO `json:"lines"`
+	TotalDebit    float64         `json:"totalDebit"`
+	TotalCredit   float64         `json:"totalCredit"`
+	Closing       float64         `json:"closingBalance"`
+	TotalDebitFC  float64         `json:"totalDebitFc,omitempty"`
+	TotalCreditFC float64         `json:"totalCreditFc,omitempty"`
+	ClosingFC     float64         `json:"closingBalanceFc,omitempty"`
+}
+
+type GeneralLedgerFilter struct {
+	AccountID         *uuid.UUID
+	CashBankAccountID *uuid.UUID
+	PartyType         string
+	PartyID           *uuid.UUID
+	From              string
+	To                string
 }
 
 // CashBookDayDTO summarises one day across the selected cash/bank accounts.
@@ -116,35 +141,90 @@ type GeneralLedgerDTO struct {
 // for the given accounts. Accounts with neither opening balance nor activity
 // in the range are left out.
 func (uc *financeUseCase) buildLedger(ctx context.Context, accounts []domain.Account, from, to string) (*GeneralLedgerDTO, error) {
+	return uc.buildLedgerFiltered(ctx, accounts, from, to, "", nil)
+}
+
+func (uc *financeUseCase) buildLedgerFiltered(ctx context.Context, accounts []domain.Account, from, to, partyType string, partyID *uuid.UUID) (*GeneralLedgerDTO, error) {
 	ids := make([]uuid.UUID, 0, len(accounts))
 	byID := make(map[uuid.UUID]domain.Account, len(accounts))
+	hasForeign := false
 	for _, a := range accounts {
 		ids = append(ids, a.ID)
 		byID[a.ID] = a
+		if a.Currency != "" && a.Currency != "IDR" {
+			hasForeign = true
+		}
 	}
 
 	opening := map[uuid.UUID]float64{}
+	openingFC := map[uuid.UUID]float64{}
 	if from != "" {
 		start, _ := time.Parse("2006-01-02", from)
 		prior := start.AddDate(0, 0, -1).Format("2006-01-02")
-		sums, err := uc.repo.SumPostedByAccount(ctx, "", prior)
-		if err != nil {
-			return nil, apperrors.NewInternal(err, "Failed to compute opening balances")
-		}
-		for _, s := range sums {
-			a, ok := byID[s.AccountID]
-			if !ok {
-				continue
+		if hasForeign || partyType != "" || (partyID != nil && *partyID != uuid.Nil) {
+			var priorLines []domain.JournalLineDetail
+			var err error
+			if er, ok := uc.repo.(domain.ExtendedJournalRepository); ok {
+				priorLines, err = er.ListPostedLinesFiltered(ctx, "", prior, ids, partyType, partyID, "")
+			} else {
+				priorLines, err = uc.repo.ListPostedLines(ctx, "", prior, ids)
 			}
-			net := s.TotalDebit - s.TotalCredit
-			if !debitNormal(a.Type) {
-				net = -net
+			if err != nil {
+				return nil, apperrors.NewInternal(err, "Failed to compute opening balances")
 			}
-			opening[s.AccountID] = net
+			for _, ln := range priorLines {
+				a, ok := byID[ln.AccountID]
+				if !ok {
+					continue
+				}
+				net := ln.Debit - ln.Credit
+				dFC := ln.DebitFC
+				if dFC == 0 && ln.Debit > 0 && (a.Currency == "" || a.Currency == "IDR") {
+					dFC = ln.Debit
+				}
+				cFC := ln.CreditFC
+				if cFC == 0 && ln.Credit > 0 && (a.Currency == "" || a.Currency == "IDR") {
+					cFC = ln.Credit
+				}
+				netFC := dFC - cFC
+				if !debitNormal(a.Type) {
+					net = -net
+					netFC = -netFC
+				}
+				opening[ln.AccountID] += net
+				openingFC[ln.AccountID] += netFC
+			}
+		} else {
+			sums, err := uc.repo.SumPostedByAccount(ctx, "", prior)
+			if err != nil {
+				return nil, apperrors.NewInternal(err, "Failed to compute opening balances")
+			}
+			for _, s := range sums {
+				a, ok := byID[s.AccountID]
+				if !ok {
+					continue
+				}
+				net := s.TotalDebit - s.TotalCredit
+				if !debitNormal(a.Type) {
+					net = -net
+				}
+				opening[s.AccountID] = net
+				openingFC[s.AccountID] = net
+			}
 		}
 	}
 
-	lines, err := uc.repo.ListPostedLines(ctx, from, to, ids)
+	var lines []domain.JournalLineDetail
+	var err error
+	if (partyType != "" || (partyID != nil && *partyID != uuid.Nil)) {
+		if er, ok := uc.repo.(domain.ExtendedJournalRepository); ok {
+			lines, err = er.ListPostedLinesFiltered(ctx, from, to, ids, partyType, partyID, "")
+		} else {
+			lines, err = uc.repo.ListPostedLines(ctx, from, to, ids)
+		}
+	} else {
+		lines, err = uc.repo.ListPostedLines(ctx, from, to, ids)
+	}
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to load journal lines")
 	}
@@ -155,14 +235,34 @@ func (uc *financeUseCase) buildLedger(ctx context.Context, accounts []domain.Acc
 		if l, ok := ledgers[a.ID]; ok {
 			return l
 		}
-		l := &LedgerAccountDTO{AccountID: a.ID, Code: a.Code, Name: a.Name, Type: a.Type,
-			Opening: round2(opening[a.ID]), Closing: round2(opening[a.ID]), Lines: []LedgerLineDTO{}}
+		curr := a.Currency
+		if curr == "" {
+			curr = "IDR"
+		}
+		opIDR := round2(opening[a.ID])
+		opFC := round2(openingFC[a.ID])
+		if curr == "IDR" {
+			opFC = opIDR
+		}
+		l := &LedgerAccountDTO{
+			AccountID:  a.ID,
+			Code:       a.Code,
+			Name:       a.Name,
+			Type:       a.Type,
+			Currency:   curr,
+			IsCashBank: isCashAccount(a),
+			Opening:    opIDR,
+			OpeningFC:  opFC,
+			Closing:    opIDR,
+			ClosingFC:  opFC,
+			Lines:      []LedgerLineDTO{},
+		}
 		ledgers[a.ID] = l
 		order = append(order, a.ID)
 		return l
 	}
 	for id, bal := range opening {
-		if round2(bal) != 0 {
+		if round2(bal) != 0 || round2(openingFC[id]) != 0 {
 			get(byID[id])
 		}
 	}
@@ -173,14 +273,52 @@ func (uc *financeUseCase) buildLedger(ctx context.Context, accounts []domain.Acc
 		}
 		l := get(a)
 		move := ln.Debit - ln.Credit
+		dFC := ln.DebitFC
+		cFC := ln.CreditFC
+		if l.Currency == "IDR" {
+			dFC = ln.Debit
+			cFC = ln.Credit
+		}
+		moveFC := dFC - cFC
 		if !debitNormal(a.Type) {
 			move = -move
+			moveFC = -moveFC
 		}
 		l.Closing = round2(l.Closing + move)
+		l.ClosingFC = round2(l.ClosingFC + moveFC)
 		l.TotalDebit = round2(l.TotalDebit + ln.Debit)
 		l.TotalCredit = round2(l.TotalCredit + ln.Credit)
-		l.Lines = append(l.Lines, LedgerLineDTO{Date: ln.Date, EntryNumber: ln.EntryNumber, Memo: ln.Memo,
-			Description: ln.Description, SourceDoc: ln.SourceDoc, Debit: ln.Debit, Credit: ln.Credit, Balance: l.Closing})
+		l.TotalDebitFC = round2(l.TotalDebitFC + dFC)
+		l.TotalCreditFC = round2(l.TotalCreditFC + cFC)
+
+		lineCurr := ln.Currency
+		if lineCurr == "" {
+			lineCurr = l.Currency
+		}
+		rate := ln.ExchangeRate
+		if rate <= 0 {
+			rate = 1
+		}
+		l.Lines = append(l.Lines, LedgerLineDTO{
+			JournalEntryID: ln.JournalEntryID,
+			Date:           ln.Date,
+			EntryNumber:    ln.EntryNumber,
+			JournalType:    ln.JournalType,
+			Memo:           ln.Memo,
+			Description:    ln.Description,
+			SourceDoc:      ln.SourceDoc,
+			SourceType:     ln.SourceType,
+			SourceID:       ln.SourceID,
+			Currency:       lineCurr,
+			ExchangeRate:   rate,
+			Debit:          ln.Debit,
+			Credit:         ln.Credit,
+			Balance:        l.Closing,
+			DebitFC:        dFC,
+			CreditFC:       cFC,
+			BalanceFC:      l.ClosingFC,
+			PartyName:      ln.PartyName,
+		})
 	}
 
 	out := &GeneralLedgerDTO{From: from, To: to, Accounts: make([]LedgerAccountDTO, 0, len(order))}
@@ -195,14 +333,35 @@ func (uc *financeUseCase) buildLedger(ctx context.Context, accounts []domain.Acc
 // balance. With no accountID it covers every account that has activity.
 // With no date range at all it defaults to the current month.
 func (uc *financeUseCase) GeneralLedger(ctx context.Context, accountID *uuid.UUID, from, to string) (*GeneralLedgerDTO, error) {
-	if err := checkDateRange(from, to); err != nil {
+	return uc.GeneralLedgerFiltered(ctx, GeneralLedgerFilter{AccountID: accountID, From: from, To: to})
+}
+
+func (uc *financeUseCase) GeneralLedgerFiltered(ctx context.Context, f GeneralLedgerFilter) (*GeneralLedgerDTO, error) {
+	if err := checkDateRange(f.From, f.To); err != nil {
 		return nil, err
 	}
+	from, to := f.From, f.To
 	if from == "" && to == "" {
 		now := time.Now()
 		from = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).Format("2006-01-02")
 		to = now.Format("2006-01-02")
 	}
+
+	accountID := f.AccountID
+	if accountID == nil && f.CashBankAccountID != nil && *f.CashBankAccountID != uuid.Nil {
+		if uc.acctResolver == nil {
+			return nil, apperrors.NewInternal(nil, "CashBankAccountResolver tidak tersedia")
+		}
+		resolved, err := uc.acctResolver.ResolveAccount(ctx, *f.CashBankAccountID)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Gagal memuat rekening Kas/Bank")
+		}
+		if resolved == nil || resolved.GLAccountID == nil {
+			return nil, apperrors.NewNotFound("Rekening Kas/Bank atau akun GL-nya tidak ditemukan")
+		}
+		accountID = resolved.GLAccountID
+	}
+
 	accounts, err := uc.repo.ListAllAccounts(ctx)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to list accounts")
@@ -219,7 +378,7 @@ func (uc *financeUseCase) GeneralLedger(ctx context.Context, accountID *uuid.UUI
 		}
 		accounts = picked
 	}
-	return uc.buildLedger(ctx, accounts, from, to)
+	return uc.buildLedgerFiltered(ctx, accounts, from, to, f.PartyType, f.PartyID)
 }
 
 // CashBook (Laporan Kas/Bank Harian) is the ledger of the cash and bank
@@ -327,7 +486,12 @@ func (uc *financeUseCase) plAmounts(ctx context.Context, from, to string) ([]dom
 	if err != nil {
 		return nil, nil, apperrors.NewInternal(err, "Failed to list accounts")
 	}
-	sums, err := uc.repo.SumPostedByAccount(ctx, from, to)
+	var sums []domain.JournalActualByAccount
+	if er, ok := uc.repo.(domain.ExtendedJournalRepository); ok {
+		sums, err = er.SumPostedByAccountExcludingType(ctx, from, to, "CL")
+	} else {
+		sums, err = uc.repo.SumPostedByAccount(ctx, from, to)
+	}
 	if err != nil {
 		return nil, nil, apperrors.NewInternal(err, "Failed to compute posted totals")
 	}

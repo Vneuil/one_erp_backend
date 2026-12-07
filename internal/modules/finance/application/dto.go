@@ -10,27 +10,32 @@ import (
 // Accounts
 
 type CreateAccountDTO struct {
-	Code     string     `json:"code"`
-	Name     string     `json:"name"`
-	Type     string     `json:"type"`
-	ParentID *uuid.UUID `json:"parentId,omitempty"`
-	IsActive *bool      `json:"isActive,omitempty"`
+	Code       string     `json:"code"`
+	Name       string     `json:"name"`
+	Type       string     `json:"type"`
+	ParentID   *uuid.UUID `json:"parentId,omitempty"`
+	IsActive   *bool      `json:"isActive,omitempty"`
+	IsCashBank *bool      `json:"isCashBank,omitempty"`
+	IsHeader   *bool      `json:"isHeader,omitempty"`
+	Currency   string     `json:"currency,omitempty"`
 	// Category: marketing | admin_general | non_operating (optional).
 	Category *string `json:"category,omitempty"`
 }
 
 type AccountResponseDTO struct {
-	ID        uuid.UUID  `json:"id"`
-	Code      string     `json:"code"`
-	Name      string     `json:"name"`
-	Type      string     `json:"type"`
-	ParentID  *uuid.UUID `json:"parentId,omitempty"`
-	IsActive  bool       `json:"isActive"`
-	Category  string     `json:"category"`
-	Balance   float64    `json:"balance"`
-	Currency  string     `json:"currency"`
-	Status    string     `json:"status"`
-	CreatedAt time.Time  `json:"createdAt"`
+	ID         uuid.UUID  `json:"id"`
+	Code       string     `json:"code"`
+	Name       string     `json:"name"`
+	Type       string     `json:"type"`
+	ParentID   *uuid.UUID `json:"parentId,omitempty"`
+	IsActive   bool       `json:"isActive"`
+	IsCashBank bool       `json:"isCashBank"`
+	IsHeader   bool       `json:"isHeader"`
+	Category   string     `json:"category"`
+	Balance    float64    `json:"balance"`
+	Currency   string     `json:"currency"`
+	Status     string     `json:"status"`
+	CreatedAt  time.Time  `json:"createdAt"`
 }
 
 func ToAccountResponse(a *domain.Account, balance float64) *AccountResponseDTO {
@@ -41,28 +46,41 @@ func ToAccountResponse(a *domain.Account, balance float64) *AccountResponseDTO {
 	if a.IsActive {
 		status = "active"
 	}
+	currency := a.Currency
+	if currency == "" {
+		currency = "IDR"
+	}
 	return &AccountResponseDTO{
-		ID:        a.ID,
-		Code:      a.Code,
-		Name:      a.Name,
-		Type:      a.Type,
-		ParentID:  a.ParentID,
-		IsActive:  a.IsActive,
-		Category:  ClassifyAccount(*a),
-		Balance:   balance,
-		Currency:  "IDR",
-		Status:    status,
-		CreatedAt: a.CreatedAt,
+		ID:         a.ID,
+		Code:       a.Code,
+		Name:       a.Name,
+		Type:       a.Type,
+		ParentID:   a.ParentID,
+		IsActive:   a.IsActive,
+		IsCashBank: a.IsCashBank,
+		IsHeader:   a.IsHeader,
+		Category:   ClassifyAccount(*a),
+		Balance:    balance,
+		Currency:   currency,
+		Status:     status,
+		CreatedAt:  a.CreatedAt,
 	}
 }
 
 // Journal entries
 
 type JournalLineDTO struct {
-	AccountID   uuid.UUID `json:"accountId"`
-	Debit       float64   `json:"debit"`
-	Credit      float64   `json:"credit"`
-	Description string    `json:"description"`
+	AccountID    uuid.UUID  `json:"accountId"`
+	Debit        float64    `json:"debit"`
+	Credit       float64    `json:"credit"`
+	Currency     string     `json:"currency,omitempty"`
+	ExchangeRate float64    `json:"exchangeRate,omitempty"`
+	DebitFC      float64    `json:"debitFc,omitempty"`
+	CreditFC     float64    `json:"creditFc,omitempty"`
+	PartyType    string     `json:"partyType,omitempty"`
+	PartyID      *uuid.UUID `json:"partyId,omitempty"`
+	PartyName    string     `json:"partyName,omitempty"`
+	Description  string     `json:"description"`
 }
 
 type CreateJournalEntryDTO struct {
@@ -70,28 +88,48 @@ type CreateJournalEntryDTO struct {
 	Date        string           `json:"date"`
 	Memo        string           `json:"memo"`
 	SourceDoc   string           `json:"sourceDoc"`
+	JournalType string           `json:"journalType,omitempty"`
+	AutoPost    bool             `json:"autoPost,omitempty"`
 	Lines       []JournalLineDTO `json:"lines"`
 }
 
 type JournalLineResponseDTO struct {
-	ID          uuid.UUID `json:"id"`
-	AccountID   uuid.UUID `json:"accountId"`
-	Debit       float64   `json:"debit"`
-	Credit      float64   `json:"credit"`
-	Description string    `json:"description"`
+	ID           uuid.UUID  `json:"id"`
+	AccountID    uuid.UUID  `json:"accountId"`
+	AccountCode  string     `json:"accountCode,omitempty"`
+	AccountName  string     `json:"accountName,omitempty"`
+	Debit        float64    `json:"debit"`
+	Credit       float64    `json:"credit"`
+	Currency     string     `json:"currency,omitempty"`
+	ExchangeRate float64    `json:"exchangeRate,omitempty"`
+	DebitFC      float64    `json:"debitFc,omitempty"`
+	CreditFC     float64    `json:"creditFc,omitempty"`
+	PartyType    string     `json:"partyType,omitempty"`
+	PartyID      *uuid.UUID `json:"partyId,omitempty"`
+	PartyName    string     `json:"partyName,omitempty"`
+	Description  string     `json:"description"`
 }
 
 type JournalEntryResponseDTO struct {
-	ID          uuid.UUID                `json:"id"`
-	EntryNumber string                   `json:"entryNumber"`
-	Date        string                   `json:"date"`
-	Memo        string                   `json:"memo"`
-	SourceDoc   string                   `json:"sourceDoc"`
-	Status      string                   `json:"status"`
-	TotalDebit  float64                  `json:"totalDebit"`
-	TotalCredit float64                  `json:"totalCredit"`
-	Lines       []JournalLineResponseDTO `json:"lines,omitempty"`
-	CreatedAt   time.Time                `json:"createdAt"`
+	ID             uuid.UUID                `json:"id"`
+	EntryNumber    string                   `json:"entryNumber"`
+	Date           string                   `json:"date"`
+	Period         string                   `json:"period,omitempty"`
+	JournalType    string                   `json:"journalType,omitempty"`
+	Memo           string                   `json:"memo"`
+	SourceDoc      string                   `json:"sourceDoc"`
+	SourceType     string                   `json:"sourceType,omitempty"`
+	SourceID       *uuid.UUID               `json:"sourceId,omitempty"`
+	Status         string                   `json:"status"`
+	ReversalOfID   *uuid.UUID               `json:"reversalOfId,omitempty"`
+	ReversedByID   *uuid.UUID               `json:"reversedById,omitempty"`
+	PostedAt       *time.Time               `json:"postedAt,omitempty"`
+	PostedBy       string                   `json:"postedBy,omitempty"`
+	CreatedByEmail string                   `json:"createdByEmail,omitempty"`
+	TotalDebit     float64                  `json:"totalDebit"`
+	TotalCredit    float64                  `json:"totalCredit"`
+	Lines          []JournalLineResponseDTO `json:"lines,omitempty"`
+	CreatedAt      time.Time                `json:"createdAt"`
 }
 
 func ToJournalEntryResponse(je *domain.JournalEntry) *JournalEntryResponseDTO {
@@ -103,25 +141,49 @@ func ToJournalEntryResponse(je *domain.JournalEntry) *JournalEntryResponseDTO {
 	for i, l := range je.Lines {
 		totalDebit += l.Debit
 		totalCredit += l.Credit
+		curr := l.Currency
+		if curr == "" {
+			curr = "IDR"
+		}
+		rate := l.ExchangeRate
+		if rate == 0 {
+			rate = 1
+		}
 		lines[i] = JournalLineResponseDTO{
-			ID:          l.ID,
-			AccountID:   l.AccountID,
-			Debit:       l.Debit,
-			Credit:      l.Credit,
-			Description: l.Description,
+			ID:           l.ID,
+			AccountID:    l.AccountID,
+			Debit:        l.Debit,
+			Credit:       l.Credit,
+			Currency:     curr,
+			ExchangeRate: rate,
+			DebitFC:      l.DebitFC,
+			CreditFC:     l.CreditFC,
+			PartyType:    l.PartyType,
+			PartyID:      l.PartyID,
+			PartyName:    l.PartyName,
+			Description:  l.Description,
 		}
 	}
 	return &JournalEntryResponseDTO{
-		ID:          je.ID,
-		EntryNumber: je.EntryNumber,
-		Date:        je.Date,
-		Memo:        je.Memo,
-		SourceDoc:   je.SourceDoc,
-		Status:      je.Status,
-		TotalDebit:  totalDebit,
-		TotalCredit: totalCredit,
-		Lines:       lines,
-		CreatedAt:   je.CreatedAt,
+		ID:             je.ID,
+		EntryNumber:    je.EntryNumber,
+		Date:           je.Date,
+		Period:         je.Period,
+		JournalType:    je.JournalType,
+		Memo:           je.Memo,
+		SourceDoc:      je.SourceDoc,
+		SourceType:     je.SourceType,
+		SourceID:       je.SourceID,
+		Status:         je.Status,
+		ReversalOfID:   je.ReversalOfID,
+		ReversedByID:   je.ReversedByID,
+		PostedAt:       je.PostedAt,
+		PostedBy:       je.PostedBy,
+		CreatedByEmail: je.CreatedByEmail,
+		TotalDebit:     totalDebit,
+		TotalCredit:    totalCredit,
+		Lines:          lines,
+		CreatedAt:      je.CreatedAt,
 	}
 }
 
@@ -146,7 +208,14 @@ type CreatePayableDTO struct {
 }
 
 type RecordPaymentDTO struct {
-	Amount float64 `json:"amount"`
+	Amount            float64    `json:"amount"`
+	CashBankAccountID *uuid.UUID `json:"cashBankAccountId,omitempty"`
+	Date              string     `json:"date,omitempty"`
+	ExchangeRate      float64    `json:"exchangeRate,omitempty"`
+	AmountIDR         float64    `json:"amountIdr,omitempty"`
+	PaymentMethod     string     `json:"paymentMethod,omitempty"`
+	ReferenceNo       string     `json:"referenceNo,omitempty"`
+	Notes             string     `json:"notes,omitempty"`
 }
 
 type PayableResponseDTO struct {
@@ -374,18 +443,34 @@ func ToBudgetResponse(b *domain.Budget, actualSpent float64) *BudgetResponseDTO 
 // Reports
 
 type TrialBalanceLineDTO struct {
-	AccountID   uuid.UUID `json:"accountId"`
-	AccountCode string    `json:"accountCode"`
-	AccountName string    `json:"accountName"`
-	Debit       float64   `json:"debit"`
-	Credit      float64   `json:"credit"`
+	AccountID      uuid.UUID `json:"accountId"`
+	AccountCode    string    `json:"accountCode"`
+	AccountName    string    `json:"accountName"`
+	AccountType    string    `json:"accountType"`
+	OpeningDebit   float64   `json:"openingDebit"`
+	OpeningCredit  float64   `json:"openingCredit"`
+	MutationDebit  float64   `json:"mutationDebit"`
+	MutationCredit float64   `json:"mutationCredit"`
+	ClosingDebit   float64   `json:"closingDebit"`
+	ClosingCredit  float64   `json:"closingCredit"`
+	Debit          float64   `json:"debit"`
+	Credit         float64   `json:"credit"`
 }
 
 type TrialBalanceDTO struct {
-	AsOf        string                `json:"asOf"`
-	Lines       []TrialBalanceLineDTO `json:"lines"`
-	TotalDebit  float64               `json:"totalDebit"`
-	TotalCredit float64               `json:"totalCredit"`
+	From                string                `json:"from,omitempty"`
+	To                  string                `json:"to,omitempty"`
+	AsOf                string                `json:"asOf"`
+	Lines               []TrialBalanceLineDTO `json:"lines"`
+	TotalOpeningDebit   float64               `json:"totalOpeningDebit"`
+	TotalOpeningCredit  float64               `json:"totalOpeningCredit"`
+	TotalMutationDebit  float64               `json:"totalMutationDebit"`
+	TotalMutationCredit float64               `json:"totalMutationCredit"`
+	TotalClosingDebit   float64               `json:"totalClosingDebit"`
+	TotalClosingCredit  float64               `json:"totalClosingCredit"`
+	TotalDebit          float64               `json:"totalDebit"`
+	TotalCredit         float64               `json:"totalCredit"`
+	IsBalanced          bool                  `json:"isBalanced"`
 }
 
 type ProfitLossDTO struct {

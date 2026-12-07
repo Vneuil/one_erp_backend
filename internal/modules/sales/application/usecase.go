@@ -72,6 +72,8 @@ type SalesUseCase interface {
 	InvoiceBillingTerm(ctx context.Context, termID uuid.UUID) (*InvoiceResponseDTO, error)
 	ListInvoices(ctx context.Context, query types.PaginationQuery) ([]InvoiceResponseDTO, types.PaginationMeta, error)
 	RecordInvoicePayment(ctx context.Context, id uuid.UUID, dto RecordSalesPaymentDTO) (*InvoiceResponseDTO, error)
+	ListInvoicePayments(ctx context.Context, id uuid.UUID) ([]InvoicePaymentItemDTO, error)
+	CancelInvoicePayment(ctx context.Context, id, voucherID uuid.UUID, reason string) (*InvoiceResponseDTO, error)
 
 	CreateDelivery(ctx context.Context, dto CreateDeliveryDTO) (*DeliveryResponseDTO, error)
 	RecordShippingCost(ctx context.Context, id uuid.UUID, dto ShippingCostDTO) (*DeliveryResponseDTO, error)
@@ -105,11 +107,17 @@ type salesUseCase struct {
 	products    productDomain.ProductRepository   // optional: unit costs for cost of goods sold
 	customers   customerDomain.CustomerRepository // optional: block inactive customers on new orders
 	approvalUC  approvalApp.ApprovalUseCase
-	ledger      financeApp.LedgerPoster // optional; nil disables auto-posting to the general ledger
+	ledger      financeApp.LedgerPoster    // optional; nil disables auto-posting to the general ledger
+	cashBank    financeApp.CashBankService // optional; records payments via BKM/BBM vouchers
 }
 
 // Option customises optional collaborators of the sales use case.
 type Option func(*salesUseCase)
+
+// WithCashBank wires CashBankService so invoice/DP payments record BKM/BBM vouchers.
+func WithCashBank(cb financeApp.CashBankService) Option {
+	return func(uc *salesUseCase) { uc.cashBank = cb }
+}
 
 // WithProducts supplies product unit costs so stock leaving for a sale books cost of goods sold.
 func WithProducts(p productDomain.ProductRepository) Option {
@@ -1192,10 +1200,20 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 		return nil, apperrors.NewBadRequest("Customer name is required")
 	}
 
+	invDate := strings.TrimSpace(dto.InvoiceDate)
+	if invDate == "" {
+		invDate = time.Now().Format("2006-01-02")
+	}
+	if pg, ok := uc.ledger.(financeApp.PeriodGuard); ok {
+		if err := pg.EnsureOpen(ctx, invDate); err != nil {
+			return nil, err
+		}
+	}
+
 	invNum := dto.InvoiceNumber
 	if invNum == "" {
 		var err error
-		invNum, err = docseq.Next(ctx, uc.repo, "INV", "")
+		invNum, err = docseq.Next(ctx, uc.repo, "INV", invDate)
 		if err != nil {
 			return nil, apperrors.NewInternal(err, "Failed to generate invoice number")
 		}
@@ -1206,6 +1224,7 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 	paymentTerm := strings.TrimSpace(dto.PaymentTerm)
 	taxRateID := dto.TaxRateID
 	customerID := dto.CustomerID
+	curr := strings.ToUpper(strings.TrimSpace(dto.Currency))
 
 	if dto.SalesOrderID != nil {
 		order, err := uc.repo.GetOrderByID(ctx, *dto.SalesOrderID)
@@ -1231,14 +1250,39 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 		if taxRateID == nil {
 			taxRateID = order.TaxRateID
 		}
+		if curr == "" {
+			curr = order.Currency
+		}
+	}
+	if curr == "" {
+		curr = "IDR"
+	}
+
+	rate := dto.ExchangeRate
+	if curr == "IDR" {
+		rate = 1
+	} else if rate <= 0 {
+		if uc.currencyUC != nil {
+			conv, err := uc.currencyUC.Convert(ctx, 1, curr, invDate)
+			if err == nil && conv != nil && conv.RateToBase > 0 {
+				rate = conv.RateToBase
+			}
+		}
+		if rate <= 0 {
+			return nil, apperrors.NewBadRequest("Kurs " + curr + " wajib diisi atau diatur di modul Mata Uang")
+		}
 	}
 
 	if dueDate == "" {
 		days := parseDaysFromTerm(paymentTerm)
+		baseTime, parseErr := time.Parse("2006-01-02", invDate)
+		if parseErr != nil {
+			baseTime = time.Now()
+		}
 		if days > 0 {
-			dueDate = time.Now().AddDate(0, 0, days).Format("2006-01-02")
+			dueDate = baseTime.AddDate(0, 0, days).Format("2006-01-02")
 		} else {
-			dueDate = time.Now().AddDate(0, 1, 0).Format("2006-01-02")
+			dueDate = baseTime.AddDate(0, 1, 0).Format("2006-01-02")
 		}
 	}
 
@@ -1251,6 +1295,7 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 		return nil, err
 	}
 
+	baseTotal := math.Round(amounts.Total*rate*100) / 100
 	inv := &domain.Invoice{
 		TaxBase:           amounts.VAT.TaxBase,
 		DPPOtherValue:     amounts.VAT.DPPOtherValue,
@@ -1263,12 +1308,15 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 		PaymentTermID:     paymentTermID,
 		PaymentTerm:       paymentTerm,
 		TaxRateID:         taxRateID,
+		Currency:          curr,
+		ExchangeRate:      rate,
+		BaseTotal:         baseTotal,
 		TotalAmount:       amounts.Total,
 		Subtotal:          amounts.Subtotal,
 		DiscountAmount:    amounts.Discount,
 		AdditionalCost:    amounts.AdditionalCost,
 		RoundingAmount:    amounts.Rounding,
-		InvoiceDate:       time.Now().Format("2006-01-02"),
+		InvoiceDate:       invDate,
 		DueDate:           dueDate,
 		PaidAmount:        0,
 		Status:            "pending",
@@ -1280,7 +1328,23 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 	}
 
 	e := InvoiceLedgerEntry(inv)
-	uc.postLedger(ctx, e.SourceDoc, e.Memo, e.Lines)
+	if dp, ok := uc.ledger.(financeApp.DetailedLedgerPoster); ok {
+		srcID := inv.ID
+		if _, err := dp.PostDetailedEntry(ctx, financeApp.DetailedLedgerEntry{
+			Date:        inv.InvoiceDate,
+			EntryPrefix: "AUTO",
+			JournalType: "SI",
+			SourceDoc:   e.SourceDoc,
+			SourceType:  "sales_invoice",
+			SourceID:    &srcID,
+			Memo:        e.Memo,
+			Lines:       e.Lines,
+		}); err != nil {
+			slog.Warn("sales: failed to post detailed invoice ledger entry", "sourceDoc", e.SourceDoc, "error", err)
+		}
+	} else {
+		uc.postLedger(ctx, e.SourceDoc, e.Memo, e.Lines)
+	}
 	uc.syncReceivable(ctx, inv)
 
 	return ToInvoiceResponse(inv), nil
@@ -1308,8 +1372,73 @@ func (uc *salesUseCase) RecordInvoicePayment(ctx context.Context, id uuid.UUID, 
 	if inv == nil {
 		return nil, apperrors.NewNotFound("Sales invoice not found")
 	}
-	if inv.PaidAmount+dto.Amount > inv.TotalAmount-inv.CreditedAmount {
+	remaining := math.Round((inv.TotalAmount-inv.CreditedAmount-inv.PaidAmount)*100) / 100
+	if dto.Amount > remaining+0.005 {
 		return nil, apperrors.NewBadRequest("Payment amount would exceed the amount still owed on the invoice")
+	}
+
+	payDate := strings.TrimSpace(dto.Date)
+	if payDate == "" {
+		payDate = time.Now().Format("2006-01-02")
+	}
+
+	if uc.cashBank != nil {
+		if dto.CashBankAccountID == nil || *dto.CashBankAccountID == uuid.Nil {
+			return nil, apperrors.NewBadRequest("Pilih rekening Kas/Bank terlebih dahulu")
+		}
+		invCurr := inv.Currency
+		if invCurr == "" {
+			invCurr = "IDR"
+		}
+		invRate := inv.ExchangeRate
+		if invRate <= 0 {
+			invRate = 1
+		}
+		arApIDR := math.Round(dto.Amount*invRate*100) / 100
+		newPaid := math.Round((inv.PaidAmount+dto.Amount)*100) / 100
+		sourceDoc := fmt.Sprintf("%s%.2f", InvoicePaymentPrefix(inv), newPaid)
+		desc := strings.TrimSpace(dto.Notes)
+		if desc == "" {
+			desc = "Pembayaran invoice " + inv.InvoiceNumber
+		}
+		if _, err := uc.cashBank.RecordFromSource(ctx, financeApp.SourceCashBankInput{
+			Type:              "receipt",
+			Date:              payDate,
+			CashBankAccountID: *dto.CashBankAccountID,
+			SourceDoc:         sourceDoc,
+			SourceType:        "sales_invoice",
+			SourceID:          inv.ID,
+			SourceNo:          inv.InvoiceNumber,
+			PartyType:         "customer",
+			PartyID:           inv.CustomerID,
+			PartyName:         inv.CustomerName,
+			CounterAccount:    financeApp.AccountReceivble,
+			Description:       desc,
+			PaymentMethod:     dto.PaymentMethod,
+			ReferenceNo:       dto.ReferenceNo,
+			AmountFC:          dto.Amount,
+			AmountIDR:         dto.AmountIDR,
+			ExchangeRate:      dto.ExchangeRate,
+			CounterAmountIDR:  arApIDR,
+			CounterAmountFC:   dto.Amount,
+			CounterCurrency:   invCurr,
+			CounterRate:       invRate,
+		}); err != nil {
+			return nil, err
+		}
+		inv.PaidAmount = newPaid
+		inv.Status = salesInvoiceStatus(inv.TotalAmount-inv.CreditedAmount, inv.PaidAmount, inv.DueDate)
+		if err := uc.repo.UpdateInvoice(ctx, inv); err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to update invoice paid amount")
+		}
+		uc.syncReceivable(ctx, inv)
+		return ToInvoiceResponse(inv), nil
+	}
+
+	if pg, ok := uc.ledger.(financeApp.PeriodGuard); ok {
+		if err := pg.EnsureOpen(ctx, payDate); err != nil {
+			return nil, err
+		}
 	}
 	inv.PaidAmount += dto.Amount
 	inv.Status = salesInvoiceStatus(inv.TotalAmount-inv.CreditedAmount, inv.PaidAmount, inv.DueDate)
@@ -1319,6 +1448,87 @@ func (uc *salesUseCase) RecordInvoicePayment(ctx context.Context, id uuid.UUID, 
 
 	e := InvoicePaymentLedgerEntry(inv, dto.Amount)
 	uc.postLedger(ctx, e.SourceDoc, e.Memo, e.Lines)
+	uc.syncReceivable(ctx, inv)
+	return ToInvoiceResponse(inv), nil
+}
+
+func (uc *salesUseCase) ListInvoicePayments(ctx context.Context, id uuid.UUID) ([]InvoicePaymentItemDTO, error) {
+	inv, err := uc.repo.GetInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get invoice")
+	}
+	if inv == nil {
+		return nil, apperrors.NewNotFound("Sales invoice not found")
+	}
+	if uc.cashBank == nil {
+		return []InvoicePaymentItemDTO{}, nil
+	}
+	vouchers, err := uc.cashBank.ListBySource(ctx, "sales_invoice", id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal memuat riwayat pembayaran")
+	}
+	out := make([]InvoicePaymentItemDTO, 0, len(vouchers))
+	for _, v := range vouchers {
+		settled := v.TotalFC
+		if len(v.Lines) > 0 && v.Lines[0].AmountFC > 0 {
+			settled = v.Lines[0].AmountFC
+		} else if settled <= 0 {
+			settled = v.Total
+		}
+		curr := v.Currency
+		if curr == "" {
+			curr = "IDR"
+		}
+		out = append(out, InvoicePaymentItemDTO{
+			ID:                v.ID,
+			Number:            v.Number,
+			Date:              v.Date,
+			CashBankAccountID: v.CashBankAccountID,
+			Currency:          curr,
+			ExchangeRate:      v.ExchangeRate,
+			TotalFC:           v.TotalFC,
+			Total:             v.Total,
+			SettledInvoiceAmt: settled,
+			PaymentMethod:     v.PaymentMethod,
+			ReferenceNo:       v.ReferenceNo,
+			Status:            v.Status,
+			Voided:            v.Voided,
+			VoidReason:        v.VoidReason,
+			CreatedAt:         v.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
+func (uc *salesUseCase) CancelInvoicePayment(ctx context.Context, id, voucherID uuid.UUID, reason string) (*InvoiceResponseDTO, error) {
+	if uc.cashBank == nil {
+		return nil, apperrors.NewInternal(nil, "CashBankService tidak tersedia")
+	}
+	inv, err := uc.repo.GetInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get invoice")
+	}
+	if inv == nil {
+		return nil, apperrors.NewNotFound("Sales invoice not found")
+	}
+	v, err := uc.cashBank.CancelFromSource(ctx, "sales_invoice", id, voucherID, reason)
+	if err != nil {
+		return nil, err
+	}
+	settledFC := v.TotalFC
+	if len(v.Lines) > 0 && v.Lines[0].AmountFC > 0 {
+		settledFC = v.Lines[0].AmountFC
+	} else if settledFC <= 0 {
+		settledFC = v.Total
+	}
+	inv.PaidAmount = math.Round((inv.PaidAmount-settledFC)*100) / 100
+	if inv.PaidAmount < 0 {
+		inv.PaidAmount = 0
+	}
+	inv.Status = salesInvoiceStatus(inv.TotalAmount-inv.CreditedAmount, inv.PaidAmount, inv.DueDate)
+	if err := uc.repo.UpdateInvoice(ctx, inv); err != nil {
+		return nil, apperrors.NewInternal(err, "Pembayaran dibatalkan tetapi gagal memperbarui saldo invoice")
+	}
 	uc.syncReceivable(ctx, inv)
 	return ToInvoiceResponse(inv), nil
 }
@@ -1489,20 +1699,80 @@ func (uc *salesUseCase) CreateDownPayment(ctx context.Context, dto CreateSalesDo
 	if paymentDate == "" {
 		paymentDate = time.Now().Format("2006-01-02")
 	}
+	if pg, ok := uc.ledger.(financeApp.PeriodGuard); ok {
+		if err := pg.EnsureOpen(ctx, paymentDate); err != nil {
+			return nil, err
+		}
+	}
+
+	curr := strings.ToUpper(strings.TrimSpace(dto.Currency))
+	if curr == "" {
+		curr = order.Currency
+	}
+	if curr == "" {
+		curr = "IDR"
+	}
+	rate := dto.ExchangeRate
+	if curr == "IDR" {
+		rate = 1
+	} else if rate <= 0 {
+		if uc.currencyUC != nil {
+			if conv, err := uc.currencyUC.Convert(ctx, 1, curr, paymentDate); err == nil && conv != nil && conv.RateToBase > 0 {
+				rate = conv.RateToBase
+			}
+		}
+		if rate <= 0 {
+			return nil, apperrors.NewBadRequest("Kurs " + curr + " wajib diisi untuk uang muka valas")
+		}
+	}
+	baseAmt := math.Round(dto.Amount*rate*100) / 100
 
 	dpNo, err := docseq.Next(ctx, uc.repo, "SDP", paymentDate)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to generate down payment number")
 	}
 	dp := &domain.SalesDownPayment{
-		DPNumber:      dpNo,
-		SalesOrderID:  dto.SalesOrderID,
-		CustomerName:  customerName,
-		Amount:        dto.Amount,
-		PaymentDate:   paymentDate,
-		PaymentMethod: dto.PaymentMethod,
-		Status:        "unapplied",
-		Notes:         dto.Notes,
+		DPNumber:          dpNo,
+		SalesOrderID:      dto.SalesOrderID,
+		CustomerName:      customerName,
+		Amount:            dto.Amount,
+		Currency:          curr,
+		ExchangeRate:      rate,
+		BaseAmount:        baseAmt,
+		CashBankAccountID: dto.CashBankAccountID,
+		PaymentDate:       paymentDate,
+		PaymentMethod:     dto.PaymentMethod,
+		Status:            "unapplied",
+		Notes:             dto.Notes,
+	}
+	if uc.cashBank != nil && dto.CashBankAccountID != nil && *dto.CashBankAccountID != uuid.Nil {
+		dpID := uuid.New()
+		dp.ID = dpID
+		if _, err := uc.cashBank.RecordFromSource(ctx, financeApp.SourceCashBankInput{
+			Type:              "receipt",
+			Date:              paymentDate,
+			CashBankAccountID: *dto.CashBankAccountID,
+			SourceDoc:         SalesDownPaymentSourcePrefix + dpID.String(),
+			SourceType:        "sales_dp",
+			SourceID:          dpID,
+			SourceNo:          dpNo,
+			PartyType:         "customer",
+			PartyID:           order.CustomerID,
+			PartyName:         customerName,
+			CounterAccount:    financeApp.AccountSalesAdvance,
+			Description:       "Uang muka penjualan " + dpNo + " (" + order.OrderNumber + ")",
+			PaymentMethod:     dto.PaymentMethod,
+			ReferenceNo:       dto.ReferenceNo,
+			AmountFC:          dto.Amount,
+			AmountIDR:         baseAmt,
+			ExchangeRate:      rate,
+			CounterAmountIDR:  baseAmt,
+			CounterAmountFC:   dto.Amount,
+			CounterCurrency:   curr,
+			CounterRate:       rate,
+		}); err != nil {
+			return nil, err
+		}
 	}
 	if err := uc.repo.CreateDownPayment(ctx, dp); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to record down payment")
@@ -1540,8 +1810,26 @@ func (uc *salesUseCase) ApplyDownPayment(ctx context.Context, id uuid.UUID, dto 
 	if !strings.EqualFold(strings.TrimSpace(inv.CustomerName), strings.TrimSpace(dp.CustomerName)) {
 		return nil, apperrors.NewBadRequest("Down payment customer does not match the selected invoice's customer")
 	}
+	dpCurr := dp.Currency
+	if dpCurr == "" {
+		dpCurr = "IDR"
+	}
+	invCurr := inv.Currency
+	if invCurr == "" {
+		invCurr = "IDR"
+	}
+	if dpCurr != invCurr {
+		return nil, apperrors.NewBadRequest(fmt.Sprintf("Mata uang DP (%s) tidak cocok dengan mata uang invoice (%s)", dpCurr, invCurr))
+	}
 
-	outstanding := inv.TotalAmount - inv.PaidAmount
+	today := time.Now().Format("2006-01-02")
+	if pg, ok := uc.ledger.(financeApp.PeriodGuard); ok {
+		if err := pg.EnsureOpen(ctx, today); err != nil {
+			return nil, err
+		}
+	}
+
+	outstanding := inv.TotalAmount - inv.CreditedAmount - inv.PaidAmount
 	if outstanding <= 0 {
 		return nil, apperrors.NewBadRequest("Selected invoice has no outstanding balance to apply against")
 	}
@@ -1552,7 +1840,7 @@ func (uc *salesUseCase) ApplyDownPayment(ctx context.Context, id uuid.UUID, dto 
 	}
 
 	inv.PaidAmount += applyAmount
-	inv.Status = salesInvoiceStatus(inv.TotalAmount, inv.PaidAmount, inv.DueDate)
+	inv.Status = salesInvoiceStatus(inv.TotalAmount-inv.CreditedAmount, inv.PaidAmount, inv.DueDate)
 	if err := uc.repo.UpdateInvoice(ctx, inv); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to apply down payment to invoice")
 	}
@@ -1566,6 +1854,32 @@ func (uc *salesUseCase) ApplyDownPayment(ctx context.Context, id uuid.UUID, dto 
 	if err := uc.repo.UpdateDownPayment(ctx, dp); err != nil {
 		return nil, apperrors.NewInternal(err, "Down payment applied to invoice but failed to update down payment record")
 	}
+
+	if dp.CashBankAccountID != nil || dp.BaseAmount > 0 {
+		dpRate := dp.ExchangeRate
+		if dpRate <= 0 {
+			dpRate = 1
+		}
+		invRate := inv.ExchangeRate
+		if invRate <= 0 {
+			invRate = 1
+		}
+		dpIDR := math.Round(applyAmount*dpRate*100) / 100
+		invIDR := math.Round(applyAmount*invRate*100) / 100
+		lines := []financeApp.LedgerLine{
+			{AccountCode: financeApp.AccountSalesAdvance, Debit: dpIDR, Currency: dpCurr, ExchangeRate: dpRate, DebitFC: applyAmount, PartyType: "customer", PartyID: inv.CustomerID, PartyName: inv.CustomerName, Description: dp.DPNumber},
+			{AccountCode: financeApp.AccountReceivble, Credit: invIDR, Currency: invCurr, ExchangeRate: invRate, CreditFC: applyAmount, PartyType: "customer", PartyID: inv.CustomerID, PartyName: inv.CustomerName, Description: inv.InvoiceNumber},
+		}
+		diff := math.Round((dpIDR-invIDR)*100) / 100
+		if diff > 0.005 {
+			lines = append(lines, financeApp.LedgerLine{AccountCode: financeApp.AccountFXGain, Credit: diff, Currency: "IDR", ExchangeRate: 1, CreditFC: diff, Description: "Selisih kurs aplikasi DP " + dp.DPNumber})
+		} else if diff < -0.005 {
+			lines = append(lines, financeApp.LedgerLine{AccountCode: financeApp.AccountFXLoss, Debit: -diff, Currency: "IDR", ExchangeRate: 1, DebitFC: -diff, Description: "Selisih kurs aplikasi DP " + dp.DPNumber})
+		}
+		sourceDoc := fmt.Sprintf("sales-dp-apply:%s:%s:%.2f", dp.ID.String(), inv.ID.String(), dp.AppliedAmount)
+		uc.postLedger(ctx, sourceDoc, "Aplikasi DP "+dp.DPNumber+" ke "+inv.InvoiceNumber, lines)
+	}
+	uc.syncReceivable(ctx, inv)
 
 	return ToSalesDownPaymentResponse(dp, uc.soNumberFor(ctx, dp.SalesOrderID)), nil
 }

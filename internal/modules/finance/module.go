@@ -41,6 +41,12 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 				&domain.CashAdvanceSettlementLine{},
 				&domain.TempAdvance{},
 				&domain.TempAdvanceLine{},
+				&domain.AccountingPeriod{},
+				&domain.AccountingPeriodLog{},
+				&domain.CashBankTransfer{},
+				&domain.OtherParty{},
+				&domain.DebitCreditNote{},
+				&domain.DebitCreditNoteLine{},
 			)
 		},
 		SeedKind: tenantMgr.SeedReference, // the default chart of accounts is needed by every company

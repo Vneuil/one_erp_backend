@@ -2,16 +2,24 @@ package http
 
 import (
 	"context"
+	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
 	"github.com/divinecoid/one-backend/internal/foundation/tenantctx"
 	"github.com/divinecoid/one-backend/internal/modules/banking/application"
 	"github.com/divinecoid/one-backend/internal/modules/banking/infrastructure"
+	currencyInfra "github.com/divinecoid/one-backend/internal/modules/currency/infrastructure"
+	financeApp "github.com/divinecoid/one-backend/internal/modules/finance/application"
+	financeDomain "github.com/divinecoid/one-backend/internal/modules/finance/domain"
+	financeInfra "github.com/divinecoid/one-backend/internal/modules/finance/infrastructure"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 type Handler struct{}
@@ -28,27 +36,263 @@ func parseID(c *fiber.Ctx, param string) (uuid.UUID, error) {
 	return id, nil
 }
 
-// resolve builds a use-case bound to the caller's own tenant database. The
-// schema is migrated and seeded once, at tenant-provision time (see
-// module.go's registration with foundation/tenant.RegisterSchema).
+type glProvisionerAdapter struct {
+	finRepo financeDomain.FinanceRepository
+	poster  financeApp.LedgerPoster
+}
+
+func (a *glProvisionerAdapter) ProvisionCashBankGLAccount(ctx context.Context, req application.ProvisionGLInput) (uuid.UUID, string, string, error) {
+	accounts, err := a.finRepo.ListAllAccounts(ctx)
+	if err != nil {
+		return uuid.Nil, "", "", err
+	}
+	used := make(map[string]bool, len(accounts))
+	var parent1000 *financeDomain.Account
+	for i := range accounts {
+		used[accounts[i].Code] = true
+		if accounts[i].Code == financeApp.AccountCash {
+			parent1000 = &accounts[i]
+		}
+	}
+	if parent1000 == nil {
+		created := financeDomain.Account{
+			Code:       financeApp.AccountCash,
+			Name:       "Cash and Cash Equivalents",
+			Type:       "asset",
+			IsActive:   true,
+			IsCashBank: true,
+			Currency:   "IDR",
+		}
+		if err := a.finRepo.CreateAccount(ctx, &created); err != nil {
+			return uuid.Nil, "", "", err
+		}
+		parent1000 = &created
+		used[financeApp.AccountCash] = true
+	}
+
+	curr := strings.ToUpper(strings.TrimSpace(req.Currency))
+	if curr == "" {
+		curr = "IDR"
+	}
+	start, end := 1030, 1069
+	switch req.AccountType {
+	case "cash":
+		start, end = 1010, 1029
+	case "credit_card":
+		start, end = 1090, 1099
+	default:
+		if curr != "IDR" {
+			start, end = 1070, 1089
+		}
+	}
+	code := ""
+	for n := start; n <= end; n++ {
+		cand := strconv.Itoa(n)
+		if !used[cand] {
+			code = cand
+			break
+		}
+	}
+	if code == "" {
+		for n := 10100; n <= 10999; n++ {
+			cand := strconv.Itoa(n)
+			if !used[cand] {
+				code = cand
+				break
+			}
+		}
+	}
+	if code == "" {
+		return uuid.Nil, "", "", fmt.Errorf("no available cash/bank GL account code")
+	}
+
+	acc := financeDomain.Account{
+		Code:       code,
+		Name:       req.Name,
+		Type:       "asset",
+		ParentID:   &parent1000.ID,
+		IsActive:   true,
+		IsCashBank: true,
+		Currency:   curr,
+	}
+	if err := a.finRepo.CreateAccount(ctx, &acc); err != nil {
+		return uuid.Nil, "", "", err
+	}
+	return acc.ID, acc.Code, acc.Name, nil
+}
+
+func (a *glProvisionerAdapter) PostOpeningBalance(ctx context.Context, glAccountCode, currency string, openingFC, openingRate, openingIDR float64, date, sourceDoc, memo string) error {
+	if openingIDR == 0 {
+		return nil
+	}
+	dp, ok := a.poster.(financeApp.DetailedLedgerPoster)
+	if !ok {
+		var lines []financeApp.LedgerLine
+		if openingIDR > 0 {
+			lines = []financeApp.LedgerLine{
+				{AccountCode: glAccountCode, Debit: openingIDR, Description: memo},
+				{AccountCode: financeApp.AccountOpeningEquity, Credit: openingIDR, Description: memo},
+			}
+		} else {
+			lines = []financeApp.LedgerLine{
+				{AccountCode: financeApp.AccountOpeningEquity, Debit: -openingIDR, Description: memo},
+				{AccountCode: glAccountCode, Credit: -openingIDR, Description: memo},
+			}
+		}
+		return a.poster.PostEntryOn(ctx, date, sourceDoc, memo, lines)
+	}
+	var lines []financeApp.LedgerLine
+	if openingIDR > 0 {
+		lines = []financeApp.LedgerLine{
+			{AccountCode: glAccountCode, Debit: openingIDR, Currency: currency, ExchangeRate: openingRate, DebitFC: openingFC, Description: memo},
+			{AccountCode: financeApp.AccountOpeningEquity, Credit: openingIDR, Currency: "IDR", ExchangeRate: 1, CreditFC: openingIDR, Description: memo},
+		}
+	} else {
+		lines = []financeApp.LedgerLine{
+			{AccountCode: financeApp.AccountOpeningEquity, Debit: -openingIDR, Currency: "IDR", ExchangeRate: 1, DebitFC: -openingIDR, Description: memo},
+			{AccountCode: glAccountCode, Credit: -openingIDR, Currency: currency, ExchangeRate: openingRate, CreditFC: -openingFC, Description: memo},
+		}
+	}
+	_, err := dp.PostDetailedEntry(ctx, financeApp.DetailedLedgerEntry{
+		Date:        date,
+		EntryPrefix: "OB",
+		JournalType: "OB",
+		SourceDoc:   sourceDoc,
+		SourceType:  "opening_balance",
+		Memo:        memo,
+		Lines:       lines,
+	})
+	return err
+}
+
+type currencyValidatorAdapter struct {
+	db *gorm.DB
+}
+
+func (v *currencyValidatorAdapter) IsCurrencyActive(ctx context.Context, code string) (bool, error) {
+	if strings.EqualFold(code, "IDR") {
+		return true, nil
+	}
+	repo := currencyInfra.NewCurrencyRepository(v.db)
+	c, err := repo.GetCurrencyByCode(ctx, strings.ToUpper(code))
+	if err != nil {
+		return false, err
+	}
+	return c != nil && c.IsActive, nil
+}
+
+func (v *currencyValidatorAdapter) GetLatestRate(ctx context.Context, code, asOfDate string) (float64, error) {
+	if strings.EqualFold(code, "IDR") {
+		return 1, nil
+	}
+	repo := currencyInfra.NewCurrencyRepository(v.db)
+	r, err := repo.GetLatestRate(ctx, strings.ToUpper(code), asOfDate)
+	if err != nil || r == nil {
+		return 0, err
+	}
+	return r.RateToBase, nil
+}
+
 func (h *Handler) resolve(c *fiber.Ctx) (application.BankingUseCase, error) {
 	tenantDB := middleware.TenantDB(c)
 	if tenantDB == nil {
 		return nil, apperrors.NewBadRequest("No active company. Please select or provision a company first.")
 	}
 	repo := infrastructure.NewBankingRepository(tenantDB)
-	return application.NewBankingUseCase(repo), nil
+	finRepo := financeInfra.NewFinanceRepository(tenantDB)
+	prov := &glProvisionerAdapter{finRepo: finRepo, poster: financeApp.NewLedgerPoster(finRepo)}
+	cv := &currencyValidatorAdapter{db: tenantDB}
+	return application.NewBankingUseCase(repo, application.WithGLProvisioner(prov), application.WithCurrencyValidator(cv)), nil
 }
 
-// ctx returns the request context with the active Tenant ID (see
-// modules/workspace) attached, so tenant-aware repository queries can read
-// it via tenantctx.FromContext without every usecase method needing an
-// extra parameter. A nil tenant ID (the common case) means "no filter".
 func (h *Handler) ctx(c *fiber.Ctx) context.Context {
 	return tenantctx.WithTenantID(c.UserContext(), middleware.CurrentTenantID(c))
 }
 
-// Bank accounts
+// Master Bank
+
+func (h *Handler) CreateBank(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	var dto application.CreateBankDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	b, err := uc.CreateBank(h.ctx(c), dto)
+	if err != nil {
+		return err
+	}
+	return response.Created(c, "Master bank berhasil dibuat", b)
+}
+
+func (h *Handler) UpdateBank(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.CreateBankDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	b, err := uc.UpdateBank(h.ctx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Master bank berhasil diperbarui", b)
+}
+
+func (h *Handler) GetBankByID(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	b, err := uc.GetBankByID(h.ctx(c), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Master bank retrieved", b)
+}
+
+func (h *Handler) ListBanks(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	activeOnly := c.Query("activeOnly") == "true"
+	items, err := uc.ListBanks(h.ctx(c), c.Query("search"), activeOnly)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Daftar bank berhasil dimuat", items)
+}
+
+func (h *Handler) GetBankSummary(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	sum, err := uc.GetBankSummary(h.ctx(c), id, c.Query("from"), c.Query("to"))
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Rekap bank berhasil dimuat", sum)
+}
+
+// Master Rekening
 
 func (h *Handler) CreateBankAccount(c *fiber.Ctx) error {
 	uc, err := h.resolve(c)
@@ -65,6 +309,26 @@ func (h *Handler) CreateBankAccount(c *fiber.Ctx) error {
 		return err
 	}
 	return response.Created(c, "Bank account created successfully", a)
+}
+
+func (h *Handler) UpdateBankAccount(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.CreateBankAccountDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	a, err := uc.UpdateBankAccount(h.ctx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Rekening berhasil diperbarui", a)
 }
 
 func (h *Handler) GetBankAccountByID(c *fiber.Ctx) error {
@@ -99,6 +363,62 @@ func (h *Handler) ListBankAccounts(c *fiber.Ctx) error {
 		return err
 	}
 	return response.SuccessWithMeta(c, fiber.StatusOK, "Bank accounts retrieved successfully", items, meta)
+}
+
+func (h *Handler) ListAccountOptions(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	items, err := uc.ListAccountOptions(h.ctx(c))
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Opsi rekening berhasil dimuat", items)
+}
+
+func (h *Handler) GetAccountSummary(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	sum, err := uc.GetAccountSummary(h.ctx(c), id, c.Query("from"), c.Query("to"))
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Rekap rekening berhasil dimuat", sum)
+}
+
+func (h *Handler) GetAccountMutations(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	items, err := uc.GetAccountMutations(h.ctx(c), id, c.Query("from"), c.Query("to"))
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Mutasi rekening berhasil dimuat", items)
+}
+
+func (h *Handler) GetOverviewSummary(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	sum, err := uc.GetOverviewSummary(h.ctx(c), c.Query("from"), c.Query("to"), c.Query("groupBy"))
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Rekap kas/bank berhasil dimuat", sum)
 }
 
 // Statement lines

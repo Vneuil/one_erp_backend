@@ -612,7 +612,7 @@ func (r *financeRepository) ListPostedLines(ctx context.Context, from, to string
 	var out []domain.JournalLineDetail
 	db := r.db.WithContext(ctx).
 		Table("finance_journal_lines AS l").
-		Select("l.account_id AS account_id, e.date AS date, e.entry_number AS entry_number, e.memo AS memo, e.source_doc AS source_doc, l.description AS description, l.debit AS debit, l.credit AS credit").
+		Select("l.journal_entry_id AS journal_entry_id, l.account_id AS account_id, e.date AS date, e.entry_number AS entry_number, e.journal_type AS journal_type, e.memo AS memo, e.source_doc AS source_doc, e.source_type AS source_type, e.source_id AS source_id, l.description AS description, l.currency AS currency, l.exchange_rate AS exchange_rate, l.debit AS debit, l.credit AS credit, l.debit_fc AS debit_fc, l.credit_fc AS credit_fc, l.party_type AS party_type, l.party_id AS party_id, l.party_name AS party_name").
 		Joins("JOIN finance_journal_entries AS e ON e.id = l.journal_entry_id").
 		Where("e.status = ?", "posted").
 		Where("e.deleted_at IS NULL")

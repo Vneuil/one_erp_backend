@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/finance/domain"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	"github.com/google/uuid"
 )
@@ -49,6 +51,13 @@ const (
 	AccountLaborApplied         = "5410"
 	AccountOverheadApplied      = "5420"
 	AccountPurchaseReturns      = "5250"
+	AccountSalesAdvance         = "2150"
+	AccountRelatedPartyPayable  = "2600"
+	AccountOpeningEquity        = "3050"
+	AccountRetainedEarnings     = "3200"
+	AccountFXGain               = "4310"
+	AccountFXLoss               = "5910"
+	AccountBankFee              = "5920"
 )
 
 // defaultAccounts are created on demand when an automatic posting needs a
@@ -88,15 +97,49 @@ var defaultAccounts = map[string]struct{ Name, Type string }{
 	AccountSalesReturns:         {"Sales Returns", "revenue"},
 	AccountLaborApplied:         {"Direct Labor Applied", "expense"},
 	AccountOverheadApplied:      {"Manufacturing Overhead Applied", "expense"},
+	AccountPurchaseReturns:      {"Purchase Returns", "expense"},
+	AccountSalesAdvance:         {"Uang Muka Penjualan", "liability"},
+	AccountRelatedPartyPayable:  {"Hutang Pihak Terkait / Dana Talangan", "liability"},
+	AccountOpeningEquity:        {"Ekuitas Saldo Awal", "equity"},
+	AccountRetainedEarnings:     {"Laba Ditahan", "equity"},
+	AccountFXGain:               {"Laba Selisih Kurs", "revenue"},
+	AccountFXLoss:               {"Rugi Selisih Kurs", "expense"},
+	AccountBankFee:              {"Biaya Administrasi Bank", "expense"},
 }
 
 // LedgerLine is one side of an automatic posting, addressed by account code so
 // callers outside finance never need account UUIDs.
 type LedgerLine struct {
-	AccountCode string
-	Debit       float64
-	Credit      float64
-	Description string
+	AccountCode  string
+	Debit        float64
+	Credit       float64
+	Currency     string
+	ExchangeRate float64
+	DebitFC      float64
+	CreditFC     float64
+	PartyType    string
+	PartyID      *uuid.UUID
+	PartyName    string
+	Description  string
+}
+
+// DetailedLedgerEntry extends LedgerEntry with structured journal type,
+// source linkage, and explicit entry numbering (used by vouchers, notes, transfers).
+type DetailedLedgerEntry struct {
+	Date        string
+	EntryNumber string // optional explicit entry number; if empty, EntryPrefix is used with docseq
+	EntryPrefix string // defaults to "AUTO"
+	JournalType string
+	SourceDoc   string
+	SourceType  string
+	SourceID    *uuid.UUID
+	Memo        string
+	Lines       []LedgerLine
+}
+
+// DetailedLedgerPoster posts structured journal entries and returns the created entry.
+type DetailedLedgerPoster interface {
+	PostDetailedEntry(ctx context.Context, e DetailedLedgerEntry) (*domain.JournalEntry, error)
 }
 
 // LedgerPoster lets other modules (sales, procurement, payroll, ...) record a
@@ -152,6 +195,39 @@ func NewLedgerPoster(repo domain.FinanceRepository) LedgerPoster {
 	return &ledgerPoster{repo: repo}
 }
 
+func newLedgerPosterInternal(repo domain.FinanceRepository) *ledgerPoster {
+	return &ledgerPoster{repo: repo}
+}
+
+func (p *ledgerPoster) EnsureOpen(ctx context.Context, date string) error {
+	return EnsurePeriodOpen(ctx, p.repo, date)
+}
+
+func inferJournalType(sourceDoc string) string {
+	switch {
+	case strings.HasPrefix(sourceDoc, "sales-invoice:"):
+		return "SI"
+	case strings.HasPrefix(sourceDoc, "purchase-invoice:"):
+		return "PI"
+	case strings.HasPrefix(sourceDoc, "sales-return:"):
+		return "SR"
+	case strings.HasPrefix(sourceDoc, "purchase-return:"):
+		return "PR"
+	case strings.HasPrefix(sourceDoc, "opening-"):
+		return "OB"
+	case strings.HasPrefix(sourceDoc, "year-end-close:"):
+		return "CL"
+	case strings.HasPrefix(sourceDoc, "debit-note:"):
+		return "ND"
+	case strings.HasPrefix(sourceDoc, "credit-note:"):
+		return "NK"
+	case strings.HasPrefix(sourceDoc, "transfer:"):
+		return "TRF"
+	default:
+		return "AUTO"
+	}
+}
+
 func (p *ledgerPoster) PostedDebitTotal(ctx context.Context, prefix string) (float64, error) {
 	return p.repo.SumDebitBySourceDocPrefix(ctx, prefix)
 }
@@ -161,33 +237,53 @@ func (p *ledgerPoster) PostEntry(ctx context.Context, sourceDoc, memo string, li
 }
 
 func (p *ledgerPoster) PostEntryOn(ctx context.Context, date, sourceDoc, memo string, lines []LedgerLine) error {
-	if sourceDoc == "" {
-		return fmt.Errorf("ledger: sourceDoc is required")
+	_, err := p.PostDetailedEntry(ctx, DetailedLedgerEntry{
+		Date:        date,
+		EntryPrefix: "AUTO",
+		JournalType: inferJournalType(sourceDoc),
+		SourceDoc:   sourceDoc,
+		Memo:        memo,
+		Lines:       lines,
+	})
+	return err
+}
+
+func (p *ledgerPoster) PostDetailedEntry(ctx context.Context, e DetailedLedgerEntry) (*domain.JournalEntry, error) {
+	if e.SourceDoc == "" {
+		return nil, fmt.Errorf("ledger: sourceDoc is required")
 	}
 	// Zero-amount lines carry no information; drop them so callers can pass
 	// optional components (e.g. tax, cooperative deduction) unconditionally.
-	nonZero := make([]LedgerLine, 0, len(lines))
-	for _, l := range lines {
+	nonZero := make([]LedgerLine, 0, len(e.Lines))
+	for _, l := range e.Lines {
 		if l.Debit != 0 || l.Credit != 0 {
 			nonZero = append(nonZero, l)
 		}
 	}
-	lines = nonZero
-	if len(lines) < 2 {
-		return fmt.Errorf("ledger: at least two non-zero lines are required")
+	if len(nonZero) < 2 {
+		return nil, fmt.Errorf("ledger: at least two non-zero lines are required")
 	}
 
-	existing, err := p.repo.GetJournalEntryBySourceDoc(ctx, sourceDoc)
+	existing, err := p.repo.GetJournalEntryBySourceDoc(ctx, e.SourceDoc)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if existing != nil {
-		return nil
+		return existing, nil
+	}
+
+	date := strings.TrimSpace(e.Date)
+	now := time.Now()
+	if date == "" {
+		date = now.Format("2006-01-02")
+	}
+	if err := EnsurePeriodOpen(ctx, p.repo, date); err != nil {
+		return nil, err
 	}
 
 	accounts, err := p.repo.ListAllAccounts(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	byCode := make(map[string]domain.Account, len(accounts))
 	for _, a := range accounts {
@@ -195,46 +291,101 @@ func (p *ledgerPoster) PostEntryOn(ctx context.Context, date, sourceDoc, memo st
 	}
 
 	var debit, credit float64
-	jl := make([]domain.JournalLine, 0, len(lines))
-	for _, l := range lines {
+	jl := make([]domain.JournalLine, 0, len(nonZero))
+	for _, l := range nonZero {
 		acc, ok := byCode[l.AccountCode]
 		if !ok {
 			def, known := defaultAccounts[l.AccountCode]
 			if !known {
-				return fmt.Errorf("ledger: account %s not found in chart of accounts", l.AccountCode)
+				return nil, fmt.Errorf("ledger: account %s not found in chart of accounts", l.AccountCode)
 			}
-			created := domain.Account{Code: l.AccountCode, Name: def.Name, Type: def.Type, IsActive: true}
+			created := domain.Account{
+				Code:       l.AccountCode,
+				Name:       def.Name,
+				Type:       def.Type,
+				IsActive:   true,
+				IsCashBank: l.AccountCode == AccountCash,
+				Currency:   "IDR",
+			}
 			if err := p.repo.CreateAccount(ctx, &created); err != nil {
-				return err
+				return nil, err
 			}
 			acc = created
 			byCode[l.AccountCode] = acc
 		}
+		if acc.IsHeader {
+			return nil, fmt.Errorf("ledger: account %s (%s) is a header account and cannot be posted", acc.Code, acc.Name)
+		}
+		if acc.Name != "" && !acc.IsActive {
+			return nil, fmt.Errorf("ledger: account %s (%s) is inactive", acc.Code, acc.Name)
+		}
+		curr := strings.TrimSpace(l.Currency)
+		if curr == "" {
+			curr = "IDR"
+		}
+		rate := l.ExchangeRate
+		if rate <= 0 {
+			rate = 1
+		}
 		debit += l.Debit
 		credit += l.Credit
-		jl = append(jl, domain.JournalLine{AccountID: acc.ID, Debit: l.Debit, Credit: l.Credit, Description: l.Description})
+		jl = append(jl, domain.JournalLine{
+			AccountID:    acc.ID,
+			Debit:        l.Debit,
+			Credit:       l.Credit,
+			Currency:     curr,
+			ExchangeRate: rate,
+			DebitFC:      l.DebitFC,
+			CreditFC:     l.CreditFC,
+			PartyType:    l.PartyType,
+			PartyID:      l.PartyID,
+			PartyName:    l.PartyName,
+			Description:  l.Description,
+		})
 	}
 	if math.Abs(debit-credit) > 0.005 {
-		return fmt.Errorf("ledger: unbalanced entry (debit %.2f, credit %.2f)", debit, credit)
+		return nil, fmt.Errorf("ledger: unbalanced entry (debit %.2f, credit %.2f)", debit, credit)
 	}
 
-	now := time.Now()
-	if date == "" {
-		date = now.Format("2006-01-02")
+	entryNo := strings.TrimSpace(e.EntryNumber)
+	if entryNo == "" {
+		prefix := strings.TrimSpace(e.EntryPrefix)
+		if prefix == "" {
+			prefix = "AUTO"
+		}
+		entryNo, err = docseq.Next(ctx, p.repo, prefix, date)
+		if err != nil {
+			return nil, err
+		}
 	}
-	entryNo, err := docseq.Next(ctx, p.repo, "AUTO", date)
-	if err != nil {
-		return err
+	jType := strings.TrimSpace(e.JournalType)
+	if jType == "" {
+		jType = inferJournalType(e.SourceDoc)
 	}
+	period := ""
+	if len(date) >= 7 {
+		period = date[:7]
+	}
+	postedBy := actor.EmailFrom(ctx)
 	je := &domain.JournalEntry{
-		EntryNumber: entryNo,
-		Date:        date,
-		Memo:        memo,
-		SourceDoc:   sourceDoc,
-		Status:      "posted",
-		Lines:       jl,
+		EntryNumber:    entryNo,
+		Date:           date,
+		Period:         period,
+		JournalType:    jType,
+		Memo:           e.Memo,
+		SourceDoc:      e.SourceDoc,
+		SourceType:     e.SourceType,
+		SourceID:       e.SourceID,
+		Status:         "posted",
+		PostedAt:       &now,
+		PostedBy:       postedBy,
+		CreatedByEmail: postedBy,
+		Lines:          jl,
 	}
-	return p.repo.CreateJournalEntry(ctx, je)
+	if err := p.repo.CreateJournalEntry(ctx, je); err != nil {
+		return nil, err
+	}
+	return je, nil
 }
 
 func (p *ledgerPoster) ReverseEntry(ctx context.Context, sourceDoc, reversalDoc, date, memo string) (bool, error) {
@@ -261,23 +412,58 @@ func (p *ledgerPoster) ReverseEntry(ctx context.Context, sourceDoc, reversalDoc,
 	if date == "" {
 		date = now.Format("2006-01-02")
 	}
+	if err := EnsurePeriodOpen(ctx, p.repo, date); err != nil {
+		return false, err
+	}
 	lines := make([]domain.JournalLine, len(orig.Lines))
 	for i, l := range orig.Lines {
-		lines[i] = domain.JournalLine{AccountID: l.AccountID, Debit: l.Credit, Credit: l.Debit, Description: "Batal " + l.Description}
+		lines[i] = domain.JournalLine{
+			AccountID:    l.AccountID,
+			Debit:        l.Credit,
+			Credit:       l.Debit,
+			Currency:     l.Currency,
+			ExchangeRate: l.ExchangeRate,
+			DebitFC:      l.CreditFC,
+			CreditFC:     l.DebitFC,
+			PartyType:    l.PartyType,
+			PartyID:      l.PartyID,
+			PartyName:    l.PartyName,
+			Description:  "Batal " + l.Description,
+		}
 	}
 	entryNo, err := docseq.Next(ctx, p.repo, "AUTO", date)
 	if err != nil {
 		return false, err
 	}
-	je := &domain.JournalEntry{
-		EntryNumber: entryNo,
-		Date:        date,
-		Memo:        memo,
-		SourceDoc:   reversalDoc,
-		Status:      "posted",
-		Lines:       lines,
+	period := ""
+	if len(date) >= 7 {
+		period = date[:7]
 	}
-	return true, p.repo.CreateJournalEntry(ctx, je)
+	revOf := orig.ID
+	postedBy := actor.EmailFrom(ctx)
+	je := &domain.JournalEntry{
+		EntryNumber:    entryNo,
+		Date:           date,
+		Period:         period,
+		JournalType:    orig.JournalType,
+		Memo:           memo,
+		SourceDoc:      reversalDoc,
+		SourceType:     orig.SourceType,
+		SourceID:       orig.SourceID,
+		ReversalOfID:   &revOf,
+		Status:         "posted",
+		PostedAt:       &now,
+		PostedBy:       postedBy,
+		CreatedByEmail: postedBy,
+		Lines:          lines,
+	}
+	if err := p.repo.CreateJournalEntry(ctx, je); err != nil {
+		return false, err
+	}
+	if er, ok := p.repo.(domain.ExtendedJournalRepository); ok {
+		_ = er.MarkJournalEntryReversed(ctx, orig.ID, je.ID)
+	}
+	return true, nil
 }
 
 func (p *ledgerPoster) UpsertReceivable(ctx context.Context, d SubledgerDoc) error {

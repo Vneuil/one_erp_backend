@@ -80,6 +80,8 @@ type ProcurementUseCase interface {
 	GetPurchaseInvoiceByID(ctx context.Context, id uuid.UUID) (*PurchaseInvoiceResponseDTO, error)
 	ListPurchaseInvoices(ctx context.Context, query types.PaginationQuery) ([]PurchaseInvoiceResponseDTO, types.PaginationMeta, error)
 	RecordInvoicePayment(ctx context.Context, id uuid.UUID, dto RecordInvoicePaymentDTO) (*PurchaseInvoiceResponseDTO, error)
+	ListInvoicePayments(ctx context.Context, id uuid.UUID) ([]PurchaseInvoicePaymentItemDTO, error)
+	CancelInvoicePayment(ctx context.Context, id, voucherID uuid.UUID, reason string) (*PurchaseInvoiceResponseDTO, error)
 
 	// Purchase down payments
 	CreateDownPayment(ctx context.Context, dto CreateDownPaymentDTO) (*PurchaseDownPaymentResponseDTO, error)
@@ -106,11 +108,17 @@ type procurementUseCase struct {
 	productRepo  productDomain.ProductRepository
 	salesRepo    salesDomain.SalesRepository
 	supplierRepo supplierDomain.SupplierRepository
-	ledger       financeApp.LedgerPoster // optional; nil disables auto-posting to the general ledger
+	ledger       financeApp.LedgerPoster    // optional; nil disables auto-posting to the general ledger
+	cashBank     financeApp.CashBankService // optional; records payments via BKK/BBK vouchers
 }
 
 // Option customises optional collaborators of the procurement use case.
 type Option func(*procurementUseCase)
+
+// WithCashBank wires CashBankService so purchase invoice/DP payments record BKK/BBK vouchers.
+func WithCashBank(cb financeApp.CashBankService) Option {
+	return func(uc *procurementUseCase) { uc.cashBank = cb }
+}
 
 // WithLedger enables automatic journal posting for purchase invoices, payments and down payments.
 func WithLedger(l financeApp.LedgerPoster) Option {
@@ -1443,6 +1451,11 @@ func (uc *procurementUseCase) CreatePurchaseInvoice(ctx context.Context, dto Cre
 	if invoiceDate == "" {
 		invoiceDate = time.Now().Format("2006-01-02")
 	}
+	if pg, ok := uc.ledger.(financeApp.PeriodGuard); ok {
+		if err := pg.EnsureOpen(ctx, invoiceDate); err != nil {
+			return nil, err
+		}
+	}
 	invoiceNumber := dto.InvoiceNumber
 	if invoiceNumber == "" {
 		var err error
@@ -1455,6 +1468,7 @@ func (uc *procurementUseCase) CreatePurchaseInvoice(ctx context.Context, dto Cre
 	paymentTermID := dto.PaymentTermID
 	paymentTerm := strings.TrimSpace(dto.PaymentTerm)
 	taxRateID := dto.TaxRateID
+	curr := strings.ToUpper(strings.TrimSpace(dto.Currency))
 
 	if dto.PurchaseOrderID != nil {
 		if po, err := uc.repo.GetPurchaseOrderByID(ctx, *dto.PurchaseOrderID); err == nil && po != nil {
@@ -1467,6 +1481,25 @@ func (uc *procurementUseCase) CreatePurchaseInvoice(ctx context.Context, dto Cre
 			if taxRateID == nil {
 				taxRateID = po.TaxRateID
 			}
+			if curr == "" {
+				curr = po.Currency
+			}
+		}
+	}
+	if curr == "" {
+		curr = "IDR"
+	}
+	rate := dto.ExchangeRate
+	if curr == "IDR" {
+		rate = 1
+	} else if rate <= 0 {
+		if uc.currencyUC != nil {
+			if conv, err := uc.currencyUC.Convert(ctx, 1, curr, invoiceDate); err == nil && conv != nil && conv.RateToBase > 0 {
+				rate = conv.RateToBase
+			}
+		}
+		if rate <= 0 {
+			return nil, apperrors.NewBadRequest("Kurs " + curr + " wajib diisi atau diatur di modul Mata Uang")
 		}
 	}
 	if paymentTerm == "" && uc.supplierRepo != nil {
@@ -1485,6 +1518,7 @@ func (uc *procurementUseCase) CreatePurchaseInvoice(ctx context.Context, dto Cre
 		}
 	}
 
+	baseTotal := math.Round(amounts.Total*rate*100) / 100
 	inv := &domain.PurchaseInvoice{
 		SupplierID:        dto.SupplierID,
 		SupplierName:      dto.SupplierName,
@@ -1495,6 +1529,9 @@ func (uc *procurementUseCase) CreatePurchaseInvoice(ctx context.Context, dto Cre
 		InvoiceNumber:     invoiceNumber,
 		InvoiceDate:       invoiceDate,
 		DueDate:           dueDate,
+		Currency:          curr,
+		ExchangeRate:      rate,
+		BaseTotal:         baseTotal,
 		TotalAmount:       amounts.Total,
 		Subtotal:          amounts.Subtotal,
 		DiscountAmount:    amounts.Discount,
@@ -1513,7 +1550,23 @@ func (uc *procurementUseCase) CreatePurchaseInvoice(ctx context.Context, dto Cre
 	}
 
 	e := PurchaseInvoiceLedgerEntry(inv)
-	uc.postLedger(ctx, e.SourceDoc, e.Memo, e.Lines)
+	if dp, ok := uc.ledger.(financeApp.DetailedLedgerPoster); ok {
+		srcID := inv.ID
+		if _, err := dp.PostDetailedEntry(ctx, financeApp.DetailedLedgerEntry{
+			Date:        inv.InvoiceDate,
+			EntryPrefix: "AUTO",
+			JournalType: "PI",
+			SourceDoc:   e.SourceDoc,
+			SourceType:  "purchase_invoice",
+			SourceID:    &srcID,
+			Memo:        e.Memo,
+			Lines:       e.Lines,
+		}); err != nil {
+			slog.Warn("procurement: failed to post detailed invoice ledger entry", "sourceDoc", e.SourceDoc, "error", err)
+		}
+	} else {
+		uc.postLedger(ctx, e.SourceDoc, e.Memo, e.Lines)
+	}
 	uc.syncPayable(ctx, inv)
 	return ToPurchaseInvoiceResponse(inv, uc.poNumberFor(ctx, inv.PurchaseOrderID)), nil
 }
@@ -1569,8 +1622,74 @@ func (uc *procurementUseCase) RecordInvoicePayment(ctx context.Context, id uuid.
 	if inv == nil {
 		return nil, apperrors.NewNotFound("Purchase invoice not found")
 	}
-	if inv.PaidAmount+dto.Amount > inv.TotalAmount-inv.CreditedAmount {
+	remaining := math.Round((inv.TotalAmount-inv.CreditedAmount-inv.PaidAmount)*100) / 100
+	if dto.Amount > remaining+0.005 {
 		return nil, apperrors.NewBadRequest("Payment amount would exceed the amount still owed on the invoice")
+	}
+
+	payDate := strings.TrimSpace(dto.Date)
+	if payDate == "" {
+		payDate = time.Now().Format("2006-01-02")
+	}
+
+	if uc.cashBank != nil {
+		if dto.CashBankAccountID == nil || *dto.CashBankAccountID == uuid.Nil {
+			return nil, apperrors.NewBadRequest("Pilih rekening Kas/Bank terlebih dahulu")
+		}
+		invCurr := inv.Currency
+		if invCurr == "" {
+			invCurr = "IDR"
+		}
+		invRate := inv.ExchangeRate
+		if invRate <= 0 {
+			invRate = 1
+		}
+		apIDR := math.Round(dto.Amount*invRate*100) / 100
+		newPaid := math.Round((inv.PaidAmount+dto.Amount)*100) / 100
+		sourceDoc := fmt.Sprintf("%s%.2f", PurchaseInvoicePaymentPrefix(inv), newPaid)
+		desc := strings.TrimSpace(dto.Notes)
+		if desc == "" {
+			desc = "Pembayaran invoice pembelian " + inv.InvoiceNumber
+		}
+		supID := inv.SupplierID
+		if _, err := uc.cashBank.RecordFromSource(ctx, financeApp.SourceCashBankInput{
+			Type:              "payment",
+			Date:              payDate,
+			CashBankAccountID: *dto.CashBankAccountID,
+			SourceDoc:         sourceDoc,
+			SourceType:        "purchase_invoice",
+			SourceID:          inv.ID,
+			SourceNo:          inv.InvoiceNumber,
+			PartyType:         "supplier",
+			PartyID:           &supID,
+			PartyName:         inv.SupplierName,
+			CounterAccount:    financeApp.AccountPayable,
+			Description:       desc,
+			PaymentMethod:     dto.PaymentMethod,
+			ReferenceNo:       dto.ReferenceNo,
+			AmountFC:          dto.Amount,
+			AmountIDR:         dto.AmountIDR,
+			ExchangeRate:      dto.ExchangeRate,
+			CounterAmountIDR:  apIDR,
+			CounterAmountFC:   dto.Amount,
+			CounterCurrency:   invCurr,
+			CounterRate:       invRate,
+		}); err != nil {
+			return nil, err
+		}
+		inv.PaidAmount = newPaid
+		inv.Status = purchaseInvoiceStatus(inv.TotalAmount-inv.CreditedAmount, inv.PaidAmount, inv.DueDate)
+		if err := uc.repo.UpdatePurchaseInvoice(ctx, inv); err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to update purchase invoice paid amount")
+		}
+		uc.syncPayable(ctx, inv)
+		return ToPurchaseInvoiceResponse(inv, uc.poNumberFor(ctx, inv.PurchaseOrderID)), nil
+	}
+
+	if pg, ok := uc.ledger.(financeApp.PeriodGuard); ok {
+		if err := pg.EnsureOpen(ctx, payDate); err != nil {
+			return nil, err
+		}
 	}
 	inv.PaidAmount += dto.Amount
 	inv.Status = purchaseInvoiceStatus(inv.TotalAmount-inv.CreditedAmount, inv.PaidAmount, inv.DueDate)
@@ -1580,6 +1699,87 @@ func (uc *procurementUseCase) RecordInvoicePayment(ctx context.Context, id uuid.
 
 	e := PurchaseInvoicePaymentLedgerEntry(inv, dto.Amount)
 	uc.postLedger(ctx, e.SourceDoc, e.Memo, e.Lines)
+	uc.syncPayable(ctx, inv)
+	return ToPurchaseInvoiceResponse(inv, uc.poNumberFor(ctx, inv.PurchaseOrderID)), nil
+}
+
+func (uc *procurementUseCase) ListInvoicePayments(ctx context.Context, id uuid.UUID) ([]PurchaseInvoicePaymentItemDTO, error) {
+	inv, err := uc.repo.GetPurchaseInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get purchase invoice")
+	}
+	if inv == nil {
+		return nil, apperrors.NewNotFound("Purchase invoice not found")
+	}
+	if uc.cashBank == nil {
+		return []PurchaseInvoicePaymentItemDTO{}, nil
+	}
+	vouchers, err := uc.cashBank.ListBySource(ctx, "purchase_invoice", id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal memuat riwayat pembayaran")
+	}
+	out := make([]PurchaseInvoicePaymentItemDTO, 0, len(vouchers))
+	for _, v := range vouchers {
+		settled := v.TotalFC
+		if len(v.Lines) > 0 && v.Lines[0].AmountFC > 0 {
+			settled = v.Lines[0].AmountFC
+		} else if settled <= 0 {
+			settled = v.Total
+		}
+		curr := v.Currency
+		if curr == "" {
+			curr = "IDR"
+		}
+		out = append(out, PurchaseInvoicePaymentItemDTO{
+			ID:                v.ID,
+			Number:            v.Number,
+			Date:              v.Date,
+			CashBankAccountID: v.CashBankAccountID,
+			Currency:          curr,
+			ExchangeRate:      v.ExchangeRate,
+			TotalFC:           v.TotalFC,
+			Total:             v.Total,
+			SettledInvoiceAmt: settled,
+			PaymentMethod:     v.PaymentMethod,
+			ReferenceNo:       v.ReferenceNo,
+			Status:            v.Status,
+			Voided:            v.Voided,
+			VoidReason:        v.VoidReason,
+			CreatedAt:         v.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
+func (uc *procurementUseCase) CancelInvoicePayment(ctx context.Context, id, voucherID uuid.UUID, reason string) (*PurchaseInvoiceResponseDTO, error) {
+	if uc.cashBank == nil {
+		return nil, apperrors.NewInternal(nil, "CashBankService tidak tersedia")
+	}
+	inv, err := uc.repo.GetPurchaseInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get purchase invoice")
+	}
+	if inv == nil {
+		return nil, apperrors.NewNotFound("Purchase invoice not found")
+	}
+	v, err := uc.cashBank.CancelFromSource(ctx, "purchase_invoice", id, voucherID, reason)
+	if err != nil {
+		return nil, err
+	}
+	settledFC := v.TotalFC
+	if len(v.Lines) > 0 && v.Lines[0].AmountFC > 0 {
+		settledFC = v.Lines[0].AmountFC
+	} else if settledFC <= 0 {
+		settledFC = v.Total
+	}
+	inv.PaidAmount = math.Round((inv.PaidAmount-settledFC)*100) / 100
+	if inv.PaidAmount < 0 {
+		inv.PaidAmount = 0
+	}
+	inv.Status = purchaseInvoiceStatus(inv.TotalAmount-inv.CreditedAmount, inv.PaidAmount, inv.DueDate)
+	if err := uc.repo.UpdatePurchaseInvoice(ctx, inv); err != nil {
+		return nil, apperrors.NewInternal(err, "Pembayaran dibatalkan tetapi gagal memperbarui saldo invoice")
+	}
 	uc.syncPayable(ctx, inv)
 	return ToPurchaseInvoiceResponse(inv, uc.poNumberFor(ctx, inv.PurchaseOrderID)), nil
 }
@@ -1643,22 +1843,89 @@ func (uc *procurementUseCase) CreateDownPayment(ctx context.Context, dto CreateD
 	if paymentDate == "" {
 		paymentDate = time.Now().Format("2006-01-02")
 	}
+	if pg, ok := uc.ledger.(financeApp.PeriodGuard); ok {
+		if err := pg.EnsureOpen(ctx, paymentDate); err != nil {
+			return nil, err
+		}
+	}
+
+	curr := strings.ToUpper(strings.TrimSpace(dto.Currency))
+	if curr == "" {
+		curr = po.Currency
+	}
+	if curr == "" {
+		curr = "IDR"
+	}
+	rate := dto.ExchangeRate
+	if curr == "IDR" {
+		rate = 1
+	} else if rate <= 0 {
+		if uc.currencyUC != nil {
+			if conv, err := uc.currencyUC.Convert(ctx, 1, curr, paymentDate); err == nil && conv != nil && conv.RateToBase > 0 {
+				rate = conv.RateToBase
+			}
+		}
+		if rate <= 0 {
+			return nil, apperrors.NewBadRequest("Kurs " + curr + " wajib diisi untuk uang muka valas")
+		}
+	}
+	baseAmt := math.Round(dto.Amount*rate*100) / 100
 
 	dpNo, err := docseq.Next(ctx, uc.repo, "PDP", paymentDate)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to generate down payment number")
 	}
 	dp := &domain.PurchaseDownPayment{
-		DPNumber:        dpNo,
-		PurchaseOrderID: dto.PurchaseOrderID,
-		SupplierID:      dto.SupplierID,
-		SupplierName:    dto.SupplierName,
-		Amount:          dto.Amount,
-		PaymentDate:     paymentDate,
-		PaymentMethod:   dto.PaymentMethod,
-		Status:          "unapplied",
-		Notes:           dto.Notes,
+		DPNumber:          dpNo,
+		PurchaseOrderID:   dto.PurchaseOrderID,
+		SupplierID:        dto.SupplierID,
+		SupplierName:      dto.SupplierName,
+		Amount:            dto.Amount,
+		Currency:          curr,
+		ExchangeRate:      rate,
+		BaseAmount:        baseAmt,
+		CashBankAccountID: dto.CashBankAccountID,
+		PaymentDate:       paymentDate,
+		PaymentMethod:     dto.PaymentMethod,
+		Status:            "unapplied",
+		Notes:             dto.Notes,
 	}
+
+	if uc.cashBank != nil && dto.CashBankAccountID != nil && *dto.CashBankAccountID != uuid.Nil {
+		dpID := uuid.New()
+		dp.ID = dpID
+		supID := dto.SupplierID
+		if _, err := uc.cashBank.RecordFromSource(ctx, financeApp.SourceCashBankInput{
+			Type:              "payment",
+			Date:              paymentDate,
+			CashBankAccountID: *dto.CashBankAccountID,
+			SourceDoc:         PurchaseDownPaymentSourcePrefix + dpID.String(),
+			SourceType:        "purchase_dp",
+			SourceID:          dpID,
+			SourceNo:          dpNo,
+			PartyType:         "supplier",
+			PartyID:           &supID,
+			PartyName:         dto.SupplierName,
+			CounterAccount:    financeApp.AccountSupplierAdvance,
+			Description:       "Uang muka pembelian " + dpNo + " (" + po.OrderNo + ")",
+			PaymentMethod:     dto.PaymentMethod,
+			ReferenceNo:       dto.ReferenceNo,
+			AmountFC:          dto.Amount,
+			AmountIDR:         baseAmt,
+			ExchangeRate:      rate,
+			CounterAmountIDR:  baseAmt,
+			CounterAmountFC:   dto.Amount,
+			CounterCurrency:   curr,
+			CounterRate:       rate,
+		}); err != nil {
+			return nil, err
+		}
+		if err := uc.repo.CreateDownPayment(ctx, dp); err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to record down payment")
+		}
+		return ToDownPaymentResponse(dp, po.OrderNo), nil
+	}
+
 	if err := uc.repo.CreateDownPayment(ctx, dp); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to record down payment")
 	}

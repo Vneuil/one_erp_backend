@@ -2,6 +2,9 @@ package application
 
 import (
 	"context"
+	"math"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/banking/domain"
@@ -10,59 +13,488 @@ import (
 	"github.com/google/uuid"
 )
 
+type ProvisionGLInput struct {
+	AccountType string // cash | bank | credit_card
+	Currency    string
+	Name        string
+}
+
+// GLAccountProvisioner provisions a linked sub-account under 1000 and posts
+// opening balance journals without importing finance directly into banking/domain.
+type GLAccountProvisioner interface {
+	ProvisionCashBankGLAccount(ctx context.Context, req ProvisionGLInput) (accountID uuid.UUID, accountCode string, accountName string, err error)
+	PostOpeningBalance(ctx context.Context, glAccountCode, currency string, openingFC, openingRate, openingIDR float64, date, sourceDoc, memo string) error
+}
+
+// CurrencyValidator checks active currencies and looks up exchange rates.
+type CurrencyValidator interface {
+	IsCurrencyActive(ctx context.Context, code string) (bool, error)
+	GetLatestRate(ctx context.Context, code, asOfDate string) (float64, error)
+}
+
+type BankingOption func(*bankingUseCase)
+
+func WithGLProvisioner(p GLAccountProvisioner) BankingOption {
+	return func(uc *bankingUseCase) { uc.glProvisioner = p }
+}
+
+func WithCurrencyValidator(cv CurrencyValidator) BankingOption {
+	return func(uc *bankingUseCase) { uc.currencyVal = cv }
+}
+
 type BankingUseCase interface {
-	// Bank accounts
+	// Master Bank
+	CreateBank(ctx context.Context, dto CreateBankDTO) (*BankResponseDTO, error)
+	UpdateBank(ctx context.Context, id uuid.UUID, dto CreateBankDTO) (*BankResponseDTO, error)
+	GetBankByID(ctx context.Context, id uuid.UUID) (*BankResponseDTO, error)
+	ListBanks(ctx context.Context, search string, activeOnly bool) ([]BankResponseDTO, error)
+
+	// Master Rekening (Cash / Bank / Credit Card)
 	CreateBankAccount(ctx context.Context, dto CreateBankAccountDTO) (*BankAccountResponseDTO, error)
+	UpdateBankAccount(ctx context.Context, id uuid.UUID, dto CreateBankAccountDTO) (*BankAccountResponseDTO, error)
 	GetBankAccountByID(ctx context.Context, id uuid.UUID) (*BankAccountResponseDTO, error)
 	ListBankAccounts(ctx context.Context, query types.PaginationQuery) ([]BankAccountResponseDTO, types.PaginationMeta, error)
+	ListAccountOptions(ctx context.Context) ([]BankAccountOptionDTO, error)
 
-	// Statement lines
+	// Statement lines & Reconciliation
 	ImportStatementLines(ctx context.Context, bankAccountID uuid.UUID, dto ImportStatementLinesDTO) ([]StatementLineResponseDTO, error)
 	ListStatementLines(ctx context.Context, bankAccountID uuid.UUID, query types.PaginationQuery) ([]StatementLineResponseDTO, types.PaginationMeta, error)
-
-	// Reconciliation
 	AutoReconcile(ctx context.Context, bankAccountID uuid.UUID) (*ReconcileSummaryDTO, error)
 	ManualMatch(ctx context.Context, statementLineID uuid.UUID, dto ManualMatchDTO) (*StatementLineResponseDTO, error)
+
+	// Rekap (Summaries & Mutations)
+	GetAccountSummary(ctx context.Context, id uuid.UUID, from, to string) (*AccountSummaryDTO, error)
+	GetAccountMutations(ctx context.Context, id uuid.UUID, from, to string) ([]AccountMutationDTO, error)
+	GetBankSummary(ctx context.Context, bankID uuid.UUID, from, to string) (*BankSummaryDTO, error)
+	GetOverviewSummary(ctx context.Context, from, to, groupBy string) (*OverviewSummaryDTO, error)
 
 	SeedInitialData(ctx context.Context) error
 }
 
 type bankingUseCase struct {
-	repo domain.BankingRepository
+	repo          domain.BankingRepository
+	glProvisioner GLAccountProvisioner
+	currencyVal   CurrencyValidator
 }
 
-func NewBankingUseCase(repo domain.BankingRepository) BankingUseCase {
-	return &bankingUseCase{repo: repo}
+func NewBankingUseCase(repo domain.BankingRepository, opts ...BankingOption) BankingUseCase {
+	uc := &bankingUseCase{repo: repo}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(uc)
+		}
+	}
+	return uc
 }
 
-// Bank accounts
+func round2(v float64) float64 { return math.Round(v*100) / 100 }
+
+var prefixCleanRe = regexp.MustCompile(`[^A-Z0-9]`)
+
+func sanitizePrefix(s string) string {
+	cleaned := prefixCleanRe.ReplaceAllString(strings.ToUpper(strings.TrimSpace(s)), "")
+	if len(cleaned) > 12 {
+		cleaned = cleaned[:12]
+	}
+	return cleaned
+}
+
+func firstNonZero(vals ...float64) float64 {
+	for _, v := range vals {
+		if v != 0 {
+			return v
+		}
+	}
+	return 0
+}
+
+// Master Bank
+
+func (uc *bankingUseCase) CreateBank(ctx context.Context, dto CreateBankDTO) (*BankResponseDTO, error) {
+	code := strings.ToUpper(strings.TrimSpace(dto.Code))
+	name := strings.TrimSpace(dto.Name)
+	if code == "" || name == "" {
+		return nil, apperrors.NewBadRequest("Kode dan nama bank wajib diisi")
+	}
+	existing, err := uc.repo.GetBankByCode(ctx, code)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal memeriksa kode bank")
+	}
+	if existing != nil {
+		return nil, apperrors.NewConflict("Kode bank " + code + " sudah terdaftar")
+	}
+	short := strings.TrimSpace(dto.ShortName)
+	if short == "" {
+		short = code
+	}
+	isActive := true
+	if dto.IsActive != nil {
+		isActive = *dto.IsActive
+	}
+	b := &domain.Bank{
+		Code:           code,
+		Name:           name,
+		ShortName:      short,
+		SwiftCode:      strings.ToUpper(strings.TrimSpace(dto.SwiftCode)),
+		BIClearingCode: strings.TrimSpace(dto.BIClearingCode),
+		IsActive:       isActive,
+	}
+	if err := uc.repo.CreateBank(ctx, b); err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal menyimpan master bank")
+	}
+	return ToBankResponse(b), nil
+}
+
+func (uc *bankingUseCase) UpdateBank(ctx context.Context, id uuid.UUID, dto CreateBankDTO) (*BankResponseDTO, error) {
+	b, err := uc.repo.GetBankByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal memuat bank")
+	}
+	if b == nil {
+		return nil, apperrors.NewNotFound("Bank tidak ditemukan")
+	}
+	if code := strings.ToUpper(strings.TrimSpace(dto.Code)); code != "" && code != b.Code {
+		other, err := uc.repo.GetBankByCode(ctx, code)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Gagal memeriksa kode bank")
+		}
+		if other != nil && other.ID != b.ID {
+			return nil, apperrors.NewConflict("Kode bank " + code + " sudah dipakai")
+		}
+		b.Code = code
+	}
+	if name := strings.TrimSpace(dto.Name); name != "" {
+		b.Name = name
+	}
+	if dto.ShortName != "" {
+		b.ShortName = strings.TrimSpace(dto.ShortName)
+	}
+	b.SwiftCode = strings.ToUpper(strings.TrimSpace(dto.SwiftCode))
+	b.BIClearingCode = strings.TrimSpace(dto.BIClearingCode)
+	if dto.IsActive != nil {
+		b.IsActive = *dto.IsActive
+	}
+	if err := uc.repo.UpdateBank(ctx, b); err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal memperbarui master bank")
+	}
+	return ToBankResponse(b), nil
+}
+
+func (uc *bankingUseCase) GetBankByID(ctx context.Context, id uuid.UUID) (*BankResponseDTO, error) {
+	b, err := uc.repo.GetBankByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal memuat bank")
+	}
+	if b == nil {
+		return nil, apperrors.NewNotFound("Bank tidak ditemukan")
+	}
+	return ToBankResponse(b), nil
+}
+
+func (uc *bankingUseCase) ListBanks(ctx context.Context, search string, activeOnly bool) ([]BankResponseDTO, error) {
+	items, err := uc.repo.ListBanks(ctx, strings.TrimSpace(search), activeOnly)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal memuat daftar bank")
+	}
+	out := make([]BankResponseDTO, len(items))
+	for i := range items {
+		out[i] = *ToBankResponse(&items[i])
+	}
+	return out, nil
+}
+
+// Master Rekening
 
 func (uc *bankingUseCase) CreateBankAccount(ctx context.Context, dto CreateBankAccountDTO) (*BankAccountResponseDTO, error) {
-	if dto.BankName == "" || dto.AccountNumber == "" {
-		return nil, apperrors.NewBadRequest("Bank name and account number are required")
+	typ := strings.ToLower(strings.TrimSpace(dto.Type))
+	if typ == "" {
+		typ = "bank"
 	}
-	currency := dto.Currency
+	if typ != "cash" && typ != "bank" && typ != "credit_card" {
+		return nil, apperrors.NewBadRequest("Tipe rekening harus cash, bank, atau credit_card")
+	}
+
+	bankName := strings.TrimSpace(dto.BankName)
+	var bankCode string
+	if dto.BankID != nil && *dto.BankID != uuid.Nil {
+		bank, err := uc.repo.GetBankByID(ctx, *dto.BankID)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Gagal memuat master bank")
+		}
+		if bank == nil {
+			return nil, apperrors.NewBadRequest("Bank yang dipilih tidak ditemukan")
+		}
+		if !bank.IsActive {
+			return nil, apperrors.NewBadRequest("Bank yang dipilih sedang nonaktif")
+		}
+		bankName = bank.Name
+		bankCode = bank.Code
+	} else if (typ == "bank" || typ == "credit_card") && bankName == "" {
+		return nil, apperrors.NewBadRequest("Bank wajib dipilih untuk rekening bank atau kartu kredit")
+	}
+	if typ == "cash" && bankName == "" {
+		bankName = "Kas Tunai"
+	}
+
+	name := strings.TrimSpace(dto.Name)
+	if name == "" {
+		name = bankName
+		if dto.AccountNumber != "" {
+			name = bankName + " - " + strings.TrimSpace(dto.AccountNumber)
+		}
+	}
+	accNum := strings.TrimSpace(dto.AccountNumber)
+	if (typ == "bank" || typ == "credit_card") && accNum == "" {
+		return nil, apperrors.NewBadRequest("Nomor rekening wajib diisi untuk rekening bank / kartu kredit")
+	}
+
+	currency := strings.ToUpper(strings.TrimSpace(dto.Currency))
 	if currency == "" {
 		currency = "IDR"
 	}
-	status := dto.Status
-	if status == "" {
-		status = "active"
+	if uc.currencyVal != nil && currency != "IDR" {
+		ok, err := uc.currencyVal.IsCurrencyActive(ctx, currency)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Gagal memvalidasi mata uang")
+		}
+		if !ok {
+			return nil, apperrors.NewBadRequest("Mata uang " + currency + " belum diaktifkan di modul Mata Uang")
+		}
 	}
+
+	code := strings.ToUpper(strings.TrimSpace(dto.Code))
+	prefix := sanitizePrefix(dto.VoucherPrefix)
+	if prefix == "" {
+		prefix = sanitizePrefix(code)
+	}
+	if prefix == "" {
+		base := sanitizePrefix(bankCode)
+		if base == "" {
+			base = sanitizePrefix(name)
+		}
+		if base == "" {
+			base = "ACC"
+		}
+		if len(base) > 8 {
+			base = base[:8]
+		}
+		if currency != "IDR" {
+			prefix = sanitizePrefix(base + currency)
+		} else {
+			prefix = base
+		}
+	}
+	if prefix == "" {
+		return nil, apperrors.NewBadRequest("Prefix nomor bukti rekening wajib diisi")
+	}
+	if dup, err := uc.repo.GetBankAccountByVoucherPrefix(ctx, prefix); err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal memeriksa prefix nomor bukti")
+	} else if dup != nil {
+		return nil, apperrors.NewConflict("Prefix nomor bukti " + prefix + " sudah digunakan rekening lain")
+	}
+	if code == "" {
+		code = prefix
+	}
+
+	openDate := strings.TrimSpace(dto.OpeningDate)
+	if openDate == "" {
+		openDate = "2026-12-01"
+	}
+	var openFC, openIDR, openRate float64
+	if currency == "IDR" {
+		openRate = 1
+		openFC = round2(firstNonZero(dto.OpeningBalance, dto.OpeningBalanceFC, dto.InitialBalance))
+		openIDR = openFC
+	} else {
+		openFC = round2(firstNonZero(dto.OpeningBalanceFC, dto.OpeningBalance, dto.InitialBalance))
+		openRate = dto.OpeningRate
+		if openFC != 0 && openRate <= 0 && uc.currencyVal != nil {
+			r, err := uc.currencyVal.GetLatestRate(ctx, currency, openDate)
+			if err == nil && r > 0 {
+				openRate = r
+			}
+		}
+		if openFC != 0 && openRate <= 0 {
+			return nil, apperrors.NewBadRequest("Kurs saldo awal wajib diisi untuk rekening " + currency)
+		}
+		if openRate <= 0 {
+			openRate = 1
+		}
+		openIDR = round2(openFC * openRate)
+	}
+
+	isActive := true
+	if dto.IsActive != nil {
+		isActive = *dto.IsActive
+	}
+	status := strings.TrimSpace(dto.Status)
+	if status == "" {
+		if isActive {
+			status = "active"
+		} else {
+			status = "inactive"
+		}
+	}
+
+	glID := dto.LinkedGLAccountID
+	var glCode string
+	if glID == nil && uc.glProvisioner != nil {
+		id, provisionedCode, _, err := uc.glProvisioner.ProvisionCashBankGLAccount(ctx, ProvisionGLInput{
+			AccountType: typ,
+			Currency:    currency,
+			Name:        name,
+		})
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Gagal membuat akun GL otomatis untuk rekening")
+		}
+		glID = &id
+		glCode = provisionedCode
+	}
+
 	a := &domain.BankAccount{
-		BankName:          dto.BankName,
-		AccountNumber:     dto.AccountNumber,
-		AccountHolder:     dto.AccountHolder,
+		Type:              typ,
+		BankID:            dto.BankID,
+		BankName:          bankName,
+		Code:              code,
+		Name:              name,
+		AccountNumber:     accNum,
+		AccountHolder:     strings.TrimSpace(dto.AccountHolder),
 		Currency:          currency,
-		Branch:            dto.Branch,
-		LinkedGLAccountID: dto.LinkedGLAccountID,
+		VoucherPrefix:     prefix,
+		Branch:            strings.TrimSpace(dto.Branch),
+		LinkedGLAccountID: glID,
 		Status:            status,
-		CurrentBalance:    dto.InitialBalance,
+		IsActive:          isActive,
+		CurrentBalance:    openIDR,
+		OpeningBalance:    openIDR,
+		OpeningBalanceFC:  openFC,
+		OpeningRate:       openRate,
+		OpeningDate:       openDate,
+		CreditLimit:       round2(dto.CreditLimit),
 	}
 	if err := uc.repo.CreateBankAccount(ctx, a); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to create bank account")
 	}
-	return ToBankAccountResponse(a, 0), nil
+
+	if openIDR != 0 && uc.glProvisioner != nil && glCode != "" {
+		if err := uc.glProvisioner.PostOpeningBalance(ctx, glCode, currency, openFC, openRate, openIDR, openDate, "opening-cashbank:"+a.ID.String(), "Saldo awal rekening "+name); err != nil {
+			return nil, apperrors.NewInternal(err, "Rekening tersimpan tetapi gagal memposting jurnal saldo awal")
+		}
+	}
+
+	return uc.enrichBankAccount(ctx, a)
+}
+
+func (uc *bankingUseCase) UpdateBankAccount(ctx context.Context, id uuid.UUID, dto CreateBankAccountDTO) (*BankAccountResponseDTO, error) {
+	a, err := uc.repo.GetBankAccountByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal memuat rekening")
+	}
+	if a == nil {
+		return nil, apperrors.NewNotFound("Rekening tidak ditemukan")
+	}
+
+	hasTx := false
+	if a.LinkedGLAccountID != nil {
+		sums, _ := uc.repo.SumPostedByGLAccountIDs(ctx, []uuid.UUID{*a.LinkedGLAccountID}, "", "")
+		if s, ok := sums[*a.LinkedGLAccountID]; ok && s.LineCount > 0 {
+			hasTx = true
+		}
+	}
+
+	if newCurr := strings.ToUpper(strings.TrimSpace(dto.Currency)); newCurr != "" && newCurr != a.Currency {
+		if hasTx {
+			return nil, apperrors.NewConflict("Mata uang tidak dapat diubah karena rekening sudah memiliki transaksi")
+		}
+		a.Currency = newCurr
+	}
+	if newTyp := strings.ToLower(strings.TrimSpace(dto.Type)); newTyp != "" && newTyp != a.Type {
+		if hasTx {
+			return nil, apperrors.NewConflict("Tipe rekening tidak dapat diubah karena rekening sudah memiliki transaksi")
+		}
+		if newTyp != "cash" && newTyp != "bank" && newTyp != "credit_card" {
+			return nil, apperrors.NewBadRequest("Tipe rekening tidak valid")
+		}
+		a.Type = newTyp
+	}
+	if dto.BankID != nil && *dto.BankID != uuid.Nil {
+		bank, err := uc.repo.GetBankByID(ctx, *dto.BankID)
+		if err != nil || bank == nil {
+			return nil, apperrors.NewBadRequest("Master bank tidak ditemukan")
+		}
+		a.BankID = dto.BankID
+		a.BankName = bank.Name
+	} else if strings.TrimSpace(dto.BankName) != "" {
+		a.BankName = strings.TrimSpace(dto.BankName)
+	}
+	if strings.TrimSpace(dto.Name) != "" {
+		a.Name = strings.TrimSpace(dto.Name)
+	}
+	if strings.TrimSpace(dto.Code) != "" {
+		a.Code = strings.ToUpper(strings.TrimSpace(dto.Code))
+	}
+	if dto.AccountNumber != "" {
+		a.AccountNumber = strings.TrimSpace(dto.AccountNumber)
+	}
+	a.AccountHolder = strings.TrimSpace(dto.AccountHolder)
+	a.Branch = strings.TrimSpace(dto.Branch)
+	a.CreditLimit = round2(dto.CreditLimit)
+
+	if newPrefix := sanitizePrefix(dto.VoucherPrefix); newPrefix != "" && newPrefix != a.VoucherPrefix {
+		dup, err := uc.repo.GetBankAccountByVoucherPrefix(ctx, newPrefix)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Gagal memeriksa prefix nomor bukti")
+		}
+		if dup != nil && dup.ID != a.ID {
+			return nil, apperrors.NewConflict("Prefix nomor bukti " + newPrefix + " sudah dipakai rekening lain")
+		}
+		a.VoucherPrefix = newPrefix
+	}
+	if dto.IsActive != nil {
+		a.IsActive = *dto.IsActive
+		if a.IsActive {
+			a.Status = "active"
+		} else {
+			a.Status = "inactive"
+		}
+	} else if dto.Status != "" {
+		a.Status = dto.Status
+		a.IsActive = dto.Status == "active"
+	}
+
+	if err := uc.repo.UpdateBankAccount(ctx, a); err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal memperbarui rekening")
+	}
+	return uc.enrichBankAccount(ctx, a)
+}
+
+func (uc *bankingUseCase) enrichBankAccount(ctx context.Context, a *domain.BankAccount) (*BankAccountResponseDTO, error) {
+	count, err := uc.repo.CountUnreconciledStatementLines(ctx, a.ID)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to count unreconciled statement lines")
+	}
+	dto := ToBankAccountResponse(a, count)
+	if a.LinkedGLAccountID != nil {
+		infos, _ := uc.repo.GetGLAccountsByIDs(ctx, []uuid.UUID{*a.LinkedGLAccountID})
+		if info, ok := infos[*a.LinkedGLAccountID]; ok {
+			dto.GLAccountCode = info.Code
+			dto.GLAccountName = info.Name
+		}
+		sums, _ := uc.repo.SumPostedByGLAccountIDs(ctx, []uuid.UUID{*a.LinkedGLAccountID}, "", "")
+		if s, ok := sums[*a.LinkedGLAccountID]; ok {
+			dto.HasTransactions = s.LineCount > 0
+			dto.CurrentBalance = round2(s.TotalDebit - s.TotalCredit)
+			if a.Currency != "" && a.Currency != "IDR" {
+				dto.CurrentBalanceFC = round2(s.DebitFC - s.CreditFC)
+			} else {
+				dto.CurrentBalanceFC = dto.CurrentBalance
+			}
+		} else {
+			dto.CurrentBalance = 0
+			dto.CurrentBalanceFC = 0
+		}
+	}
+	return dto, nil
 }
 
 func (uc *bankingUseCase) GetBankAccountByID(ctx context.Context, id uuid.UUID) (*BankAccountResponseDTO, error) {
@@ -73,11 +505,7 @@ func (uc *bankingUseCase) GetBankAccountByID(ctx context.Context, id uuid.UUID) 
 	if a == nil {
 		return nil, apperrors.NewNotFound("Bank account not found")
 	}
-	count, err := uc.repo.CountUnreconciledStatementLines(ctx, a.ID)
-	if err != nil {
-		return nil, apperrors.NewInternal(err, "Failed to count unreconciled statement lines")
-	}
-	return ToBankAccountResponse(a, count), nil
+	return uc.enrichBankAccount(ctx, a)
 }
 
 func (uc *bankingUseCase) ListBankAccounts(ctx context.Context, query types.PaginationQuery) ([]BankAccountResponseDTO, types.PaginationMeta, error) {
@@ -86,16 +514,107 @@ func (uc *bankingUseCase) ListBankAccounts(ctx context.Context, query types.Pagi
 	if err != nil {
 		return nil, types.PaginationMeta{}, apperrors.NewInternal(err, "Failed to list bank accounts")
 	}
+	glIDs := make([]uuid.UUID, 0, len(accounts))
+	for _, a := range accounts {
+		if a.LinkedGLAccountID != nil {
+			glIDs = append(glIDs, *a.LinkedGLAccountID)
+		}
+	}
+	infos, _ := uc.repo.GetGLAccountsByIDs(ctx, glIDs)
+	sums, _ := uc.repo.SumPostedByGLAccountIDs(ctx, glIDs, "", "")
+
 	result := make([]BankAccountResponseDTO, len(accounts))
 	for i, a := range accounts {
 		count, err := uc.repo.CountUnreconciledStatementLines(ctx, a.ID)
 		if err != nil {
 			return nil, types.PaginationMeta{}, apperrors.NewInternal(err, "Failed to count unreconciled statement lines")
 		}
-		result[i] = *ToBankAccountResponse(&a, count)
+		dto := ToBankAccountResponse(&a, count)
+		if a.LinkedGLAccountID != nil {
+			if info, ok := infos[*a.LinkedGLAccountID]; ok {
+				dto.GLAccountCode = info.Code
+				dto.GLAccountName = info.Name
+			}
+			if s, ok := sums[*a.LinkedGLAccountID]; ok {
+				dto.HasTransactions = s.LineCount > 0
+				dto.CurrentBalance = round2(s.TotalDebit - s.TotalCredit)
+				if a.Currency != "" && a.Currency != "IDR" {
+					dto.CurrentBalanceFC = round2(s.DebitFC - s.CreditFC)
+				} else {
+					dto.CurrentBalanceFC = dto.CurrentBalance
+				}
+			} else {
+				dto.CurrentBalance = 0
+				dto.CurrentBalanceFC = 0
+			}
+		}
+		result[i] = *dto
 	}
 	meta := types.NewPaginationMeta(total, query.Page, query.PerPage)
 	return result, meta, nil
+}
+
+func (uc *bankingUseCase) ListAccountOptions(ctx context.Context) ([]BankAccountOptionDTO, error) {
+	accounts, err := uc.repo.ListAllBankAccounts(ctx, true)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal memuat pilihan rekening")
+	}
+	glIDs := make([]uuid.UUID, 0, len(accounts))
+	for _, a := range accounts {
+		if a.LinkedGLAccountID != nil {
+			glIDs = append(glIDs, *a.LinkedGLAccountID)
+		}
+	}
+	infos, _ := uc.repo.GetGLAccountsByIDs(ctx, glIDs)
+	sums, _ := uc.repo.SumPostedByGLAccountIDs(ctx, glIDs, "", "")
+
+	out := make([]BankAccountOptionDTO, 0, len(accounts))
+	for _, a := range accounts {
+		typ := a.Type
+		if typ == "" {
+			typ = "bank"
+		}
+		curr := a.Currency
+		if curr == "" {
+			curr = "IDR"
+		}
+		name := a.Name
+		if name == "" {
+			name = a.BankName
+		}
+		var glCode string
+		var balIDR, balFC float64
+		if a.LinkedGLAccountID != nil {
+			if info, ok := infos[*a.LinkedGLAccountID]; ok {
+				glCode = info.Code
+			}
+			if s, ok := sums[*a.LinkedGLAccountID]; ok {
+				balIDR = round2(s.TotalDebit - s.TotalCredit)
+				if curr != "IDR" {
+					balFC = round2(s.DebitFC - s.CreditFC)
+				} else {
+					balFC = balIDR
+				}
+			}
+		}
+		out = append(out, BankAccountOptionDTO{
+			ID:            a.ID,
+			Type:          typ,
+			BankID:        a.BankID,
+			BankName:      a.BankName,
+			Code:          a.Code,
+			Name:          name,
+			AccountNumber: a.AccountNumber,
+			Currency:      curr,
+			VoucherPrefix: a.VoucherPrefix,
+			GLAccountID:   a.LinkedGLAccountID,
+			GLAccountCode: glCode,
+			BalanceIDR:    balIDR,
+			BalanceFC:     balFC,
+			CreditLimit:   a.CreditLimit,
+		})
+	}
+	return out, nil
 }
 
 // Statement lines
@@ -165,9 +684,6 @@ func (uc *bankingUseCase) ListStatementLines(ctx context.Context, bankAccountID 
 
 // Reconciliation
 
-// AutoReconcile matches unreconciled statement lines against posted journal lines on the
-// bank account's linked GL account: same amount (debit for outflow/negative, credit for
-// inflow/positive), transaction date within +/-3 days, and not already matched on either side.
 func (uc *bankingUseCase) AutoReconcile(ctx context.Context, bankAccountID uuid.UUID) (*ReconcileSummaryDTO, error) {
 	a, err := uc.repo.GetBankAccountByID(ctx, bankAccountID)
 	if err != nil {
@@ -226,9 +742,9 @@ func findBestCandidate(line *domain.BankStatementLine, candidates []domain.Journ
 	}
 	var expectedAmount float64
 	if line.Amount >= 0 {
-		expectedAmount = line.Amount // credit/inflow -> debit on cash/bank GL account
+		expectedAmount = line.Amount
 	} else {
-		expectedAmount = -line.Amount // debit/outflow -> credit on cash/bank GL account
+		expectedAmount = -line.Amount
 	}
 
 	for i := range candidates {
@@ -291,39 +807,8 @@ func (uc *bankingUseCase) ManualMatch(ctx context.Context, statementLineID uuid.
 	return ToStatementLineResponse(line), nil
 }
 
-// SeedInitialData populates a couple of sample bank accounts with unreconciled statement lines
+// SeedInitialData is intentionally a no-op: Master Bank and Master Rekening
+// are populated manually by the user (see approved implementation plan).
 func (uc *bankingUseCase) SeedInitialData(ctx context.Context) error {
-	count, err := uc.repo.CountBankAccounts(ctx)
-	if err != nil {
-		return err
-	}
-	if count > 0 {
-		return nil
-	}
-
-	accounts := []CreateBankAccountDTO{
-		{BankName: "Bank Central Asia (BCA)", AccountNumber: "8800123456", AccountHolder: "PT Sentosa Mandiri Solusindo", Currency: "IDR", Branch: "KCU Cikarang Industrial"},
-		{BankName: "Bank Mandiri (Persero)", AccountNumber: "1420011223344", AccountHolder: "PT Sentosa Mandiri Solusindo", Currency: "IDR", Branch: "KC Jakarta Sudirman"},
-	}
-
-	now := time.Now()
-	for i, dto := range accounts {
-		created, err := uc.CreateBankAccount(ctx, dto)
-		if err != nil {
-			continue
-		}
-		lines := ImportStatementLinesDTO{
-			Lines: []CreateStatementLineDTO{
-				{TransactionDate: now.AddDate(0, 0, -1).Format("2006-01-02"), Description: "BIAYA ADM REKENING KORAN", Amount: -25000},
-				{TransactionDate: now.AddDate(0, 0, -1).Format("2006-01-02"), Description: "PENDAPATAN BUNGA JASA GIRO", Amount: 420000},
-			},
-		}
-		if i == 0 {
-			lines.Lines = append(lines.Lines, CreateStatementLineDTO{
-				TransactionDate: now.Format("2006-01-02"), Description: "TRSF E-BANKING CR DARI PT GRAHA KONSTRUKSI", Amount: 450000000,
-			})
-		}
-		_, _ = uc.ImportStatementLines(ctx, created.ID, lines)
-	}
 	return nil
 }

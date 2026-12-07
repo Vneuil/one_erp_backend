@@ -23,6 +23,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 		Name: "banking",
 		Migrate: func(tenantDB *gorm.DB) error {
 			return tenantDB.AutoMigrate(
+				&domain.Bank{},
 				&domain.BankAccount{},
 				&domain.BankStatementLine{},
 			)

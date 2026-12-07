@@ -225,6 +225,9 @@ type Invoice struct {
 	// (sales returns / nota retur); the amount still owed is
 	// TotalAmount - CreditedAmount - PaidAmount.
 	CreditedAmount float64 `gorm:"type:decimal(15,2);not null;default:0" json:"creditedAmount"`
+	Currency       string  `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
+	ExchangeRate   float64 `gorm:"type:decimal(18,6);default:1" json:"exchangeRate"`
+	BaseTotal      float64 `gorm:"type:decimal(18,2);default:0" json:"baseTotal"`
 	Status         string  `gorm:"type:varchar(50);default:'pending'" json:"status"`
 	// SalesOrderID optionally links this invoice back to the Sales Order it
 	// was billed against. Nil for invoices that predate this field or that
@@ -288,15 +291,19 @@ type SalesDownPayment struct {
 	types.BaseEntity
 	CompanyID     *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID      *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
-	DPNumber      string     `gorm:"type:varchar(50);not null;index" json:"dpNumber"`
-	SalesOrderID  uuid.UUID  `gorm:"type:uuid;not null;index" json:"salesOrderId"`
-	CustomerName  string     `gorm:"type:varchar(255);not null" json:"customerName"`
-	Amount        float64    `gorm:"type:decimal(15,2);not null" json:"amount"`
-	AppliedAmount float64    `gorm:"type:decimal(15,2);default:0" json:"appliedAmount"`
-	PaymentDate   string     `gorm:"type:varchar(50)" json:"paymentDate"`
-	PaymentMethod string     `gorm:"type:varchar(50)" json:"paymentMethod"`
-	Status        string     `gorm:"type:varchar(50);default:'unapplied'" json:"status"` // unapplied | partially_applied | applied
-	Notes         string     `gorm:"type:varchar(255)" json:"notes,omitempty"`
+	DPNumber          string     `gorm:"type:varchar(50);not null;index" json:"dpNumber"`
+	SalesOrderID      uuid.UUID  `gorm:"type:uuid;not null;index" json:"salesOrderId"`
+	CustomerName      string     `gorm:"type:varchar(255);not null" json:"customerName"`
+	Amount            float64    `gorm:"type:decimal(15,2);not null" json:"amount"`
+	AppliedAmount     float64    `gorm:"type:decimal(15,2);default:0" json:"appliedAmount"`
+	Currency          string     `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
+	ExchangeRate      float64    `gorm:"type:decimal(18,6);default:1" json:"exchangeRate"`
+	BaseAmount        float64    `gorm:"type:decimal(18,2);default:0" json:"baseAmount"`
+	CashBankAccountID *uuid.UUID `gorm:"type:uuid;index" json:"cashBankAccountId,omitempty"`
+	PaymentDate       string     `gorm:"type:varchar(50)" json:"paymentDate"`
+	PaymentMethod     string     `gorm:"type:varchar(50)" json:"paymentMethod"`
+	Status            string     `gorm:"type:varchar(50);default:'unapplied'" json:"status"` // unapplied | partially_applied | applied
+	Notes             string     `gorm:"type:varchar(255)" json:"notes,omitempty"`
 }
 
 func (SalesDownPayment) TableName() string {

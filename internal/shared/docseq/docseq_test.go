@@ -107,3 +107,27 @@ func TestSyncTableValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestPerAccountHyphenatedPrefixAndIndependentCounters(t *testing.T) {
+	ctx := WithMemory(context.Background(), NewMemorySequencer())
+	repo := &dummyRepo{id: 2}
+
+	n1, err := Next(ctx, repo, "MDRUSD-BM", "2026-12-05")
+	if err != nil || n1 != "MDRUSD-BM-001-1226" {
+		t.Fatalf("got %q, err=%v", n1, err)
+	}
+	n2, err := Next(ctx, repo, "MDRUSD-BM", "2026-12-20")
+	if err != nil || n2 != "MDRUSD-BM-002-1226" {
+		t.Fatalf("got %q, err=%v", n2, err)
+	}
+	// Separate account prefix maintains an independent counter in the same month
+	c1, err := Next(ctx, repo, "CIMBUSD-BM", "2026-12-21")
+	if err != nil || c1 != "CIMBUSD-BM-001-1226" {
+		t.Fatalf("got %q, err=%v", c1, err)
+	}
+	// Monthly reset in January 2027
+	jan, err := Next(ctx, repo, "MDRUSD-BM", "2027-01-02")
+	if err != nil || jan != "MDRUSD-BM-001-0127" {
+		t.Fatalf("expected reset to 001 in 0127, got %q, err=%v", jan, err)
+	}
+}

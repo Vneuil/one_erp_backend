@@ -10,6 +10,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/foundation/tenantctx"
 	approvalApp "github.com/divinecoid/one-backend/internal/modules/approval/application"
 	approvalInfra "github.com/divinecoid/one-backend/internal/modules/approval/infrastructure"
+	bankingInfra "github.com/divinecoid/one-backend/internal/modules/banking/infrastructure"
 	currencyApp "github.com/divinecoid/one-backend/internal/modules/currency/application"
 	currencyInfra "github.com/divinecoid/one-backend/internal/modules/currency/infrastructure"
 	inventoryApp "github.com/divinecoid/one-backend/internal/modules/inventory/application"
@@ -58,7 +59,9 @@ func (h *Handler) resolve(c *fiber.Ctx) (application.ProcurementUseCase, error) 
 	inventoryUC := inventoryApp.NewInventoryUseCase(inventoryRepo, productRepo)
 	currencyRepo := currencyInfra.NewCurrencyRepository(tenantDB)
 	currencyUC := currencyApp.NewCurrencyUseCase(currencyRepo)
-	ledger := financeApp.NewLedgerPoster(financeInfra.NewFinanceRepository(tenantDB))
+	finRepo := financeInfra.NewFinanceRepository(tenantDB)
+	ledger := financeApp.NewLedgerPoster(finRepo)
+	cashBank := financeApp.NewCashBankService(finRepo, bankingInfra.NewCashBankAccountResolver(tenantDB), currencyInfra.NewExchangeRateProvider(tenantDB))
 	salesRepo := salesInfra.NewSalesRepository(tenantDB)
 	supplierRepo := supplierInfra.NewSupplierRepository(tenantDB)
 	return application.NewProcurementUseCase(
@@ -67,6 +70,7 @@ func (h *Handler) resolve(c *fiber.Ctx) (application.ProcurementUseCase, error) 
 		inventoryUC,
 		currencyUC,
 		application.WithLedger(ledger),
+		application.WithCashBank(cashBank),
 		application.WithProductRepo(productRepo),
 		application.WithSalesRepo(salesRepo),
 		application.WithSupplierRepo(supplierRepo),
@@ -609,6 +613,46 @@ func (h *Handler) RecordInvoicePayment(c *fiber.Ctx) error {
 		return err
 	}
 	return response.OK(c, "Payment recorded successfully", inv)
+}
+
+func (h *Handler) ListInvoicePayments(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	items, err := uc.ListInvoicePayments(h.ctx(c), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Riwayat pembayaran invoice pembelian berhasil dimuat", items)
+}
+
+func (h *Handler) CancelInvoicePayment(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	voucherID, err := parseID(c, "voucherId")
+	if err != nil {
+		return err
+	}
+	var dto application.CancelInvoicePaymentDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	inv, err := uc.CancelInvoicePayment(h.ctx(c), id, voucherID, dto.Reason)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Pembayaran invoice pembelian berhasil dibatalkan", inv)
 }
 
 // Purchase down payments
