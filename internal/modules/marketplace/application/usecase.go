@@ -99,7 +99,7 @@ func (uc *marketplaceUseCase) resolveDefaultWarehouseID(ctx context.Context) *uu
 	if uc.inventoryUC == nil {
 		return nil
 	}
-	warehouses, _, err := uc.inventoryUC.ListWarehouses(ctx, types.PaginationQuery{Page: 1, PerPage: 1})
+	warehouses, _, err := uc.inventoryUC.ListWarehouses(ctx, types.PaginationQuery{Page: 1, PerPage: 1}, false)
 	if err != nil || len(warehouses) == 0 {
 		return nil
 	}

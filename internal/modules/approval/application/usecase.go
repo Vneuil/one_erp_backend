@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -32,6 +33,8 @@ type ApprovalUseCase interface {
 
 	ApproveStep(ctx context.Context, requestID uuid.UUID, dto ActOnStepDTO) (*RequestResponseDTO, error)
 	RejectStep(ctx context.Context, requestID uuid.UUID, dto ActOnStepDTO) (*RequestResponseDTO, error)
+	BulkApproveSteps(ctx context.Context, dto BulkActOnStepsDTO) (*BulkActResultDTO, error)
+	BulkRejectSteps(ctx context.Context, dto BulkActOnStepsDTO) (*BulkActResultDTO, error)
 
 	ListMyPendingApprovals(ctx context.Context, role string) ([]RequestResponseDTO, error)
 	ListRequests(ctx context.Context, query types.PaginationQuery, documentType string, status string) ([]RequestResponseDTO, types.PaginationMeta, error)
@@ -503,6 +506,71 @@ func (uc *approvalUseCase) RejectStep(ctx context.Context, requestID uuid.UUID, 
 
 	res := ToRequestResponse(req)
 	return &res, nil
+}
+
+func (uc *approvalUseCase) BulkApproveSteps(ctx context.Context, dto BulkActOnStepsDTO) (*BulkActResultDTO, error) {
+	return uc.bulkActOnSteps(ctx, dto, uc.ApproveStep)
+}
+
+func (uc *approvalUseCase) BulkRejectSteps(ctx context.Context, dto BulkActOnStepsDTO) (*BulkActResultDTO, error) {
+	return uc.bulkActOnSteps(ctx, dto, uc.RejectStep)
+}
+
+func (uc *approvalUseCase) bulkActOnSteps(
+	ctx context.Context,
+	dto BulkActOnStepsDTO,
+	action func(context.Context, uuid.UUID, ActOnStepDTO) (*RequestResponseDTO, error),
+) (*BulkActResultDTO, error) {
+	if len(dto.RequestIDs) == 0 {
+		return nil, apperrors.NewBadRequest("At least one approval request ID is required")
+	}
+
+	seen := make(map[uuid.UUID]bool, len(dto.RequestIDs))
+	uniqueIDs := make([]uuid.UUID, 0, len(dto.RequestIDs))
+	for _, id := range dto.RequestIDs {
+		if id == uuid.Nil || seen[id] {
+			continue
+		}
+		seen[id] = true
+		uniqueIDs = append(uniqueIDs, id)
+	}
+	if len(uniqueIDs) == 0 {
+		return nil, apperrors.NewBadRequest("At least one valid approval request ID is required")
+	}
+
+	res := &BulkActResultDTO{
+		Succeeded: make([]RequestResponseDTO, 0, len(uniqueIDs)),
+		Failed:    make([]BulkActFailureDTO, 0),
+		Total:     len(uniqueIDs),
+	}
+	stepDTO := ActOnStepDTO{
+		ActorName: dto.ActorName,
+		ActorRole: dto.ActorRole,
+		Comments:  dto.Comments,
+	}
+
+	for _, id := range uniqueIDs {
+		updated, err := action(ctx, id, stepDTO)
+		if err != nil {
+			errMsg := err.Error()
+			var appErr *apperrors.AppError
+			if errors.As(err, &appErr) && appErr.Message != "" {
+				errMsg = appErr.Message
+			}
+			failure := BulkActFailureDTO{
+				RequestID: id,
+				Error:     errMsg,
+			}
+			if existing, lookupErr := uc.repo.GetRequestByID(ctx, id); lookupErr == nil && existing != nil {
+				failure.DocumentNumber = existing.DocumentNumber
+			}
+			res.Failed = append(res.Failed, failure)
+			continue
+		}
+		res.Succeeded = append(res.Succeeded, *updated)
+	}
+
+	return res, nil
 }
 
 func (uc *approvalUseCase) ListMyPendingApprovals(ctx context.Context, role string) ([]RequestResponseDTO, error) {

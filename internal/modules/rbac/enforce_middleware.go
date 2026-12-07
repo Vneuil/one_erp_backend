@@ -1,6 +1,7 @@
 package rbac
 
 import (
+	stderrors "errors"
 	"strings"
 
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
@@ -109,6 +110,11 @@ func Enforce(db *gorm.DB) fiber.Handler {
 
 		var perm domain.Permission
 		err := db.Where("role_id = ? AND module = ?", *user.RoleID, module).First(&perm).Error
+		if err != nil && stderrors.Is(err, gorm.ErrRecordNotFound) {
+			if parent, ok := moduleParentFallback[module]; ok {
+				err = db.Where("role_id = ? AND module = ?", *user.RoleID, parent).First(&perm).Error
+			}
+		}
 		if err != nil {
 			return errors.NewForbidden("Your role does not have access to this module")
 		}
@@ -120,42 +126,49 @@ func Enforce(db *gorm.DB) fiber.Handler {
 			}
 		}
 
-		switch c.Method() {
-		case fiber.MethodGet, fiber.MethodHead, fiber.MethodOptions:
-			if !perm.CanView {
-				return errors.NewForbidden("Your role does not have permission to view this module")
-			}
-		case fiber.MethodDelete:
-			if !perm.CanDelete && !perm.CanManage {
-				return errors.NewForbidden("Your role does not have permission to delete records in this module")
-			}
-		case fiber.MethodPut, fiber.MethodPatch:
-			if !perm.CanEdit && !perm.CanManage {
-				return errors.NewForbidden("Your role does not have permission to edit records in this module")
-			}
-		case fiber.MethodPost:
-			// Check if this action is an approval operation
-			if _, isApproval := approvalModuleFor(c.Method(), path); isApproval {
-				if !perm.CanApprove && !perm.CanManage {
-					return errors.NewForbidden("Your role does not have permission to approve documents in this module")
-				}
-			} else if isSubmitPath(path) {
-				if !perm.CanSubmit && !perm.CanManage {
-					return errors.NewForbidden("Your role does not have permission to submit documents in this module")
-				}
-			} else {
-				if !perm.CanCreate && !perm.CanManage {
-					return errors.NewForbidden("Your role does not have permission to create records in this module")
-				}
-			}
-		default:
-			if !perm.CanManage {
-				return errors.NewForbidden("Your role does not have permission to modify this module")
-			}
+		if allowed, msg := permissionAllowsMethod(c.Method(), path, perm); !allowed {
+			return errors.NewForbidden(msg)
 		}
 
 		return c.Next()
 	}
+}
+
+func permissionAllowsMethod(method, path string, perm domain.Permission) (bool, string) {
+	switch method {
+	case fiber.MethodGet, fiber.MethodHead, fiber.MethodOptions:
+		if !perm.CanView {
+			return false, "Your role does not have permission to view this module"
+		}
+	case fiber.MethodDelete:
+		if !perm.CanDelete && !perm.CanManage {
+			return false, "Your role does not have permission to delete records in this module"
+		}
+	case fiber.MethodPut, fiber.MethodPatch:
+		if !perm.CanEdit && !perm.CanManage {
+			return false, "Your role does not have permission to edit records in this module"
+		}
+	case fiber.MethodPost:
+		// Check if this action is an approval operation
+		if _, isApproval := approvalModuleFor(method, path); isApproval {
+			if !perm.CanApprove && !perm.CanManage {
+				return false, "Your role does not have permission to approve documents in this module"
+			}
+		} else if isSubmitPath(path) {
+			if !perm.CanSubmit && !perm.CanManage {
+				return false, "Your role does not have permission to submit documents in this module"
+			}
+		} else {
+			if !perm.CanCreate && !perm.CanManage {
+				return false, "Your role does not have permission to create records in this module"
+			}
+		}
+	default:
+		if !perm.CanManage {
+			return false, "Your role does not have permission to modify this module"
+		}
+	}
+	return true, ""
 }
 
 func isSubmitPath(path string) bool {
@@ -218,17 +231,31 @@ var moduleAliases = map[string]string{
 	"traceability":   "qc",
 }
 
+var moduleParentFallback = map[string]string{
+	"bom": "manufacturing",
+}
+
 func moduleFromPath(path string) string {
 	segments := strings.Split(strings.Trim(path, "/"), "/")
 	seg := ""
+	sub := ""
 	for i, s := range segments {
 		if s == "v1" && i+1 < len(segments) {
 			seg = segments[i+1]
+			if i+2 < len(segments) {
+				sub = segments[i+2]
+			}
 			break
 		}
 	}
 	if seg == "" && len(segments) > 0 {
 		seg = segments[0]
+		if len(segments) > 1 {
+			sub = segments[1]
+		}
+	}
+	if seg == "manufacturing" && sub == "bom" {
+		return "bom"
 	}
 	if alias, ok := moduleAliases[seg]; ok {
 		return alias

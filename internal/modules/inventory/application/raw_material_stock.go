@@ -680,6 +680,9 @@ func (uc *inventoryUseCase) CreateRawMaterialStockEntry(ctx context.Context, dto
 	if dto.WarehouseID == uuid.Nil {
 		return nil, apperrors.NewBadRequest("Gudang tujuan wajib dipilih")
 	}
+	if err := uc.EnsureActiveWarehouse(ctx, dto.WarehouseID); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(dto.BatchNo) == "" {
 		return nil, apperrors.NewBadRequest("Kode Bahan Baku / Nomor Lot (Batch) wajib diisi")
 	}
@@ -1097,6 +1100,9 @@ func (uc *inventoryUseCase) UpdateRawMaterialStockEntry(ctx context.Context, id 
 			e.RemainingPackages = *dto.TotalPackages
 		}
 		if dto.WarehouseID != nil && *dto.WarehouseID != uuid.Nil {
+			if err := uc.EnsureActiveWarehouse(ctx, *dto.WarehouseID); err != nil {
+				return nil, err
+			}
 			e.WarehouseID = *dto.WarehouseID
 		}
 		if dto.HandedOverBy != "" {

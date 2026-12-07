@@ -1093,6 +1093,13 @@ func (uc *procurementUseCase) CreateGoodsReceipt(ctx context.Context, dto Create
 	if dto.WarehouseID == nil {
 		return nil, apperrors.NewBadRequest("A destination warehouse is required to receive goods")
 	}
+	if uc.inventoryUC != nil {
+		if checker, ok := uc.inventoryUC.(interface{ EnsureActiveWarehouse(context.Context, uuid.UUID) error }); ok {
+			if err := checker.EnsureActiveWarehouse(ctx, *dto.WarehouseID); err != nil {
+				return nil, err
+			}
+		}
+	}
 
 	poLineByProduct := make(map[uuid.UUID]*domain.PurchaseOrderLine, len(po.Lines))
 	for i := range po.Lines {

@@ -92,7 +92,7 @@ func (r *rbacRepository) ReplacePermissions(ctx context.Context, roleID uuid.UUI
 		}
 		return tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "role_id"}, {Name: "module"}},
-			DoUpdates: clause.AssignmentColumns([]string{"can_view", "can_manage", "can_approve", "can_view_prices", "updated_at", "deleted_at"}),
+			DoUpdates: clause.AssignmentColumns([]string{"can_view", "can_create", "can_edit", "can_delete", "can_submit", "can_manage", "can_approve", "can_view_prices", "can_edit_prices", "updated_at", "deleted_at"}),
 		}).Create(&uniquePerms).Error
 	})
 }

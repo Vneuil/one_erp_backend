@@ -58,6 +58,15 @@ type CreateBOMDTO struct {
 	Processes []BOMProcessDTO `json:"processes,omitempty"`
 }
 
+type UpdateBOMDTO struct {
+	ProductID *uuid.UUID       `json:"productId,omitempty"`
+	Name      *string          `json:"name,omitempty"`
+	Version   *string          `json:"version,omitempty"`
+	IsActive  *bool            `json:"isActive,omitempty"`
+	Lines     *[]BOMLineDTO    `json:"lines,omitempty"`
+	Processes *[]BOMProcessDTO `json:"processes,omitempty"`
+}
+
 type BOMLineResponseDTO struct {
 	ID                 uuid.UUID `json:"id"`
 	ComponentProductID uuid.UUID `json:"componentProductId"`
@@ -78,6 +87,9 @@ type BOMResponseDTO struct {
 	Lines       []BOMLineResponseDTO    `json:"lines"`
 	Processes   []BOMProcessResponseDTO `json:"processes"`
 	CreatedAt   time.Time               `json:"createdAt"`
+	CreatedBy   string                  `json:"createdBy,omitempty"`
+	UpdatedAt   time.Time               `json:"updatedAt"`
+	UpdatedBy   string                  `json:"updatedBy,omitempty"`
 }
 
 func ToBOMLineResponse(l *domain.BOMLine, sku, name string) BOMLineResponseDTO {

@@ -89,7 +89,8 @@ func (h *Handler) ListWarehouses(c *fiber.Ctx) error {
 	if err := c.QueryParser(&query); err != nil {
 		return apperrors.NewBadRequest("Invalid query parameters")
 	}
-	items, meta, err := uc.ListWarehouses(h.ctx(c), query)
+	includeInactive := c.Query("includeInactive") == "true"
+	items, meta, err := uc.ListWarehouses(h.ctx(c), query, includeInactive)
 	if err != nil {
 		return err
 	}
@@ -161,6 +162,11 @@ func (h *Handler) AdjustStock(c *fiber.Ctx) error {
 	var dto application.AdjustStockDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Invalid request body")
+	}
+	if checker, ok := uc.(interface{ EnsureActiveWarehouse(context.Context, uuid.UUID) error }); ok {
+		if err := checker.EnsureActiveWarehouse(h.ctx(c), dto.WarehouseID); err != nil {
+			return err
+		}
 	}
 	s, err := uc.AdjustStock(h.ctx(c), dto)
 	if err != nil {

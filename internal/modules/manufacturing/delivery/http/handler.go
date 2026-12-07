@@ -114,6 +114,27 @@ func (h *Handler) ListBOMs(c *fiber.Ctx) error {
 	return response.SuccessWithMeta(c, fiber.StatusOK, "BOMs retrieved successfully", items, meta)
 }
 
+func (h *Handler) UpdateBOM(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.UpdateBOMDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	b, err := uc.UpdateBOM(h.ctx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "BOM updated successfully", b)
+}
+
 // Production orders
 
 func (h *Handler) CreateOrder(c *fiber.Ctx) error {

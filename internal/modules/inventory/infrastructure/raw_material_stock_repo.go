@@ -44,7 +44,8 @@ func (r *inventoryRepository) DeleteRawMaterialStockEntry(ctx context.Context, i
 
 func (r *inventoryRepository) ListRawMaterialStockEntries(ctx context.Context, f domain.RawMaterialStockFilter) ([]domain.RawMaterialStockEntry, error) {
 	var out []domain.RawMaterialStockEntry
-	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.RawMaterialStockEntry{}))
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.RawMaterialStockEntry{})).
+		Where(activeWarehouseFilter("inventory_raw_material_stock_entries.warehouse_id"))
 	if f.Status != "" && f.Status != "all" {
 		db = db.Where("status = ?", f.Status)
 	}
@@ -88,6 +89,7 @@ func (r *inventoryRepository) ListRawMaterialStockEntries(ctx context.Context, f
 func (r *inventoryRepository) ListAvailableRawMaterialLots(ctx context.Context, productID, warehouseID *uuid.UUID) ([]domain.RawMaterialStockEntry, error) {
 	var out []domain.RawMaterialStockEntry
 	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.RawMaterialStockEntry{})).
+		Where(activeWarehouseFilter("inventory_raw_material_stock_entries.warehouse_id")).
 		Where("status = ? AND qty_remaining > 0", domain.RawStockStatusAvailable)
 	if productID != nil {
 		db = db.Where("product_id = ?", *productID)

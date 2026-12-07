@@ -542,3 +542,188 @@ func TestDynamicRegistryNonNominalRoleIDAndSoD(t *testing.T) {
 		t.Fatalf("expected rich callbacks invoked, got stepCalls=%d approvedBy=%q note=%q", len(cb.stepCalls), cb.approvedBy, cb.approvedNote)
 	}
 }
+
+type bulkTestCallback struct {
+	approvedIDs  []uuid.UUID
+	rejectedIDs  []uuid.UUID
+	rejectedNote string
+}
+
+func (c *bulkTestCallback) OnApproved(ctx context.Context, documentID uuid.UUID) error {
+	c.approvedIDs = append(c.approvedIDs, documentID)
+	return nil
+}
+
+func (c *bulkTestCallback) OnRejected(ctx context.Context, documentID uuid.UUID) error {
+	c.rejectedIDs = append(c.rejectedIDs, documentID)
+	return nil
+}
+
+func (c *bulkTestCallback) OnRejectedWithReason(ctx context.Context, documentID uuid.UUID, reason, actorName string) error {
+	c.rejectedIDs = append(c.rejectedIDs, documentID)
+	c.rejectedNote = reason
+	return nil
+}
+
+func setupBulkTestUseCase(t *testing.T, docType string, approverRole string) (ApprovalUseCase, *bulkTestCallback) {
+	t.Helper()
+	repo := newMockApprovalRepo()
+	uc := NewApprovalUseCase(repo)
+	cb := &bulkTestCallback{}
+	uc.RegisterCallback(docType, cb)
+
+	_, err := uc.CreateWorkflow(context.Background(), CreateWorkflowDTO{
+		DocumentType: docType,
+		Name:         "Bulk Workflow",
+		MinAmount:    0,
+		Levels: []WorkflowLevelDTO{
+			{LevelOrder: 1, ApproverRole: approverRole, StepName: "Manager Review"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkflow failed: %v", err)
+	}
+	return uc, cb
+}
+
+func TestBulkApproveSteps_Success(t *testing.T) {
+	uc, cb := setupBulkTestUseCase(t, "bulk_po_success", "manager")
+
+	doc1, doc2 := uuid.New(), uuid.New()
+	sub1, err := uc.SubmitDocument(context.Background(), SubmitDocumentDTO{
+		DocumentType: "bulk_po_success", DocumentID: doc1, DocumentNumber: "PO-001", Amount: 1000,
+		RequesterName: "Staff A", RequesterEmail: "staffa@example.com",
+	})
+	if err != nil || sub1.Request == nil {
+		t.Fatalf("SubmitDocument 1 failed: %v", err)
+	}
+	sub2, err := uc.SubmitDocument(context.Background(), SubmitDocumentDTO{
+		DocumentType: "bulk_po_success", DocumentID: doc2, DocumentNumber: "PO-002", Amount: 2000,
+		RequesterName: "Staff B", RequesterEmail: "staffb@example.com",
+	})
+	if err != nil || sub2.Request == nil {
+		t.Fatalf("SubmitDocument 2 failed: %v", err)
+	}
+
+	mgrCtx := actor.WithEmail(context.Background(), "manager@example.com")
+	res, err := uc.BulkApproveSteps(mgrCtx, BulkActOnStepsDTO{
+		RequestIDs: []uuid.UUID{sub1.Request.ID, sub2.Request.ID},
+		ActorName:  "Manager One",
+		ActorRole:  "manager",
+		Comments:   "Batch approved",
+	})
+	if err != nil {
+		t.Fatalf("BulkApproveSteps failed: %v", err)
+	}
+	if res.Total != 2 || len(res.Succeeded) != 2 || len(res.Failed) != 0 {
+		t.Fatalf("expected 2 succeeded / 0 failed, got %+v", res)
+	}
+	if len(cb.approvedIDs) != 2 {
+		t.Fatalf("expected 2 approval callbacks, got %d", len(cb.approvedIDs))
+	}
+	for _, r := range res.Succeeded {
+		if r.Status != domain.StatusApproved {
+			t.Fatalf("expected approved status, got %s", r.Status)
+		}
+	}
+}
+
+func TestBulkApproveSteps_PartialFailureAndDedup(t *testing.T) {
+	uc, cb := setupBulkTestUseCase(t, "bulk_po_partial", "manager")
+
+	validSub, err := uc.SubmitDocument(context.Background(), SubmitDocumentDTO{
+		DocumentType: "bulk_po_partial", DocumentID: uuid.New(), DocumentNumber: "PO-VALID", Amount: 1000,
+		RequesterName: "Staff A", RequesterEmail: "staffa@example.com",
+	})
+	if err != nil || validSub.Request == nil {
+		t.Fatalf("SubmitDocument valid failed: %v", err)
+	}
+	selfSub, err := uc.SubmitDocument(context.Background(), SubmitDocumentDTO{
+		DocumentType: "bulk_po_partial", DocumentID: uuid.New(), DocumentNumber: "PO-SELF", Amount: 1000,
+		RequesterName: "Manager One", RequesterEmail: "manager@example.com",
+	})
+	if err != nil || selfSub.Request == nil {
+		t.Fatalf("SubmitDocument self failed: %v", err)
+	}
+	unknownID := uuid.New()
+
+	mgrCtx := actor.WithEmail(context.Background(), "manager@example.com")
+	res, err := uc.BulkApproveSteps(mgrCtx, BulkActOnStepsDTO{
+		RequestIDs: []uuid.UUID{validSub.Request.ID, validSub.Request.ID, uuid.Nil, selfSub.Request.ID, unknownID},
+		ActorName:  "Manager One",
+		ActorRole:  "manager",
+	})
+	if err != nil {
+		t.Fatalf("BulkApproveSteps failed: %v", err)
+	}
+	if res.Total != 3 {
+		t.Fatalf("expected deduplicated total=3, got %d", res.Total)
+	}
+	if len(res.Succeeded) != 1 || res.Succeeded[0].ID != validSub.Request.ID {
+		t.Fatalf("expected only validSub to succeed, got %+v", res.Succeeded)
+	}
+	if len(res.Failed) != 2 {
+		t.Fatalf("expected 2 failures, got %+v", res.Failed)
+	}
+	if res.Failed[0].RequestID != selfSub.Request.ID || res.Failed[0].DocumentNumber != "PO-SELF" || strings.TrimSpace(res.Failed[0].Error) == "" {
+		t.Fatalf("expected selfSub failure with DocumentNumber PO-SELF, got %+v", res.Failed[0])
+	}
+	if res.Failed[1].RequestID != unknownID || res.Failed[1].DocumentNumber != "" || strings.TrimSpace(res.Failed[1].Error) == "" {
+		t.Fatalf("expected unknownID failure without DocumentNumber, got %+v", res.Failed[1])
+	}
+	if len(cb.approvedIDs) != 1 {
+		t.Fatalf("expected 1 approval callback, got %d", len(cb.approvedIDs))
+	}
+}
+
+func TestBulkApproveSteps_EmptyIDs(t *testing.T) {
+	uc, _ := setupBulkTestUseCase(t, "bulk_po_empty", "manager")
+
+	if _, err := uc.BulkApproveSteps(context.Background(), BulkActOnStepsDTO{}); err == nil {
+		t.Fatal("expected error for empty requestIds")
+	}
+	if _, err := uc.BulkApproveSteps(context.Background(), BulkActOnStepsDTO{RequestIDs: []uuid.UUID{uuid.Nil}}); err == nil {
+		t.Fatal("expected error when only nil UUID is passed")
+	}
+}
+
+func TestBulkRejectSteps_Success(t *testing.T) {
+	uc, cb := setupBulkTestUseCase(t, "bulk_po_reject", "manager")
+
+	sub1, err := uc.SubmitDocument(context.Background(), SubmitDocumentDTO{
+		DocumentType: "bulk_po_reject", DocumentID: uuid.New(), DocumentNumber: "PO-R1", Amount: 1500,
+		RequesterName: "Staff A", RequesterEmail: "staffa@example.com",
+	})
+	if err != nil || sub1.Request == nil {
+		t.Fatalf("SubmitDocument 1 failed: %v", err)
+	}
+	sub2, err := uc.SubmitDocument(context.Background(), SubmitDocumentDTO{
+		DocumentType: "bulk_po_reject", DocumentID: uuid.New(), DocumentNumber: "PO-R2", Amount: 2500,
+		RequesterName: "Staff B", RequesterEmail: "staffb@example.com",
+	})
+	if err != nil || sub2.Request == nil {
+		t.Fatalf("SubmitDocument 2 failed: %v", err)
+	}
+
+	mgrCtx := actor.WithEmail(context.Background(), "manager@example.com")
+	res, err := uc.BulkRejectSteps(mgrCtx, BulkActOnStepsDTO{
+		RequestIDs: []uuid.UUID{sub1.Request.ID, sub2.Request.ID},
+		ActorName:  "Manager One",
+		ActorRole:  "manager",
+		Comments:   "Anggaran ditunda",
+	})
+	if err != nil {
+		t.Fatalf("BulkRejectSteps failed: %v", err)
+	}
+	if res.Total != 2 || len(res.Succeeded) != 2 || len(res.Failed) != 0 {
+		t.Fatalf("expected 2 succeeded / 0 failed, got %+v", res)
+	}
+	if len(cb.rejectedIDs) != 2 || cb.rejectedNote != "Anggaran ditunda" {
+		t.Fatalf("expected 2 rejection callbacks with reason, got count=%d note=%q", len(cb.rejectedIDs), cb.rejectedNote)
+	}
+	for _, r := range res.Succeeded {
+		if r.Status != domain.StatusRejected || r.Steps[0].Comments != "Anggaran ditunda" {
+			t.Fatalf("expected rejected status with comments, got %+v", r)
+		}
+	}
+}

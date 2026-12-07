@@ -114,6 +114,7 @@ func (q *ReportQuery) StockCard(ctx context.Context, productID uuid.UUID, wareho
 	db := scope(ctx, q.db.WithContext(ctx).Table("inventory_stock_movements m").
 		Joins("LEFT JOIN inventory_warehouses w ON w.id = m.warehouse_id").
 		Where("m.deleted_at IS NULL AND m.product_id = ?", productID).
+		Where("NOT EXISTS (SELECT 1 FROM inventory_warehouses iw WHERE iw.id = m.warehouse_id AND (iw.is_active = false OR iw.deleted_at IS NOT NULL))").
 		Where("m.created_at < ?", endOfDayUTC(to)), "m")
 	if warehouseID != nil {
 		db = db.Where("m.warehouse_id = ?", *warehouseID)
@@ -217,6 +218,7 @@ func (q *ReportQuery) StockTransactions(ctx context.Context, from, to, movementT
 		Joins("LEFT JOIN products p ON p.id = m.product_id").
 		Joins("LEFT JOIN inventory_warehouses w ON w.id = m.warehouse_id").
 		Where("m.deleted_at IS NULL").
+		Where("NOT EXISTS (SELECT 1 FROM inventory_warehouses iw WHERE iw.id = m.warehouse_id AND (iw.is_active = false OR iw.deleted_at IS NOT NULL))").
 		Where("m.created_at >= ? AND m.created_at < ?", startOfDayUTC(from), endOfDayUTC(to)), "m")
 	if t := strings.TrimSpace(movementType); t != "" {
 		db = db.Where("m.type = ?", t)
@@ -463,11 +465,13 @@ func (q *ReportQuery) StockAging(ctx context.Context, asOf string, warehouseID *
 	lvl := scope(ctx, q.db.WithContext(ctx).Table("inventory_stock_levels sl").
 		Joins("JOIN products p ON p.id = sl.product_id AND p.deleted_at IS NULL").
 		Joins("LEFT JOIN inventory_warehouses w ON w.id = sl.warehouse_id").
-		Where("sl.deleted_at IS NULL AND sl.quantity > 0"), "sl")
+		Where("sl.deleted_at IS NULL AND sl.quantity > 0").
+		Where("NOT EXISTS (SELECT 1 FROM inventory_warehouses iw WHERE iw.id = sl.warehouse_id AND (iw.is_active = false OR iw.deleted_at IS NOT NULL))"), "sl")
 	bat := scope(ctx, q.db.WithContext(ctx).Table("inventory_stock_batches b").
 		Joins("JOIN products p ON p.id = b.product_id AND p.deleted_at IS NULL").
 		Joins("LEFT JOIN inventory_warehouses w ON w.id = b.warehouse_id").
-		Where("b.deleted_at IS NULL AND b.quantity > 0"), "b")
+		Where("b.deleted_at IS NULL AND b.quantity > 0").
+		Where("NOT EXISTS (SELECT 1 FROM inventory_warehouses iw WHERE iw.id = b.warehouse_id AND (iw.is_active = false OR iw.deleted_at IS NOT NULL))"), "b")
 	if warehouseID != nil {
 		lvl = lvl.Where("sl.warehouse_id = ?", *warehouseID)
 		bat = bat.Where("b.warehouse_id = ?", *warehouseID)
@@ -484,7 +488,8 @@ func (q *ReportQuery) StockAging(ctx context.Context, asOf string, warehouseID *
 	}
 	var receipts []stockReceiptRow
 	mv := scope(ctx, q.db.WithContext(ctx).Table("inventory_stock_movements m").
-		Where("m.deleted_at IS NULL AND m.quantity > 0 AND m.type IN ('in','transfer_in','adjustment') AND COALESCE(m.batch_no,'') = ''"), "m")
+		Where("m.deleted_at IS NULL AND m.quantity > 0 AND m.type IN ('in','transfer_in','adjustment') AND COALESCE(m.batch_no,'') = ''").
+		Where("NOT EXISTS (SELECT 1 FROM inventory_warehouses iw WHERE iw.id = m.warehouse_id AND (iw.is_active = false OR iw.deleted_at IS NOT NULL))"), "m")
 	if warehouseID != nil {
 		mv = mv.Where("m.warehouse_id = ?", *warehouseID)
 	}

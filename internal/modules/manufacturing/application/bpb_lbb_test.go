@@ -211,7 +211,7 @@ func newBpbMockInvRepo() *bpbMockInvRepo {
 }
 
 func (m *bpbMockInvRepo) GetWarehouseByID(_ context.Context, id uuid.UUID) (*inventoryDomain.Warehouse, error) {
-	return &inventoryDomain.Warehouse{Name: "Gudang Utama"}, nil
+	return &inventoryDomain.Warehouse{Name: "Gudang Utama", IsActive: true}, nil
 }
 
 func (m *bpbMockInvRepo) GetRawMaterialStockEntry(_ context.Context, id uuid.UUID) (*inventoryDomain.RawMaterialStockEntry, error) {

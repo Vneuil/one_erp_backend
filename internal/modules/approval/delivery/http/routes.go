@@ -23,6 +23,8 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	requests.Get("/", h.ListRequests)
 	requests.Get("/pending", h.ListMyPendingApprovals)
 	requests.Get("/document/:type/:id", h.GetActiveRequestForDocument)
+	requests.Post("/bulk-approve", h.BulkApproveSteps)
+	requests.Post("/bulk-reject", h.BulkRejectSteps)
 	requests.Post("/:id/approve", h.ApproveStep)
 	requests.Post("/:id/reject", h.RejectStep)
 }

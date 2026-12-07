@@ -232,3 +232,73 @@ func TestListRolesSeedsAllFiveSystemRolesIdempotently(t *testing.T) {
 		t.Fatalf("Accounting should have full banking permissions, got %+v", bankPerm)
 	}
 }
+
+func TestBOMModuleAvailableAndParentFallback(t *testing.T) {
+	ctx := context.Background()
+	companyID := uuid.New()
+	repo := newStubRBACRepo()
+	uc := NewRBACUseCase(repo)
+
+	foundBom := false
+	for _, m := range uc.AvailableModules() {
+		if m == "bom" {
+			foundBom = true
+			break
+		}
+	}
+	if !foundBom {
+		t.Fatalf("expected 'bom' in AvailableModules()")
+	}
+
+	role := &domain.Role{
+		CompanyID:      companyID,
+		Name:           "Production Lead",
+		JobDescription: "Mengelola produksi dan resep BOM",
+	}
+	if err := repo.CreateRole(ctx, role); err != nil {
+		t.Fatalf("CreateRole failed: %v", err)
+	}
+
+	// Only manufacturing permission exists (no explicit bom row) -> inherits from manufacturing.
+	if err := repo.ReplacePermissions(ctx, role.ID, []domain.Permission{
+		{RoleID: role.ID, Module: "manufacturing", CanView: true, CanCreate: true, CanEdit: true, CanManage: true},
+	}); err != nil {
+		t.Fatalf("ReplacePermissions failed: %v", err)
+	}
+	res, err := uc.GetRoleWithPermissions(ctx, role.ID)
+	if err != nil {
+		t.Fatalf("GetRoleWithPermissions failed: %v", err)
+	}
+	var inheritedBOM *PermissionDTO
+	for i := range res.Permissions {
+		if res.Permissions[i].Module == "bom" {
+			inheritedBOM = &res.Permissions[i]
+			break
+		}
+	}
+	if inheritedBOM == nil || !inheritedBOM.CanView || !inheritedBOM.CanEdit {
+		t.Fatalf("expected inherited bom permissions from manufacturing, got %+v", inheritedBOM)
+	}
+
+	// Explicit bom row with CanEdit=false overrides manufacturing fallback.
+	if err := repo.ReplacePermissions(ctx, role.ID, []domain.Permission{
+		{RoleID: role.ID, Module: "manufacturing", CanView: true, CanCreate: true, CanEdit: true, CanManage: true},
+		{RoleID: role.ID, Module: "bom", CanView: true, CanCreate: true, CanEdit: false, CanManage: false},
+	}); err != nil {
+		t.Fatalf("ReplacePermissions failed: %v", err)
+	}
+	res2, err := uc.GetRoleWithPermissions(ctx, role.ID)
+	if err != nil {
+		t.Fatalf("GetRoleWithPermissions failed: %v", err)
+	}
+	var explicitBOM *PermissionDTO
+	for i := range res2.Permissions {
+		if res2.Permissions[i].Module == "bom" {
+			explicitBOM = &res2.Permissions[i]
+			break
+		}
+	}
+	if explicitBOM == nil || !explicitBOM.CanView || explicitBOM.CanEdit {
+		t.Fatalf("expected explicit bom row (CanView=true, CanEdit=false), got %+v", explicitBOM)
+	}
+}

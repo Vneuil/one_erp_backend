@@ -176,6 +176,9 @@ func (uc *inventoryUseCase) ReceiveBatch(ctx context.Context, dto ReceiveBatchDT
 	if dto.Quantity <= 0 || strings.TrimSpace(dto.BatchNo) == "" {
 		return nil, apperrors.NewBadRequest("batchNo and a positive quantity are required")
 	}
+	if err := uc.EnsureActiveWarehouse(ctx, dto.WarehouseID); err != nil {
+		return nil, err
+	}
 	if dto.ExpiryDate != "" {
 		if _, err := time.Parse("2006-01-02", dto.ExpiryDate); err != nil {
 			return nil, apperrors.NewBadRequest("expiryDate must be YYYY-MM-DD")

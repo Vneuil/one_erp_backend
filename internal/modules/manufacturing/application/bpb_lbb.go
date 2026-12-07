@@ -134,6 +134,16 @@ func (uc *manufacturingUseCase) CreateRequisition(ctx context.Context, dto Creat
 		lines = append(lines, line)
 	}
 
+	if dto.WarehouseID != nil && *dto.WarehouseID != uuid.Nil {
+		wh, err := uc.inventoryRepo.GetWarehouseByID(ctx, *dto.WarehouseID)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to verify warehouse")
+		}
+		if wh != nil && !wh.IsActive {
+			return nil, apperrors.NewBadRequest("Gudang tidak aktif")
+		}
+	}
+
 	dispensing := make([]domain.LiquidSugarDispensingItem, 0, len(dto.DispensingItems))
 	for _, d := range dto.DispensingItems {
 		netWeight := d.GrossWeight - d.TareWeight

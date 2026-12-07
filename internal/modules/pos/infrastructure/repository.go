@@ -42,7 +42,8 @@ func (r *posRepository) List(ctx context.Context, query types.PaginationQuery) (
 	var transactions []domain.POSTransaction
 	var total int64
 
-	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.POSTransaction{}))
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.POSTransaction{})).
+		Where("NOT EXISTS (SELECT 1 FROM inventory_warehouses w WHERE w.id = pos_transactions.warehouse_id AND (w.is_active = false OR w.deleted_at IS NOT NULL))")
 
 	if query.Search != "" {
 		searchPattern := fmt.Sprintf("%%%s%%", query.Search)

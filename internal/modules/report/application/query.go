@@ -77,6 +77,7 @@ func (q *ReportQuery) InventoryValuation(ctx context.Context) (*InventoryValuati
 	var total struct{ Value float64 }
 	if err := tenantctx.Scope(ctx, q.db.WithContext(ctx).Table("inventory_stock_levels sl")).
 		Joins("JOIN products p ON p.id = sl.product_id AND p.deleted_at IS NULL").
+		Joins("JOIN inventory_warehouses w ON w.id = sl.warehouse_id AND w.deleted_at IS NULL AND w.is_active = true").
 		Where("sl.deleted_at IS NULL").
 		Select("COALESCE(SUM(sl.quantity * p.cost_price),0) as value").
 		Scan(&total).Error; err != nil {
@@ -87,7 +88,7 @@ func (q *ReportQuery) InventoryValuation(ctx context.Context) (*InventoryValuati
 	var byWarehouse []WarehouseValue
 	if err := tenantctx.Scope(ctx, q.db.WithContext(ctx).Table("inventory_stock_levels sl")).
 		Joins("JOIN products p ON p.id = sl.product_id AND p.deleted_at IS NULL").
-		Joins("JOIN inventory_warehouses w ON w.id = sl.warehouse_id AND w.deleted_at IS NULL").
+		Joins("JOIN inventory_warehouses w ON w.id = sl.warehouse_id AND w.deleted_at IS NULL AND w.is_active = true").
 		Where("sl.deleted_at IS NULL").
 		Select("w.id as warehouse_id, w.name as warehouse_name, COALESCE(SUM(sl.quantity * p.cost_price),0) as total_value").
 		Group("w.id, w.name").
@@ -99,6 +100,7 @@ func (q *ReportQuery) InventoryValuation(ctx context.Context) (*InventoryValuati
 	var byCategory []CategoryValue
 	if err := tenantctx.Scope(ctx, q.db.WithContext(ctx).Table("inventory_stock_levels sl")).
 		Joins("JOIN products p ON p.id = sl.product_id AND p.deleted_at IS NULL").
+		Joins("JOIN inventory_warehouses w ON w.id = sl.warehouse_id AND w.deleted_at IS NULL AND w.is_active = true").
 		Where("sl.deleted_at IS NULL").
 		Select("p.category as category, COALESCE(SUM(sl.quantity * p.cost_price),0) as total_value").
 		Group("p.category").
@@ -110,7 +112,7 @@ func (q *ReportQuery) InventoryValuation(ctx context.Context) (*InventoryValuati
 	var lowStock []LowStockItem
 	if err := tenantctx.Scope(ctx, q.db.WithContext(ctx).Table("inventory_stock_levels sl")).
 		Joins("JOIN products p ON p.id = sl.product_id AND p.deleted_at IS NULL").
-		Joins("JOIN inventory_warehouses w ON w.id = sl.warehouse_id AND w.deleted_at IS NULL").
+		Joins("JOIN inventory_warehouses w ON w.id = sl.warehouse_id AND w.deleted_at IS NULL AND w.is_active = true").
 		Where("sl.deleted_at IS NULL AND sl.quantity <= sl.min_stock").
 		Select("p.sku as product_sku, p.name as product_name, w.name as warehouse_name, sl.quantity as quantity, sl.min_stock as min_stock").
 		Order("sl.quantity ASC").
@@ -193,6 +195,7 @@ func (q *ReportQuery) ExecutiveSummary(ctx context.Context) (*ExecutiveSummaryDT
 	var inv struct{ Value float64 }
 	if err := tenantctx.Scope(ctx, q.db.WithContext(ctx).Table("inventory_stock_levels sl")).
 		Joins("JOIN products p ON p.id = sl.product_id AND p.deleted_at IS NULL").
+		Joins("JOIN inventory_warehouses w ON w.id = sl.warehouse_id AND w.deleted_at IS NULL AND w.is_active = true").
 		Where("sl.deleted_at IS NULL").
 		Select("COALESCE(SUM(sl.quantity * p.cost_price),0) as value").
 		Scan(&inv).Error; err != nil {

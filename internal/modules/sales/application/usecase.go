@@ -258,6 +258,14 @@ func (uc *salesUseCase) CreateOrder(ctx context.Context, dto CreateSalesOrderDTO
 		dto.TotalAmount, dto.DPAmount = 0, 0
 	}
 
+	if dto.WarehouseID != nil && uc.inventoryUC != nil {
+		if checker, ok := uc.inventoryUC.(interface{ EnsureActiveWarehouse(context.Context, uuid.UUID) error }); ok {
+			if err := checker.EnsureActiveWarehouse(ctx, *dto.WarehouseID); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	order := &domain.SalesOrder{
 		OrderNumber:          orderNum,
 		CustomerID:           dto.CustomerID,

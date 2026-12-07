@@ -60,7 +60,36 @@ func (r *manufacturingRepository) ListBOMs(ctx context.Context, query types.Pagi
 }
 
 func (r *manufacturingRepository) UpdateBOM(ctx context.Context, b *domain.BillOfMaterial) error {
-	return r.db.WithContext(ctx).Save(b).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Unscoped().Where("bom_id = ?", b.ID).Delete(&domain.BOMLine{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Unscoped().Where("bom_id = ?", b.ID).Delete(&domain.BOMProcess{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Omit("Lines", "Processes").Save(b).Error; err != nil {
+			return err
+		}
+		if len(b.Lines) > 0 {
+			for i := range b.Lines {
+				b.Lines[i].ID = uuid.Nil
+				b.Lines[i].BOMID = b.ID
+			}
+			if err := tx.Create(&b.Lines).Error; err != nil {
+				return err
+			}
+		}
+		if len(b.Processes) > 0 {
+			for i := range b.Processes {
+				b.Processes[i].ID = uuid.Nil
+				b.Processes[i].BOMID = b.ID
+			}
+			if err := tx.Create(&b.Processes).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (r *manufacturingRepository) CountBOMs(ctx context.Context) (int64, error) {
@@ -92,7 +121,8 @@ func (r *manufacturingRepository) ListOrders(ctx context.Context, query types.Pa
 	var orders []domain.ProductionOrder
 	var total int64
 
-	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.ProductionOrder{}))
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.ProductionOrder{})).
+		Where("NOT EXISTS (SELECT 1 FROM inventory_warehouses w WHERE w.id = manufacturing_production_orders.warehouse_id AND (w.is_active = false OR w.deleted_at IS NOT NULL))")
 
 	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -154,7 +184,9 @@ func (r *manufacturingRepository) ListBatchesBetween(ctx context.Context, from, 
 
 func (r *manufacturingRepository) ListAllOrders(ctx context.Context) ([]domain.ProductionOrder, error) {
 	var out []domain.ProductionOrder
-	err := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.ProductionOrder{})).Preload("Steps", orderBySequence).Order("created_at asc").Find(&out).Error
+	err := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.ProductionOrder{})).
+		Where("NOT EXISTS (SELECT 1 FROM inventory_warehouses w WHERE w.id = manufacturing_production_orders.warehouse_id AND (w.is_active = false OR w.deleted_at IS NOT NULL))").
+		Preload("Steps", orderBySequence).Order("created_at asc").Find(&out).Error
 	return out, err
 }
 
@@ -239,7 +271,8 @@ func (r *manufacturingRepository) SumQuantityCompletedSince(ctx context.Context,
 
 func (r *manufacturingRepository) ListUpcomingOrders(ctx context.Context, limit int) ([]domain.ProductionOrder, error) {
 	var orders []domain.ProductionOrder
-	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.ProductionOrder{}))
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.ProductionOrder{})).
+		Where("NOT EXISTS (SELECT 1 FROM inventory_warehouses w WHERE w.id = manufacturing_production_orders.warehouse_id AND (w.is_active = false OR w.deleted_at IS NOT NULL))")
 	err := db.Where("status IN ?", []string{domain.OrderPlanned, domain.OrderReleased, domain.OrderInProgress}).
 		Order("planned_date asc").
 		Limit(limit).
@@ -304,6 +337,7 @@ func (r *manufacturingRepository) GetRequisitionByID(ctx context.Context, id uui
 func (r *manufacturingRepository) ListRequisitions(ctx context.Context, reqType string, status string) ([]domain.MaterialRequisition, error) {
 	var list []domain.MaterialRequisition
 	q := r.db.WithContext(ctx).Model(&domain.MaterialRequisition{}).
+		Where("NOT EXISTS (SELECT 1 FROM inventory_warehouses w WHERE w.id = manufacturing_material_requisitions.warehouse_id AND (w.is_active = false OR w.deleted_at IS NOT NULL))").
 		Preload("Lines").
 		Preload("DispensingItems").
 		Preload("LBBReports")

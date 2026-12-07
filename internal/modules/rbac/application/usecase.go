@@ -16,13 +16,20 @@ import (
 // this package's own Enforce middleware.
 var allModules = []string{
 	"sales", "pos", "procurement", "loyalty", "crm", "omnichannel", "marketplace",
-	"inventory", "warehouse", "manufacturing", "qc", "product", "customers", "suppliers",
+	"inventory", "warehouse", "manufacturing", "bom", "qc", "product", "customers", "suppliers",
 	"salesmen", "shipping-methods", "product-categories", "units-of-measure",
 	"payment-terms", "customer-types", "tax-rates",
 	"finance", "banking", "assets", "commission", "contracts",
 	"hrm", "recruitment", "lms", "project", "goals", "support", "device",
 	"collaboration", "docflow", "integration", "report",
 	"users", "rbac", "activity-logs", "tenant", "company",
+}
+
+// moduleParentFallback maps sub-modules introduced after initial role seeding
+// to their parent module so existing roles inherit permissions until explicit
+// sub-module permissions are saved.
+var moduleParentFallback = map[string]string{
+	"bom": "manufacturing",
 }
 
 type RoleWithPermissionsDTO struct {
@@ -282,7 +289,26 @@ func (uc *rbacUseCase) GetRoleWithPermissions(ctx context.Context, id uuid.UUID)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to list permissions")
 	}
-	return &RoleWithPermissionsDTO{Role: ToRoleResponse(role), Permissions: ToPermissionDTOList(perms)}, nil
+	dtos := applyParentModuleFallback(ToPermissionDTOList(perms))
+	return &RoleWithPermissionsDTO{Role: ToRoleResponse(role), Permissions: dtos}, nil
+}
+
+func applyParentModuleFallback(dtos []PermissionDTO) []PermissionDTO {
+	byModule := make(map[string]PermissionDTO, len(dtos))
+	for _, p := range dtos {
+		byModule[p.Module] = p
+	}
+	for child, parent := range moduleParentFallback {
+		if _, hasChild := byModule[child]; hasChild {
+			continue
+		}
+		if parentPerm, hasParent := byModule[parent]; hasParent {
+			inherited := parentPerm
+			inherited.Module = child
+			dtos = append(dtos, inherited)
+		}
+	}
+	return dtos
 }
 
 func (uc *rbacUseCase) SetPermissions(ctx context.Context, roleID uuid.UUID, dto SetPermissionsDTO) ([]PermissionDTO, error) {

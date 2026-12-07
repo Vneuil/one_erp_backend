@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	financeApp "github.com/divinecoid/one-backend/internal/modules/finance/application"
@@ -17,7 +18,7 @@ import (
 type InventoryUseCase interface {
 	// Warehouses
 	CreateWarehouse(ctx context.Context, dto CreateWarehouseDTO) (*WarehouseResponseDTO, error)
-	ListWarehouses(ctx context.Context, query types.PaginationQuery) ([]WarehouseResponseDTO, types.PaginationMeta, error)
+	ListWarehouses(ctx context.Context, query types.PaginationQuery, includeInactive bool) ([]WarehouseResponseDTO, types.PaginationMeta, error)
 	UpdateWarehouse(ctx context.Context, id uuid.UUID, dto CreateWarehouseDTO) (*WarehouseResponseDTO, error)
 	DeleteWarehouse(ctx context.Context, id uuid.UUID) error
 
@@ -117,9 +118,29 @@ func (uc *inventoryUseCase) warehouseName(ctx context.Context, id uuid.UUID) str
 	return w.Name
 }
 
+func (uc *inventoryUseCase) EnsureActiveWarehouse(ctx context.Context, id uuid.UUID) error {
+	if id == uuid.Nil {
+		return apperrors.NewBadRequest("warehouseId is required")
+	}
+	w, err := uc.repo.GetWarehouseByID(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to get warehouse")
+	}
+	if w == nil {
+		return apperrors.NewNotFound("Warehouse not found")
+	}
+	if !w.IsActive {
+		return apperrors.NewBadRequest("Gudang tidak aktif dan tidak dapat digunakan untuk transaksi baru")
+	}
+	return nil
+}
+
 // Warehouses
 
 func (uc *inventoryUseCase) CreateWarehouse(ctx context.Context, dto CreateWarehouseDTO) (*WarehouseResponseDTO, error) {
+	dto.Code = strings.TrimSpace(dto.Code)
+	dto.Name = strings.TrimSpace(dto.Name)
+	dto.Address = strings.TrimSpace(dto.Address)
 	if dto.Name == "" {
 		return nil, apperrors.NewBadRequest("Warehouse name is required")
 	}
@@ -147,9 +168,9 @@ func (uc *inventoryUseCase) CreateWarehouse(ctx context.Context, dto CreateWareh
 	return ToWarehouseResponse(w), nil
 }
 
-func (uc *inventoryUseCase) ListWarehouses(ctx context.Context, query types.PaginationQuery) ([]WarehouseResponseDTO, types.PaginationMeta, error) {
+func (uc *inventoryUseCase) ListWarehouses(ctx context.Context, query types.PaginationQuery, includeInactive bool) ([]WarehouseResponseDTO, types.PaginationMeta, error) {
 	query.SetDefaults()
-	items, total, err := uc.repo.ListWarehouses(ctx, query)
+	items, total, err := uc.repo.ListWarehouses(ctx, query, includeInactive)
 	if err != nil {
 		return nil, types.PaginationMeta{}, apperrors.NewInternal(err, "Failed to list warehouses")
 	}
@@ -165,14 +186,14 @@ func (uc *inventoryUseCase) UpdateWarehouse(ctx context.Context, id uuid.UUID, d
 	if w == nil {
 		return nil, apperrors.NewNotFound("Warehouse not found")
 	}
-	if dto.Code != "" {
-		w.Code = dto.Code
+	if code := strings.TrimSpace(dto.Code); code != "" {
+		w.Code = code
 	}
-	if dto.Name != "" {
-		w.Name = dto.Name
+	if name := strings.TrimSpace(dto.Name); name != "" {
+		w.Name = name
 	}
-	if dto.Address != "" {
-		w.Address = dto.Address
+	if addr := strings.TrimSpace(dto.Address); addr != "" {
+		w.Address = addr
 	}
 	if dto.IsActive != nil {
 		w.IsActive = *dto.IsActive
@@ -354,6 +375,9 @@ func (uc *inventoryUseCase) SetBufferStock(ctx context.Context, dto SetBufferSto
 	if dto.ProductID == uuid.Nil || dto.WarehouseID == uuid.Nil {
 		return nil, apperrors.NewBadRequest("productId and warehouseId are required")
 	}
+	if err := uc.EnsureActiveWarehouse(ctx, dto.WarehouseID); err != nil {
+		return nil, err
+	}
 	if dto.MinStock < 0 || dto.MaxStock < 0 {
 		return nil, apperrors.NewBadRequest("minStock and maxStock cannot be negative")
 	}
@@ -409,6 +433,12 @@ func (uc *inventoryUseCase) CreateTransfer(ctx context.Context, dto CreateTransf
 	}
 	if dto.Quantity <= 0 {
 		return nil, apperrors.NewBadRequest("Transfer quantity must be positive")
+	}
+	if err := uc.EnsureActiveWarehouse(ctx, dto.FromWarehouseID); err != nil {
+		return nil, err
+	}
+	if err := uc.EnsureActiveWarehouse(ctx, dto.ToWarehouseID); err != nil {
+		return nil, err
 	}
 
 	level, err := uc.repo.GetStockLevel(ctx, dto.ProductID, dto.FromWarehouseID)
@@ -572,6 +602,9 @@ func (uc *inventoryUseCase) CreateOpname(ctx context.Context, dto CreateOpnameDT
 	}
 	if warehouse == nil {
 		return nil, apperrors.NewNotFound("Warehouse not found")
+	}
+	if !warehouse.IsActive {
+		return nil, apperrors.NewBadRequest("Gudang tidak aktif dan tidak dapat digunakan untuk transaksi baru")
 	}
 
 	auditDate := dto.AuditDate

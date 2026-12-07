@@ -56,7 +56,7 @@ func (m *memRepo) CreateMovement(_ context.Context, mv *domain.StockMovement) er
 	return nil
 }
 func (m *memRepo) GetWarehouseByID(_ context.Context, id uuid.UUID) (*domain.Warehouse, error) {
-	return &domain.Warehouse{Name: "Gudang"}, nil
+	return &domain.Warehouse{Name: "Gudang", IsActive: true}, nil
 }
 func (m *memRepo) GetBatch(_ context.Context, id uuid.UUID) (*domain.StockBatch, error) {
 	for _, b := range m.batches {

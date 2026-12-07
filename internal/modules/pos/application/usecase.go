@@ -129,6 +129,11 @@ func (uc *posUseCase) Checkout(ctx context.Context, dto CheckoutDTO) (*POSTransa
 		if dto.WarehouseID == nil || uc.inventoryUC == nil {
 			return nil, apperrors.NewBadRequest("A warehouse is required for a sale with products")
 		}
+		if checker, ok := uc.inventoryUC.(interface{ EnsureActiveWarehouse(context.Context, uuid.UUID) error }); ok {
+			if err := checker.EnsureActiveWarehouse(ctx, *dto.WarehouseID); err != nil {
+				return nil, err
+			}
+		}
 		warehouse = *dto.WarehouseID
 		var subtotal float64
 		// Validate every line and check stock BEFORE creating anything.

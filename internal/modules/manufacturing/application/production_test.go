@@ -34,6 +34,20 @@ func (m *memMfg) CreateBOM(_ context.Context, b *domain.BillOfMaterial) error {
 func (m *memMfg) GetBOMByID(_ context.Context, id uuid.UUID) (*domain.BillOfMaterial, error) {
 	return m.boms[id], nil
 }
+func (m *memMfg) UpdateBOM(_ context.Context, b *domain.BillOfMaterial) error {
+	for i := range b.Lines {
+		if b.Lines[i].ID == uuid.Nil {
+			b.Lines[i].ID = uuid.New()
+		}
+	}
+	for i := range b.Processes {
+		if b.Processes[i].ID == uuid.Nil {
+			b.Processes[i].ID = uuid.New()
+		}
+	}
+	m.boms[b.ID] = b
+	return nil
+}
 
 func (m *memMfg) CreateGenealogy(_ context.Context, _ *domain.BatchGenealogy) error { return nil }
 func (m *memMfg) GetBackwardTraceability(_ context.Context, _ string) ([]domain.BatchGenealogy, error) {
@@ -113,7 +127,7 @@ func (m *memInv) CreateMovement(_ context.Context, mv *inventoryDomain.StockMove
 	return nil
 }
 func (m *memInv) GetWarehouseByID(context.Context, uuid.UUID) (*inventoryDomain.Warehouse, error) {
-	return &inventoryDomain.Warehouse{Name: "Pabrik"}, nil
+	return &inventoryDomain.Warehouse{Name: "Pabrik", IsActive: true}, nil
 }
 func (m *memInv) SumQuantityByProduct(_ context.Context, p uuid.UUID) (int, error) {
 	total := 0

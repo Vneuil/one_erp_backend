@@ -169,6 +169,9 @@ func (uc *inventoryUseCase) CreateStockDocument(ctx context.Context, dto CreateS
 	if wh == nil {
 		return nil, apperrors.NewNotFound("Warehouse not found")
 	}
+	if !wh.IsActive {
+		return nil, apperrors.NewBadRequest("Gudang tidak aktif dan tidak dapat digunakan untuk transaksi baru")
+	}
 
 	lines := make([]domain.StockDocumentLine, 0, len(dto.Lines))
 	need := map[uuid.UUID]int{}

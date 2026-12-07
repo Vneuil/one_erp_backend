@@ -18,6 +18,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	bom.Post("/", h.CreateBOM)
 	bom.Get("/", h.ListBOMs)
 	bom.Get("/:id", h.GetBOMByID)
+	bom.Put("/:id", h.UpdateBOM)
 
 	orders := manufacturing.Group("/production-orders")
 	orders.Post("/", h.CreateOrder)

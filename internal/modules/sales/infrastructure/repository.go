@@ -62,7 +62,8 @@ func (r *salesRepository) ListOrders(ctx context.Context, query types.Pagination
 	var orders []domain.SalesOrder
 	var total int64
 
-	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.SalesOrder{}))
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.SalesOrder{})).
+		Where("NOT EXISTS (SELECT 1 FROM inventory_warehouses w WHERE w.id = sales_orders.warehouse_id AND (w.is_active = false OR w.deleted_at IS NOT NULL))")
 
 	if query.Search != "" {
 		searchPattern := fmt.Sprintf("%%%s%%", query.Search)
@@ -239,7 +240,8 @@ func (r *salesRepository) ListDeliveries(ctx context.Context, query types.Pagina
 	var deliveries []domain.Delivery
 	var total int64
 
-	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.Delivery{}))
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.Delivery{})).
+		Where("NOT EXISTS (SELECT 1 FROM sales_orders so JOIN inventory_warehouses w ON w.id = so.warehouse_id WHERE so.id = sales_deliveries.sales_order_id AND (w.is_active = false OR w.deleted_at IS NOT NULL))")
 	if query.Search != "" {
 		searchPattern := fmt.Sprintf("%%%s%%", query.Search)
 		db = db.Where("delivery_number ILIKE ? OR customer_name ILIKE ?", searchPattern, searchPattern)

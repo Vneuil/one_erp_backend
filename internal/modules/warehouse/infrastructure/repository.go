@@ -42,7 +42,8 @@ func (r *warehouseRepository) ListPickWaves(ctx context.Context, query types.Pag
 	var waves []domain.PickWave
 	var total int64
 
-	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.PickWave{}))
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.PickWave{})).
+		Where("NOT EXISTS (SELECT 1 FROM inventory_warehouses w WHERE w.id = warehouse_pick_waves.warehouse_id AND (w.is_active = false OR w.deleted_at IS NOT NULL))")
 	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
@@ -83,7 +84,8 @@ func (r *warehouseRepository) ListPackingSessions(ctx context.Context, query typ
 	var sessions []domain.PackingSession
 	var total int64
 
-	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.PackingSession{}))
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.PackingSession{})).
+		Where("NOT EXISTS (SELECT 1 FROM warehouse_pick_waves pw JOIN inventory_warehouses w ON w.id = pw.warehouse_id WHERE pw.id = warehouse_packing_sessions.pick_wave_id AND (w.is_active = false OR w.deleted_at IS NOT NULL))")
 	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
@@ -120,7 +122,8 @@ func (r *warehouseRepository) ListShipments(ctx context.Context, query types.Pag
 	var shipments []domain.Shipment
 	var total int64
 
-	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.Shipment{}))
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.Shipment{})).
+		Where("NOT EXISTS (SELECT 1 FROM warehouse_pick_waves pw JOIN inventory_warehouses w ON w.id = pw.warehouse_id WHERE pw.id = warehouse_shipments.pick_wave_id AND (w.is_active = false OR w.deleted_at IS NOT NULL))")
 	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	inventoryDomain "github.com/divinecoid/one-backend/internal/modules/inventory/domain"
 	"github.com/divinecoid/one-backend/internal/modules/pos/domain"
 	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
@@ -23,7 +24,7 @@ func TestPOSRepositoryAgainstPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&domain.POSTransaction{}, &domain.POSTransactionLine{}, &domain.POSRefund{}, &domain.POSSettings{}); err != nil {
+	if err := db.AutoMigrate(&inventoryDomain.Warehouse{}, &domain.POSTransaction{}, &domain.POSTransactionLine{}, &domain.POSRefund{}, &domain.POSSettings{}); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()

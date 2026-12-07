@@ -22,7 +22,7 @@ func TestBatchRepositoryAgainstPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&domain.StockBatch{}, &domain.StockMovement{}); err != nil {
+	if err := db.AutoMigrate(&domain.Warehouse{}, &domain.StockBatch{}, &domain.StockMovement{}); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()

@@ -40,11 +40,18 @@ func (r *inventoryRepository) GetWarehouseByID(ctx context.Context, id uuid.UUID
 	return &w, nil
 }
 
-func (r *inventoryRepository) ListWarehouses(ctx context.Context, query types.PaginationQuery) ([]domain.Warehouse, int64, error) {
+func activeWarehouseFilter(col string) string {
+	return fmt.Sprintf("NOT EXISTS (SELECT 1 FROM inventory_warehouses w WHERE w.id = %s AND (w.is_active = false OR w.deleted_at IS NOT NULL))", col)
+}
+
+func (r *inventoryRepository) ListWarehouses(ctx context.Context, query types.PaginationQuery, includeInactive bool) ([]domain.Warehouse, int64, error) {
 	var warehouses []domain.Warehouse
 	var total int64
 
 	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.Warehouse{}))
+	if !includeInactive {
+		db = db.Where("is_active = ?", true)
+	}
 	if query.Search != "" {
 		pattern := fmt.Sprintf("%%%s%%", query.Search)
 		db = db.Where("code ILIKE ? OR name ILIKE ?", pattern, pattern)
@@ -61,7 +68,7 @@ func (r *inventoryRepository) ListWarehouses(ctx context.Context, query types.Pa
 
 func (r *inventoryRepository) ListAllWarehouses(ctx context.Context) ([]domain.Warehouse, error) {
 	var warehouses []domain.Warehouse
-	err := tenantctx.Scope(ctx, r.db.WithContext(ctx)).Order("code asc").Find(&warehouses).Error
+	err := tenantctx.Scope(ctx, r.db.WithContext(ctx)).Where("is_active = ?", true).Order("code asc").Find(&warehouses).Error
 	return warehouses, err
 }
 
@@ -95,7 +102,10 @@ func (r *inventoryRepository) GetStockLevel(ctx context.Context, productID, ware
 
 func (r *inventoryRepository) SumQuantityByProduct(ctx context.Context, productID uuid.UUID) (int, error) {
 	var total int64
-	err := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.StockLevel{})).Where("product_id = ?", productID).Select("COALESCE(SUM(quantity),0)").Scan(&total).Error
+	err := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.StockLevel{})).
+		Where("product_id = ?", productID).
+		Where(activeWarehouseFilter("inventory_stock_levels.warehouse_id")).
+		Select("COALESCE(SUM(quantity),0)").Scan(&total).Error
 	return int(total), err
 }
 
@@ -118,7 +128,8 @@ func (r *inventoryRepository) ListStockLevels(ctx context.Context, query types.P
 	var levels []domain.StockLevel
 	var total int64
 
-	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.StockLevel{}))
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.StockLevel{})).
+		Where(activeWarehouseFilter("inventory_stock_levels.warehouse_id"))
 
 	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -154,7 +165,8 @@ func (r *inventoryRepository) ListMovements(ctx context.Context, query types.Pag
 	var movements []domain.StockMovement
 	var total int64
 
-	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.StockMovement{}))
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.StockMovement{})).
+		Where(activeWarehouseFilter("inventory_stock_movements.warehouse_id"))
 	if query.Search != "" {
 		pattern := fmt.Sprintf("%%%s%%", query.Search)
 		db = db.Where("reference ILIKE ? OR reason ILIKE ?", pattern, pattern)
@@ -172,7 +184,9 @@ func (r *inventoryRepository) ListMovements(ctx context.Context, query types.Pag
 // MovementsBetween returns movements with from <= created_at < to, oldest first.
 func (r *inventoryRepository) MovementsBetween(ctx context.Context, from, to time.Time, warehouseID *uuid.UUID) ([]domain.StockMovement, error) {
 	var out []domain.StockMovement
-	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.StockMovement{})).Where("created_at >= ? AND created_at < ?", from, to)
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.StockMovement{})).
+		Where("created_at >= ? AND created_at < ?", from, to).
+		Where(activeWarehouseFilter("inventory_stock_movements.warehouse_id"))
 	if warehouseID != nil {
 		db = db.Where("warehouse_id = ?", *warehouseID)
 	}
@@ -203,7 +217,8 @@ func (r *inventoryRepository) ListTransfers(ctx context.Context, query types.Pag
 	var transfers []domain.StockTransfer
 	var total int64
 
-	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.StockTransfer{}))
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.StockTransfer{})).
+		Where("NOT EXISTS (SELECT 1 FROM inventory_warehouses w WHERE (w.id = inventory_stock_transfers.from_warehouse_id OR w.id = inventory_stock_transfers.to_warehouse_id) AND (w.is_active = false OR w.deleted_at IS NOT NULL))")
 
 	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -241,7 +256,8 @@ func (r *inventoryRepository) ListOpnames(ctx context.Context, query types.Pagin
 	var opnames []domain.StockOpname
 	var total int64
 
-	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.StockOpname{}))
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.StockOpname{})).
+		Where(activeWarehouseFilter("inventory_stock_opnames.warehouse_id"))
 
 	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -287,7 +303,8 @@ func (r *inventoryRepository) GetStockDocument(ctx context.Context, id uuid.UUID
 
 func (r *inventoryRepository) ListStockDocuments(ctx context.Context, f domain.StockDocumentFilter) ([]domain.StockDocument, error) {
 	var out []domain.StockDocument
-	db := tenantctx.Scope(ctx, r.db.WithContext(ctx)).Preload("Lines")
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx)).Preload("Lines").
+		Where(activeWarehouseFilter("inventory_stock_documents.warehouse_id"))
 	if f.Type != "" {
 		db = db.Where("type = ?", f.Type)
 	}
@@ -381,7 +398,8 @@ func (r *inventoryRepository) SaveBatch(ctx context.Context, b *domain.StockBatc
 
 func (r *inventoryRepository) ListBatches(ctx context.Context, productID, warehouseID *uuid.UUID, includeEmpty bool) ([]domain.StockBatch, error) {
 	var out []domain.StockBatch
-	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.StockBatch{}))
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.StockBatch{})).
+		Where(activeWarehouseFilter("inventory_stock_batches.warehouse_id"))
 	if productID != nil {
 		db = db.Where("product_id = ?", *productID)
 	}
@@ -403,5 +421,6 @@ func (r *inventoryRepository) ListBatchesFEFO(ctx context.Context, productID, wa
 func (r *inventoryRepository) ListBatchesExpiringBy(ctx context.Context, date string) ([]domain.StockBatch, error) {
 	var out []domain.StockBatch
 	return out, tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.StockBatch{})).
+		Where(activeWarehouseFilter("inventory_stock_batches.warehouse_id")).
 		Where("quantity > 0 AND expiry_date <> '' AND expiry_date <= ?", date).Order("expiry_date asc").Find(&out).Error
 }

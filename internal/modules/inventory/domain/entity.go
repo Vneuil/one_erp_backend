@@ -257,7 +257,7 @@ type InventoryRepository interface {
 	// Warehouses
 	CreateWarehouse(ctx context.Context, w *Warehouse) error
 	GetWarehouseByID(ctx context.Context, id uuid.UUID) (*Warehouse, error)
-	ListWarehouses(ctx context.Context, query types.PaginationQuery) ([]Warehouse, int64, error)
+	ListWarehouses(ctx context.Context, query types.PaginationQuery, includeInactive bool) ([]Warehouse, int64, error)
 	ListAllWarehouses(ctx context.Context) ([]Warehouse, error)
 	UpdateWarehouse(ctx context.Context, w *Warehouse) error
 	DeleteWarehouse(ctx context.Context, id uuid.UUID) error

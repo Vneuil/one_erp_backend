@@ -194,7 +194,8 @@ func (r *procurementRepository) ListGoodsReceipts(ctx context.Context, query typ
 	var items []domain.GoodsReceipt
 	var total int64
 
-	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.GoodsReceipt{}))
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.GoodsReceipt{})).
+		Where("NOT EXISTS (SELECT 1 FROM inventory_warehouses w WHERE w.id = procurement_goods_receipts.warehouse_id AND (w.is_active = false OR w.deleted_at IS NOT NULL))")
 	if query.Search != "" {
 		pattern := fmt.Sprintf("%%%s%%", query.Search)
 		db = db.Where("receipt_no ILIKE ?", pattern)

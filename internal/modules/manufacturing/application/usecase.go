@@ -25,6 +25,7 @@ type ManufacturingUseCase interface {
 	CreateBOM(ctx context.Context, dto CreateBOMDTO) (*BOMResponseDTO, error)
 	GetBOMByID(ctx context.Context, id uuid.UUID) (*BOMResponseDTO, error)
 	ListBOMs(ctx context.Context, query types.PaginationQuery) ([]BOMResponseDTO, types.PaginationMeta, error)
+	UpdateBOM(ctx context.Context, id uuid.UUID, dto UpdateBOMDTO) (*BOMResponseDTO, error)
 
 	// Production orders
 	CreateOrder(ctx context.Context, dto CreateProductionOrderDTO) (*ProductionOrderResponseDTO, error)
@@ -189,19 +190,17 @@ func (uc *manufacturingUseCase) toBOMResponse(ctx context.Context, b *domain.Bil
 	}
 	return &BOMResponseDTO{
 		ID: b.ID, ProductID: b.ProductID, ProductSKU: sku, ProductName: name,
-		Name: b.Name, Version: b.Version, IsActive: b.IsActive, Lines: lines, Processes: processes, CreatedAt: b.CreatedAt,
+		Name: b.Name, Version: b.Version, IsActive: b.IsActive, Lines: lines, Processes: processes,
+		CreatedAt: b.CreatedAt, CreatedBy: b.CreatedBy, UpdatedAt: b.UpdatedAt, UpdatedBy: b.UpdatedBy,
 	}
 }
 
-func (uc *manufacturingUseCase) CreateBOM(ctx context.Context, dto CreateBOMDTO) (*BOMResponseDTO, error) {
-	if dto.ProductID == uuid.Nil || dto.Name == "" {
-		return nil, apperrors.NewBadRequest("productId and name are required")
-	}
-	if len(dto.Lines) == 0 {
+func buildBOMLines(dtos []BOMLineDTO) ([]domain.BOMLine, error) {
+	if len(dtos) == 0 {
 		return nil, apperrors.NewBadRequest("At least one BOM line is required")
 	}
-	lines := make([]domain.BOMLine, 0, len(dto.Lines))
-	for _, l := range dto.Lines {
+	lines := make([]domain.BOMLine, 0, len(dtos))
+	for _, l := range dtos {
 		if l.ComponentProductID == uuid.Nil || l.QuantityRequired <= 0 {
 			return nil, apperrors.NewBadRequest("Each BOM line requires a componentProductId and a positive quantityRequired")
 		}
@@ -211,11 +210,15 @@ func (uc *manufacturingUseCase) CreateBOM(ctx context.Context, dto CreateBOMDTO)
 			Unit:               l.Unit,
 		})
 	}
-	if len(dto.Processes) > 20 {
+	return lines, nil
+}
+
+func buildBOMProcesses(dtos []BOMProcessDTO) ([]domain.BOMProcess, error) {
+	if len(dtos) > 20 {
 		return nil, apperrors.NewBadRequest("A BOM can have at most 20 process steps")
 	}
-	processes := make([]domain.BOMProcess, 0, len(dto.Processes))
-	for i, p := range dto.Processes {
+	processes := make([]domain.BOMProcess, 0, len(dtos))
+	for i, p := range dtos {
 		name := strings.TrimSpace(p.Name)
 		if name == "" || p.StandardMinutes < 0 {
 			return nil, apperrors.NewBadRequest("Each process step needs a name and a non-negative standard time")
@@ -242,7 +245,22 @@ func (uc *manufacturingUseCase) CreateBOM(ctx context.Context, dto CreateBOMDTO)
 			QCProcessCode:       strings.ToUpper(strings.TrimSpace(p.QCProcessCode)),
 		})
 	}
-	version := dto.Version
+	return processes, nil
+}
+
+func (uc *manufacturingUseCase) CreateBOM(ctx context.Context, dto CreateBOMDTO) (*BOMResponseDTO, error) {
+	if dto.ProductID == uuid.Nil || strings.TrimSpace(dto.Name) == "" {
+		return nil, apperrors.NewBadRequest("productId and name are required")
+	}
+	lines, err := buildBOMLines(dto.Lines)
+	if err != nil {
+		return nil, err
+	}
+	processes, err := buildBOMProcesses(dto.Processes)
+	if err != nil {
+		return nil, err
+	}
+	version := strings.TrimSpace(dto.Version)
 	if version == "" {
 		version = "v1.0"
 	}
@@ -252,7 +270,7 @@ func (uc *manufacturingUseCase) CreateBOM(ctx context.Context, dto CreateBOMDTO)
 	}
 	b := &domain.BillOfMaterial{
 		ProductID: dto.ProductID,
-		Name:      dto.Name,
+		Name:      strings.TrimSpace(dto.Name),
 		Version:   version,
 		IsActive:  isActive,
 		Lines:     lines,
@@ -262,6 +280,65 @@ func (uc *manufacturingUseCase) CreateBOM(ctx context.Context, dto CreateBOMDTO)
 		return nil, apperrors.NewInternal(err, "Failed to create BOM")
 	}
 	return uc.toBOMResponse(ctx, b), nil
+}
+
+func (uc *manufacturingUseCase) UpdateBOM(ctx context.Context, id uuid.UUID, dto UpdateBOMDTO) (*BOMResponseDTO, error) {
+	existing, err := uc.repo.GetBOMByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get BOM")
+	}
+	if existing == nil {
+		return nil, apperrors.NewNotFound("BOM not found")
+	}
+
+	if dto.ProductID != nil {
+		if *dto.ProductID == uuid.Nil {
+			return nil, apperrors.NewBadRequest("productId is required")
+		}
+		existing.ProductID = *dto.ProductID
+	}
+	if dto.Name != nil {
+		trimmed := strings.TrimSpace(*dto.Name)
+		if trimmed == "" {
+			return nil, apperrors.NewBadRequest("name is required")
+		}
+		existing.Name = trimmed
+	}
+	if dto.Version != nil {
+		trimmed := strings.TrimSpace(*dto.Version)
+		if trimmed == "" {
+			trimmed = "v1.0"
+		}
+		existing.Version = trimmed
+	}
+	if dto.IsActive != nil {
+		existing.IsActive = *dto.IsActive
+	}
+	if dto.Lines != nil {
+		lines, err := buildBOMLines(*dto.Lines)
+		if err != nil {
+			return nil, err
+		}
+		for i := range lines {
+			lines[i].BOMID = existing.ID
+		}
+		existing.Lines = lines
+	}
+	if dto.Processes != nil {
+		processes, err := buildBOMProcesses(*dto.Processes)
+		if err != nil {
+			return nil, err
+		}
+		for i := range processes {
+			processes[i].BOMID = existing.ID
+		}
+		existing.Processes = processes
+	}
+
+	if err := uc.repo.UpdateBOM(ctx, existing); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update BOM")
+	}
+	return uc.toBOMResponse(ctx, existing), nil
 }
 
 func (uc *manufacturingUseCase) GetBOMByID(ctx context.Context, id uuid.UUID) (*BOMResponseDTO, error) {
@@ -321,6 +398,9 @@ func (uc *manufacturingUseCase) CreateOrder(ctx context.Context, dto CreateProdu
 	}
 	if warehouse == nil {
 		return nil, apperrors.NewNotFound("Warehouse not found")
+	}
+	if !warehouse.IsActive {
+		return nil, apperrors.NewBadRequest("Gudang tidak aktif")
 	}
 
 	mode := dto.MaterialMode

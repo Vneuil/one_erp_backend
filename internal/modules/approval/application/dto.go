@@ -140,3 +140,22 @@ type ActOnStepDTO struct {
 	ActorRole string `json:"actorRole"`
 	Comments  string `json:"comments"`
 }
+
+type BulkActOnStepsDTO struct {
+	RequestIDs []uuid.UUID `json:"requestIds"`
+	ActorName  string      `json:"actorName"`
+	ActorRole  string      `json:"actorRole"`
+	Comments   string      `json:"comments"`
+}
+
+type BulkActFailureDTO struct {
+	RequestID      uuid.UUID `json:"requestId"`
+	DocumentNumber string    `json:"documentNumber,omitempty"`
+	Error          string    `json:"error"`
+}
+
+type BulkActResultDTO struct {
+	Succeeded []RequestResponseDTO `json:"succeeded"`
+	Failed    []BulkActFailureDTO  `json:"failed"`
+	Total     int                  `json:"total"`
+}

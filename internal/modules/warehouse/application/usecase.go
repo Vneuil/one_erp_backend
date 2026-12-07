@@ -93,6 +93,9 @@ func (uc *warehouseUseCase) CreatePickWave(ctx context.Context, dto CreatePickWa
 	if wh == nil {
 		return nil, apperrors.NewNotFound("Warehouse not found")
 	}
+	if !wh.IsActive {
+		return nil, apperrors.NewBadRequest("Gudang tidak aktif")
+	}
 
 	lines := make([]domain.PickWaveLine, 0, len(dto.Lines))
 	if len(dto.Lines) > 0 {

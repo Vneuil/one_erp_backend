@@ -110,6 +110,21 @@ func (h *Handler) DeleteWorkflow(c *fiber.Ctx) error {
 	return response.OK(c, "Approval workflow deleted successfully", nil)
 }
 
+func populateActor(c *fiber.Ctx, actorName *string, actorRole *string) {
+	claims := middleware.CurrentUser(c)
+	if claims == nil {
+		return
+	}
+	if *actorName == "" {
+		if name := actor.DisplayNameFrom(c.UserContext()); name != "" {
+			*actorName = name
+		} else {
+			*actorName = claims.Email
+		}
+	}
+	*actorRole = claims.Role
+}
+
 func (h *Handler) ApproveStep(c *fiber.Ctx) error {
 	uc, err := h.resolve(c)
 	if err != nil {
@@ -123,17 +138,7 @@ func (h *Handler) ApproveStep(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Invalid request body")
 	}
-	claims := middleware.CurrentUser(c)
-	if claims != nil {
-		if dto.ActorName == "" {
-			if name := actor.DisplayNameFrom(c.UserContext()); name != "" {
-				dto.ActorName = name
-			} else {
-				dto.ActorName = claims.Email
-			}
-		}
-		dto.ActorRole = claims.Role
-	}
+	populateActor(c, &dto.ActorName, &dto.ActorRole)
 	req, err := uc.ApproveStep(h.ctx(c), id, dto)
 	if err != nil {
 		return err
@@ -154,22 +159,46 @@ func (h *Handler) RejectStep(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return apperrors.NewBadRequest("Invalid request body")
 	}
-	claims := middleware.CurrentUser(c)
-	if claims != nil {
-		if dto.ActorName == "" {
-			if name := actor.DisplayNameFrom(c.UserContext()); name != "" {
-				dto.ActorName = name
-			} else {
-				dto.ActorName = claims.Email
-			}
-		}
-		dto.ActorRole = claims.Role
-	}
+	populateActor(c, &dto.ActorName, &dto.ActorRole)
 	req, err := uc.RejectStep(h.ctx(c), id, dto)
 	if err != nil {
 		return err
 	}
 	return response.OK(c, "Approval step rejected successfully", req)
+}
+
+func (h *Handler) BulkApproveSteps(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	var dto application.BulkActOnStepsDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	populateActor(c, &dto.ActorName, &dto.ActorRole)
+	res, err := uc.BulkApproveSteps(h.ctx(c), dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Bulk approval processed", res)
+}
+
+func (h *Handler) BulkRejectSteps(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	var dto application.BulkActOnStepsDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	populateActor(c, &dto.ActorName, &dto.ActorRole)
+	res, err := uc.BulkRejectSteps(h.ctx(c), dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Bulk rejection processed", res)
 }
 
 func (h *Handler) ListMyPendingApprovals(c *fiber.Ctx) error {
