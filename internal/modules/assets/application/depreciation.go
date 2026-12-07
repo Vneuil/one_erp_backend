@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/assets/domain"
@@ -19,11 +20,13 @@ type DepreciationPostedItemDTO struct {
 	AssetID   uuid.UUID `json:"assetId"`
 	AssetCode string    `json:"assetCode"`
 	Name      string    `json:"name"`
+	BookType  string    `json:"bookType"`
 	Period    string    `json:"period"`
 	Amount    float64   `json:"amount"`
 }
 
 type DepreciationPostResultDTO struct {
+	BookType    string                      `json:"bookType"`
 	Period      string                      `json:"period"`
 	PostedCount int                         `json:"postedCount"`
 	TotalAmount float64                     `json:"totalAmount"`
@@ -32,33 +35,52 @@ type DepreciationPostResultDTO struct {
 }
 
 type DepreciationReportLineDTO struct {
-	AssetID           uuid.UUID `json:"assetId"`
-	AssetCode         string    `json:"assetCode"`
-	Name              string    `json:"name"`
-	Category          string    `json:"category"`
-	PurchaseDate      string    `json:"purchaseDate"`
-	Status            string    `json:"status"`
-	Cost              float64   `json:"cost"`
-	UsefulLifeYears   int       `json:"usefulLifeYears"`
-	MonthlyDepr       float64   `json:"monthlyDepreciation"`
-	PostedInPeriod    float64   `json:"postedInPeriod"`
-	AccumulatedPosted float64   `json:"accumulatedPosted"`
-	BookValue         float64   `json:"bookValue"`
-	// Unposted counts months from acquisition up to the period that are not
-	// posted to the ledger yet.
-	UnpostedMonths int `json:"unpostedMonths"`
+	AssetID               uuid.UUID `json:"assetId"`
+	AssetCode             string    `json:"assetCode"`
+	Name                  string    `json:"name"`
+	Category              string    `json:"category"`
+	PurchaseDate          string    `json:"purchaseDate"`
+	Status                string    `json:"status"`
+	BookType              string    `json:"bookType"`
+	Cost                  float64   `json:"cost"`
+	ResidualValue         float64   `json:"residualValue"`
+	DepreciableBase       float64   `json:"depreciableBase"`
+	UsefulLifeYears       int       `json:"usefulLifeYears"`
+	UsefulLifeMonths      int       `json:"usefulLifeMonths"`
+	DepreciationMethod    string    `json:"depreciationMethod"`
+	DepreciationFrequency string    `json:"depreciationFrequency"`
+	DepreciationStartDate string    `json:"depreciationStartDate"`
+	MonthlyDepr           float64   `json:"monthlyDepreciation"`
+	PeriodicDepr          float64   `json:"periodicDepreciation"`
+	PostedInPeriod        float64   `json:"postedInPeriod"`
+	AccumulatedPosted     float64   `json:"accumulatedPosted"`
+	BookValue             float64   `json:"bookValue"`
+	// UnpostedMonths counts eligible unposted periods from start up to the report period.
+	UnpostedMonths  int `json:"unpostedMonths"`
+	UnpostedPeriods int `json:"unpostedPeriods"`
 }
 
 type DepreciationReportDTO struct {
-	Period            string                      `json:"period"`
-	Lines             []DepreciationReportLineDTO `json:"lines"`
-	TotalCost         float64                     `json:"totalCost"`
-	TotalPostedPeriod float64                     `json:"totalPostedInPeriod"`
-	TotalAccumulated  float64                     `json:"totalAccumulated"`
-	TotalBookValue    float64                     `json:"totalBookValue"`
+	BookType           string                      `json:"bookType"`
+	Period             string                      `json:"period"`
+	Lines              []DepreciationReportLineDTO `json:"lines"`
+	TotalCost          float64                     `json:"totalCost"`
+	TotalResidualValue float64                     `json:"totalResidualValue"`
+	TotalPostedPeriod  float64                     `json:"totalPostedInPeriod"`
+	TotalAccumulated   float64                     `json:"totalAccumulated"`
+	TotalBookValue     float64                     `json:"totalBookValue"`
 }
 
-func round2(v float64) float64 { return math.Round(v*100) / 100 }
+func normalizeBookType(bookType string) (string, error) {
+	b := strings.ToLower(strings.TrimSpace(bookType))
+	if b == "" {
+		return domain.BookTypeCommercial, nil
+	}
+	if b != domain.BookTypeCommercial && b != domain.BookTypeFiscal {
+		return "", apperrors.NewBadRequest("bookType must be commercial or fiscal")
+	}
+	return b, nil
+}
 
 func resolvePeriod(period string) (string, error) {
 	current := time.Now().Format(periodLayout)
@@ -69,45 +91,6 @@ func resolvePeriod(period string) (string, error) {
 		return "", apperrors.NewBadRequest("period must be YYYY-MM")
 	}
 	return period, nil
-}
-
-// monthsBetween returns the periods from start to end inclusive.
-func monthsBetween(start, end time.Time) []string {
-	var out []string
-	for m := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, time.UTC); !m.After(end); m = m.AddDate(0, 1, 0) {
-		out = append(out, m.Format(periodLayout))
-	}
-	return out
-}
-
-// depreciable reports whether an asset takes part in monthly depreciation and
-// returns its acquisition month and monthly straight-line charge.
-func depreciable(a domain.FixedAsset) (start time.Time, monthly float64, ok bool) {
-	if a.Status == "Disposed" || a.UsefulLifeYears <= 0 || a.PurchasePrice <= 0 {
-		return time.Time{}, 0, false
-	}
-	t, err := time.Parse("2006-01-02", a.PurchaseDate)
-	if err != nil {
-		return time.Time{}, 0, false
-	}
-	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC), round2(a.PurchasePrice / float64(a.UsefulLifeYears*12)), true
-}
-
-type postingIndex struct {
-	periods map[uuid.UUID]map[string]bool
-	sum     map[uuid.UUID]float64
-}
-
-func indexPostings(ps []domain.DepreciationPosting) postingIndex {
-	idx := postingIndex{periods: map[uuid.UUID]map[string]bool{}, sum: map[uuid.UUID]float64{}}
-	for _, p := range ps {
-		if idx.periods[p.AssetID] == nil {
-			idx.periods[p.AssetID] = map[string]bool{}
-		}
-		idx.periods[p.AssetID][p.Period] = true
-		idx.sum[p.AssetID] += p.Amount
-	}
-	return idx
 }
 
 // entryDate is the last day of the period, capped at today so a posting for
@@ -121,87 +104,224 @@ func entryDate(period string) string {
 	return end
 }
 
-// PostDepreciation posts straight-line monthly depreciation for every active
-// asset (Dr Depreciation Expense / Cr Accumulated Depreciation), one ledger
-// entry per asset and month. It is idempotent: months already posted are
-// skipped. Without catchUp only the given month is posted; with catchUp every
-// unposted month from each asset's acquisition month up to the period is.
-// Depreciation starts in the acquisition month and never exceeds the cost.
+func groupPostingsByAsset(ps []domain.DepreciationPosting) map[uuid.UUID][]domain.DepreciationPosting {
+	out := make(map[uuid.UUID][]domain.DepreciationPosting)
+	for _, p := range ps {
+		out[p.AssetID] = append(out[p.AssetID], p)
+	}
+	for id := range out {
+		sort.Slice(out[id], func(i, j int) bool {
+			return out[id][i].Period < out[id][j].Period
+		})
+	}
+	return out
+}
+
+func groupBooksByAsset(books []domain.AssetDepreciationBook) map[uuid.UUID]map[string]domain.AssetDepreciationBook {
+	out := make(map[uuid.UUID]map[string]domain.AssetDepreciationBook)
+	for _, b := range books {
+		if out[b.AssetID] == nil {
+			out[b.AssetID] = make(map[string]domain.AssetDepreciationBook)
+		}
+		out[b.AssetID][b.BookType] = b
+	}
+	return out
+}
+
+func groupReassessmentsByAsset(rs []domain.AssetReassessment) map[uuid.UUID]map[string][]domain.AssetReassessment {
+	out := make(map[uuid.UUID]map[string][]domain.AssetReassessment)
+	for _, r := range rs {
+		if out[r.AssetID] == nil {
+			out[r.AssetID] = make(map[string][]domain.AssetReassessment)
+		}
+		out[r.AssetID][r.BookType] = append(out[r.AssetID][r.BookType], r)
+	}
+	return out
+}
+
 func (uc *assetsUseCase) PostDepreciation(ctx context.Context, period string, catchUp bool) (*DepreciationPostResultDTO, error) {
-	period, err := resolvePeriod(period)
+	return uc.PostDepreciationForBook(ctx, domain.BookTypeCommercial, period, catchUp)
+}
+
+// PostDepreciationForBook posts straight-line depreciation for the requested
+// book ("commercial" or "fiscal"). Commercial posts Dr Depreciation Expense /
+// Cr Accumulated Depreciation to the GL; Fiscal records non-GL memo postings.
+func (uc *assetsUseCase) PostDepreciationForBook(ctx context.Context, bookType string, period string, catchUp bool) (*DepreciationPostResultDTO, error) {
+	bt, err := normalizeBookType(bookType)
+	if err != nil {
+		return nil, err
+	}
+	period, err = resolvePeriod(period)
 	if err != nil {
 		return nil, err
 	}
 	if period > time.Now().Format(periodLayout) {
 		return nil, apperrors.NewBadRequest("Cannot post depreciation for a future period")
 	}
-	if uc.ledger == nil {
+	if bt == domain.BookTypeCommercial && uc.ledger == nil {
 		return nil, apperrors.NewInternal(fmt.Errorf("assets: ledger not configured"), "Ledger posting is not available")
 	}
+
 	assets, err := uc.repo.ListAllAssets(ctx)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to list assets")
 	}
-	existing, err := uc.repo.ListDepreciationPostings(ctx, "")
+	books, err := uc.repo.ListAllBooks(ctx)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load asset books")
+	}
+	existing, err := uc.repo.ListDepreciationPostingsByBook(ctx, nil, bt, "")
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to load depreciation postings")
 	}
-	idx := indexPostings(existing)
-	end, _ := time.Parse(periodLayout, period)
+	approvedReass, err := uc.repo.ListApprovedReassessments(ctx, nil, bt)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load approved reassessments")
+	}
 
-	res := &DepreciationPostResultDTO{Period: period, Items: []DepreciationPostedItemDTO{}}
+	booksByAsset := groupBooksByAsset(books)
+	postingsByAsset := groupPostingsByAsset(existing)
+	reassByAsset := groupReassessmentsByAsset(approvedReass)
+
+	endIdx, err := monthIndex(period)
+	if err != nil {
+		return nil, apperrors.NewBadRequest("period must be YYYY-MM")
+	}
+
+	res := &DepreciationPostResultDTO{BookType: bt, Period: period, Items: []DepreciationPostedItemDTO{}}
 	sort.Slice(assets, func(i, j int) bool { return assets[i].AssetCode < assets[j].AssetCode })
-	for _, a := range assets {
-		start, monthly, ok := depreciable(a)
-		if !ok || start.After(end) {
+
+	for i := range assets {
+		a := &assets[i]
+		if a.Status == "Disposed" || a.PurchasePrice <= 0 {
 			continue
 		}
-		months := []string{period}
-		if catchUp {
-			months = monthsBetween(start, end)
+
+		var bookPtr *domain.AssetDepreciationBook
+		if m, ok := booksByAsset[a.ID]; ok {
+			if b, found := m[bt]; found {
+				bCopy := b
+				bookPtr = &bCopy
+			}
 		}
-		for _, m := range months {
-			if idx.periods[a.ID][m] {
+		if bt == domain.BookTypeFiscal && bookPtr == nil {
+			continue
+		}
+		book := effectiveBookForAsset(*a, bookPtr)
+		if book.UsefulLifeMonths <= 0 || len(book.DepreciationStartDate) < 7 {
+			continue
+		}
+		startIdx, err := monthIndex(book.DepreciationStartDate[:7])
+		if err != nil || startIdx > endIdx {
+			continue
+		}
+
+		assetPostings := postingsByAsset[a.ID]
+		var assetReass []domain.AssetReassessment
+		if rm := reassByAsset[a.ID]; rm != nil {
+			assetReass = rm[bt]
+		}
+		segs, err := buildPolicySegments(*a, book, assetPostings, assetReass)
+		if err != nil {
+			continue
+		}
+
+		postedSet := map[string]bool{}
+		var accum float64
+		for _, p := range assetPostings {
+			postedSet[p.Period] = true
+			accum += p.Amount
+		}
+		accum = round2(accum)
+
+		periods := []string{period}
+		if catchUp {
+			periods = eligiblePostingPeriods(startIdx, endIdx, segs)
+		}
+
+		assetPostedNow := 0
+		for _, m := range periods {
+			if postedSet[m] {
 				res.AlreadyDone++
 				continue
 			}
-			remaining := round2(a.PurchasePrice - idx.sum[a.ID])
-			if remaining <= 0.005 {
-				break
+			amt, seg, ok := computePeriodCharge(a.PurchasePrice, startIdx, m, segs, postedSet, accum)
+			if !ok || amt <= 0 {
+				continue
 			}
-			amt := math.Min(monthly, remaining)
-			doc := fmt.Sprintf("depreciation:%s:%s", a.ID, m)
-			desc := a.AssetCode + " " + a.Name
-			err := uc.ledger.PostEntryOn(ctx, entryDate(m), doc, "Depreciation "+m+" - "+desc, []financeApp.LedgerLine{
-				{AccountCode: financeApp.AccountDepreciationExpense, Debit: amt, Description: desc},
-				{AccountCode: financeApp.AccountAccumDepreciation, Credit: amt, Description: desc},
-			})
-			if err != nil {
-				return res, apperrors.NewInternal(err, "Failed to post depreciation for "+a.AssetCode)
+
+			doc := ""
+			if bt == domain.BookTypeCommercial && book.PostToGL {
+				doc = fmt.Sprintf("depreciation:%s:%s", a.ID, m)
+				desc := a.AssetCode + " " + a.Name
+				if err := uc.ledger.PostEntryOn(ctx, entryDate(m), doc, "Depreciation "+m+" - "+desc, []financeApp.LedgerLine{
+					{AccountCode: financeApp.AccountDepreciationExpense, Debit: amt, Description: desc},
+					{AccountCode: financeApp.AccountAccumDepreciation, Credit: amt, Description: desc},
+				}); err != nil {
+					return res, apperrors.NewInternal(err, "Failed to post depreciation for "+a.AssetCode)
+				}
 			}
-			p := &domain.DepreciationPosting{AssetID: a.ID, Period: m, Amount: amt, JournalSourceDoc: doc}
+
+			p := &domain.DepreciationPosting{
+				AssetID:                  a.ID,
+				BookType:                 bt,
+				Period:                   m,
+				Frequency:                seg.frequency,
+				Amount:                   amt,
+				JournalSourceDoc:         doc,
+				MethodSnapshot:           domain.MethodStraightLine,
+				ResidualValueSnapshot:    seg.residualValue,
+				UsefulLifeMonthsSnapshot: seg.usefulLifeMos,
+				ReassessmentID:           seg.reassessmentID,
+			}
 			if err := uc.repo.CreateDepreciationPosting(ctx, p); err != nil {
-				return res, apperrors.NewInternal(err, "Posted to the ledger but could not record depreciation for "+a.AssetCode)
+				return res, apperrors.NewInternal(err, "Recorded ledger/depreciation but failed to save posting for "+a.AssetCode)
 			}
-			if idx.periods[a.ID] == nil {
-				idx.periods[a.ID] = map[string]bool{}
+
+			postedSet[m] = true
+			accum = round2(accum + amt)
+			assetPostings = append(assetPostings, *p)
+			// Rebuild policy segments only if there are future approved reassessments
+			if len(assetReass) > 0 {
+				if nextSegs, sErr := buildPolicySegments(*a, book, assetPostings, assetReass); sErr == nil {
+					segs = nextSegs
+				}
 			}
-			idx.periods[a.ID][m] = true
-			idx.sum[a.ID] += amt
+
+			assetPostedNow++
 			res.PostedCount++
 			res.TotalAmount += amt
-			res.Items = append(res.Items, DepreciationPostedItemDTO{AssetID: a.ID, AssetCode: a.AssetCode, Name: a.Name, Period: m, Amount: amt})
+			res.Items = append(res.Items, DepreciationPostedItemDTO{
+				AssetID: a.ID, AssetCode: a.AssetCode, Name: a.Name, BookType: bt, Period: m, Amount: amt,
+			})
+		}
+
+		if assetPostedNow > 0 && bookPtr != nil {
+			bookPtr.AccumulatedDepreciation = accum
+			bookPtr.CurrentBookValue = round2(math.Max(0, a.PurchasePrice-accum))
+			_ = uc.repo.UpdateBook(ctx, bookPtr)
+			if bt == domain.BookTypeCommercial {
+				a.AccumulatedDepreciation = bookPtr.AccumulatedDepreciation
+				a.CurrentBookValue = bookPtr.CurrentBookValue
+				_ = uc.repo.UpdateAsset(ctx, a)
+			}
 		}
 	}
 	res.TotalAmount = round2(res.TotalAmount)
 	return res, nil
 }
 
-// DepreciationReport (Laporan Penyusutan Aktiva) shows, per asset, the
-// depreciation posted in the period, the accumulated amount posted through the
-// end of it, and the resulting book value.
 func (uc *assetsUseCase) DepreciationReport(ctx context.Context, period string) (*DepreciationReportDTO, error) {
-	period, err := resolvePeriod(period)
+	return uc.DepreciationReportForBook(ctx, domain.BookTypeCommercial, period)
+}
+
+// DepreciationReportForBook builds the depreciation report for one book ("commercial" or "fiscal").
+func (uc *assetsUseCase) DepreciationReportForBook(ctx context.Context, bookType string, period string) (*DepreciationReportDTO, error) {
+	bt, err := normalizeBookType(bookType)
+	if err != nil {
+		return nil, err
+	}
+	period, err = resolvePeriod(period)
 	if err != nil {
 		return nil, err
 	}
@@ -209,64 +329,236 @@ func (uc *assetsUseCase) DepreciationReport(ctx context.Context, period string) 
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to list assets")
 	}
-	postings, err := uc.repo.ListDepreciationPostings(ctx, "")
+	books, err := uc.repo.ListAllBooks(ctx)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load asset books")
+	}
+	postings, err := uc.repo.ListDepreciationPostingsByBook(ctx, nil, bt, "")
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to load depreciation postings")
 	}
+	approvedReass, err := uc.repo.ListApprovedReassessments(ctx, nil, bt)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load approved reassessments")
+	}
+
+	booksByAsset := groupBooksByAsset(books)
+	reassByAsset := groupReassessmentsByAsset(approvedReass)
+
 	type agg struct {
 		inPeriod, accumulated float64
-		months                int
+		postedSet             map[string]bool
+		postings              []domain.DepreciationPosting
 	}
 	byAsset := map[uuid.UUID]*agg{}
 	for _, p := range postings {
 		if p.Period > period {
 			continue
 		}
-		a := byAsset[p.AssetID]
-		if a == nil {
-			a = &agg{}
-			byAsset[p.AssetID] = a
+		g := byAsset[p.AssetID]
+		if g == nil {
+			g = &agg{postedSet: map[string]bool{}}
+			byAsset[p.AssetID] = g
 		}
-		a.accumulated += p.Amount
-		a.months++
+		g.accumulated += p.Amount
+		g.postedSet[p.Period] = true
+		g.postings = append(g.postings, p)
 		if p.Period == period {
-			a.inPeriod += p.Amount
+			g.inPeriod += p.Amount
 		}
 	}
-	end, _ := time.Parse(periodLayout, period)
+	endIdx, _ := monthIndex(period)
 
-	out := &DepreciationReportDTO{Period: period, Lines: []DepreciationReportLineDTO{}}
+	out := &DepreciationReportDTO{BookType: bt, Period: period, Lines: []DepreciationReportLineDTO{}}
 	sort.Slice(assets, func(i, j int) bool { return assets[i].AssetCode < assets[j].AssetCode })
+
 	for _, a := range assets {
+		var bookPtr *domain.AssetDepreciationBook
+		if m, ok := booksByAsset[a.ID]; ok {
+			if b, found := m[bt]; found {
+				bCopy := b
+				bookPtr = &bCopy
+			}
+		}
+		if bt == domain.BookTypeFiscal && bookPtr == nil {
+			continue
+		}
+		book := effectiveBookForAsset(a, bookPtr)
+
 		g := byAsset[a.ID]
 		if g == nil {
-			g = &agg{}
+			g = &agg{postedSet: map[string]bool{}}
 		}
+		var assetReass []domain.AssetReassessment
+		if rm := reassByAsset[a.ID]; rm != nil {
+			assetReass = rm[bt]
+		}
+
+		monthly, periodic := currentRatesForBook(a, book, g.postings, assetReass)
 		line := DepreciationReportLineDTO{
-			AssetID: a.ID, AssetCode: a.AssetCode, Name: a.Name, Category: a.Category, PurchaseDate: a.PurchaseDate,
-			Status: a.Status, Cost: a.PurchasePrice, UsefulLifeYears: a.UsefulLifeYears,
-			PostedInPeriod: round2(g.inPeriod), AccumulatedPosted: round2(g.accumulated),
-			BookValue: round2(a.PurchasePrice - g.accumulated),
+			AssetID:               a.ID,
+			AssetCode:             a.AssetCode,
+			Name:                  a.Name,
+			Category:              a.Category,
+			PurchaseDate:          a.PurchaseDate,
+			Status:                a.Status,
+			BookType:              bt,
+			Cost:                  a.PurchasePrice,
+			ResidualValue:         book.ResidualValue,
+			DepreciableBase:       round2(math.Max(0, a.PurchasePrice-book.ResidualValue)),
+			UsefulLifeYears:       int(math.Max(1, math.Round(float64(book.UsefulLifeMonths)/12.0))),
+			UsefulLifeMonths:      book.UsefulLifeMonths,
+			DepreciationMethod:    book.DepreciationMethod,
+			DepreciationFrequency: book.DepreciationFrequency,
+			DepreciationStartDate: book.DepreciationStartDate,
+			MonthlyDepr:           monthly,
+			PeriodicDepr:          periodic,
+			PostedInPeriod:        round2(g.inPeriod),
+			AccumulatedPosted:     round2(g.accumulated),
+			BookValue:             round2(a.PurchasePrice - g.accumulated),
 		}
-		if start, monthly, ok := depreciable(a); ok {
-			line.MonthlyDepr = monthly
-			if !start.After(end) {
-				due := len(monthsBetween(start, end))
-				if max := a.UsefulLifeYears * 12; due > max {
-					due = max
-				}
-				if due > g.months {
-					line.UnpostedMonths = due - g.months
+
+		if a.Status != "Disposed" && a.PurchasePrice > 0 && book.UsefulLifeMonths > 0 && len(book.DepreciationStartDate) >= 7 {
+			if startIdx, err := monthIndex(book.DepreciationStartDate[:7]); err == nil && startIdx <= endIdx {
+				if segs, err := buildPolicySegments(a, book, g.postings, assetReass); err == nil {
+					eligible := eligiblePostingPeriods(startIdx, endIdx, segs)
+					simAccum := round2(g.accumulated)
+					simPosted := map[string]bool{}
+					for k, v := range g.postedSet {
+						simPosted[k] = v
+					}
+					unposted := 0
+					for _, ep := range eligible {
+						if simPosted[ep] {
+							continue
+						}
+						amt, _, ok := computePeriodCharge(a.PurchasePrice, startIdx, ep, segs, simPosted, simAccum)
+						if ok && amt > 0 {
+							unposted++
+							simAccum = round2(simAccum + amt)
+							simPosted[ep] = true
+						}
+					}
+					line.UnpostedMonths = unposted
+					line.UnpostedPeriods = unposted
 				}
 			}
 		}
+
 		out.Lines = append(out.Lines, line)
 		out.TotalCost += line.Cost
+		out.TotalResidualValue += line.ResidualValue
 		out.TotalPostedPeriod += line.PostedInPeriod
 		out.TotalAccumulated += line.AccumulatedPosted
 		out.TotalBookValue += line.BookValue
 	}
-	out.TotalCost, out.TotalPostedPeriod = round2(out.TotalCost), round2(out.TotalPostedPeriod)
-	out.TotalAccumulated, out.TotalBookValue = round2(out.TotalAccumulated), round2(out.TotalBookValue)
+	out.TotalCost = round2(out.TotalCost)
+	out.TotalResidualValue = round2(out.TotalResidualValue)
+	out.TotalPostedPeriod = round2(out.TotalPostedPeriod)
+	out.TotalAccumulated = round2(out.TotalAccumulated)
+	out.TotalBookValue = round2(out.TotalBookValue)
 	return out, nil
+}
+
+func (uc *assetsUseCase) DepreciationComparisonReport(ctx context.Context, period string) (*DepreciationComparisonReportDTO, error) {
+	period, err := resolvePeriod(period)
+	if err != nil {
+		return nil, err
+	}
+	commRep, err := uc.DepreciationReportForBook(ctx, domain.BookTypeCommercial, period)
+	if err != nil {
+		return nil, err
+	}
+	fiscRep, err := uc.DepreciationReportForBook(ctx, domain.BookTypeFiscal, period)
+	if err != nil {
+		return nil, err
+	}
+
+	fiscalByID := make(map[uuid.UUID]DepreciationReportLineDTO, len(fiscRep.Lines))
+	for _, fl := range fiscRep.Lines {
+		fiscalByID[fl.AssetID] = fl
+	}
+
+	out := &DepreciationComparisonReportDTO{
+		Period: period,
+		Lines:  make([]DepreciationComparisonLineDTO, 0, len(commRep.Lines)),
+	}
+	for _, cl := range commRep.Lines {
+		fl, hasFiscal := fiscalByID[cl.AssetID]
+		line := DepreciationComparisonLineDTO{
+			AssetID:               cl.AssetID,
+			AssetCode:             cl.AssetCode,
+			Name:                  cl.Name,
+			Category:              cl.Category,
+			PurchaseDate:          cl.PurchaseDate,
+			Status:                cl.Status,
+			Cost:                  cl.Cost,
+			HasFiscalBook:         hasFiscal,
+			CommercialPeriod:      cl.PostedInPeriod,
+			FiscalPeriod:          fl.PostedInPeriod,
+			PeriodDifference:      round2(cl.PostedInPeriod - fl.PostedInPeriod),
+			CommercialAccumulated: cl.AccumulatedPosted,
+			FiscalAccumulated:     fl.AccumulatedPosted,
+			CommercialBookValue:   cl.BookValue,
+			FiscalBookValue:       fl.BookValue,
+			BookValueDifference:   round2(cl.BookValue - fl.BookValue),
+		}
+		if !hasFiscal {
+			line.FiscalBookValue = cl.Cost
+			line.BookValueDifference = round2(cl.BookValue - cl.Cost)
+		}
+		out.Lines = append(out.Lines, line)
+		out.TotalCost += line.Cost
+		out.TotalCommercialPeriod += line.CommercialPeriod
+		out.TotalFiscalPeriod += line.FiscalPeriod
+		out.TotalCommercialAccum += line.CommercialAccumulated
+		out.TotalFiscalAccum += line.FiscalAccumulated
+		out.TotalCommercialBookValue += line.CommercialBookValue
+		out.TotalFiscalBookValue += line.FiscalBookValue
+	}
+	out.TotalCost = round2(out.TotalCost)
+	out.TotalCommercialPeriod = round2(out.TotalCommercialPeriod)
+	out.TotalFiscalPeriod = round2(out.TotalFiscalPeriod)
+	out.TotalPeriodDifference = round2(out.TotalCommercialPeriod - out.TotalFiscalPeriod)
+	out.TotalCommercialAccum = round2(out.TotalCommercialAccum)
+	out.TotalFiscalAccum = round2(out.TotalFiscalAccum)
+	out.TotalCommercialBookValue = round2(out.TotalCommercialBookValue)
+	out.TotalFiscalBookValue = round2(out.TotalFiscalBookValue)
+	out.TotalBookValueDifference = round2(out.TotalCommercialBookValue - out.TotalFiscalBookValue)
+	return out, nil
+}
+
+func (uc *assetsUseCase) GetDepreciationSchedule(ctx context.Context, assetID uuid.UUID, bookType string) ([]DepreciationScheduleItemDTO, error) {
+	bt, err := normalizeBookType(bookType)
+	if err != nil {
+		return nil, err
+	}
+	a, err := uc.repo.GetAssetByID(ctx, assetID)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get asset")
+	}
+	if a == nil {
+		return nil, apperrors.NewNotFound("Asset not found")
+	}
+	bookPtr, err := uc.repo.GetBook(ctx, assetID, bt)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load depreciation book")
+	}
+	if bt == domain.BookTypeFiscal && bookPtr == nil {
+		return []DepreciationScheduleItemDTO{}, nil
+	}
+	book := effectiveBookForAsset(*a, bookPtr)
+	postings, err := uc.repo.ListDepreciationPostingsByBook(ctx, &assetID, bt, "")
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load depreciation postings")
+	}
+	approvedReass, err := uc.repo.ListApprovedReassessments(ctx, &assetID, bt)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load reassessments")
+	}
+	items, err := GenerateDepreciationSchedule(*a, book, postings, approvedReass)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to generate depreciation schedule")
+	}
+	return items, nil
 }

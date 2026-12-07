@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -66,13 +67,14 @@ func (uc *assetsUseCase) PostAcquisition(ctx context.Context, id uuid.UUID, dto 
 	if err := uc.postAcquisition(ctx, a, dto.FundingSource, date); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to post the acquisition")
 	}
-	return ToAssetResponse(a), nil
+	return uc.hydrateAssetResponse(ctx, a), nil
 }
 
-// DisposeAsset (Penjualan Aktiva) sells or writes off an asset. Depreciation
-// must be posted through the disposal month first. The entry removes cost and
-// accumulated depreciation and books the proceeds in cash; the difference to
-// book value is a gain (Other Income) or loss (Loss on Asset Disposal).
+// DisposeAsset (Penjualan Aktiva) sells or writes off an asset. Commercial
+// depreciation must be posted through the disposal month first (up to the
+// depreciable limit Cost - ResidualValue). The entry removes cost and
+// accumulated depreciation and books proceeds in cash/receivable; the difference
+// to book value is a gain (Other Income) or loss (Loss on Asset Disposal).
 func (uc *assetsUseCase) DisposeAsset(ctx context.Context, id uuid.UUID, dto DisposeAssetDTO) (*AssetResponseDTO, error) {
 	if uc.ledger == nil {
 		return nil, apperrors.NewInternal(fmt.Errorf("assets: ledger not configured"), "Ledger posting is not available")
@@ -123,33 +125,73 @@ func (uc *assetsUseCase) DisposeAsset(ctx context.Context, id uuid.UUID, dto Dis
 	}
 	period := dt.Format(periodLayout)
 
-	postings, err := uc.repo.ListDepreciationPostings(ctx, "")
+	postings, err := uc.repo.ListDepreciationPostingsByBook(ctx, &a.ID, domain.BookTypeCommercial, "")
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to load depreciation postings")
 	}
 	var accum float64
-	var posted int
+	postedSet := map[string]bool{}
 	for _, p := range postings {
-		if p.AssetID != a.ID {
-			continue
-		}
 		if p.Period > period {
 			return nil, apperrors.NewBadRequest("Depreciation is already posted after the disposal date")
 		}
 		accum += p.Amount
-		posted++
+		postedSet[p.Period] = true
 	}
-	if start, _, ok := depreciable(*a); ok {
-		due := len(monthsBetween(start, dt))
-		if max := a.UsefulLifeYears * 12; due > max {
-			due = max
-		}
-		if due > posted {
-			return nil, apperrors.NewBadRequest(fmt.Sprintf("Post depreciation through %s first (%d month(s) outstanding)", period, due-posted))
+
+	commBookPtr, err := uc.repo.GetBook(ctx, a.ID, domain.BookTypeCommercial)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load commercial book")
+	}
+	commBook := effectiveBookForAsset(*a, commBookPtr)
+	approvedReass, err := uc.repo.ListApprovedReassessments(ctx, &a.ID, domain.BookTypeCommercial)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load approved reassessments")
+	}
+
+	if a.PurchasePrice > 0 && commBook.UsefulLifeMonths > 0 && len(commBook.DepreciationStartDate) >= 7 {
+		if startIdx, sErr := monthIndex(commBook.DepreciationStartDate[:7]); sErr == nil {
+			if endIdx, eErr := monthIndex(period); eErr == nil && startIdx <= endIdx {
+				if segs, segErr := buildPolicySegments(*a, commBook, postings, approvedReass); segErr == nil {
+					eligible := eligiblePostingPeriods(startIdx, endIdx, segs)
+					simAccum := round2(accum)
+					simPosted := map[string]bool{}
+					for k, v := range postedSet {
+						simPosted[k] = v
+					}
+					outstanding := 0
+					for _, ep := range eligible {
+						if simPosted[ep] {
+							continue
+						}
+						amt, _, ok := computePeriodCharge(a.PurchasePrice, startIdx, ep, segs, simPosted, simAccum)
+						if ok && amt > 0 {
+							outstanding++
+							simAccum = round2(simAccum + amt)
+							simPosted[ep] = true
+						}
+					}
+					if outstanding > 0 {
+						return nil, apperrors.NewBadRequest(fmt.Sprintf("Post depreciation through %s first (%d period(s) outstanding)", period, outstanding))
+					}
+				}
+			}
 		}
 	}
+
 	accum, proceeds := round2(accum), round2(dto.Proceeds)
 	gain := round2(proceeds - (a.PurchasePrice - accum))
+
+	// Compute fiscal disposal gain/loss if fiscal postings exist.
+	fiscalPostings, _ := uc.repo.ListDepreciationPostingsByBook(ctx, &a.ID, domain.BookTypeFiscal, "")
+	var fiscalAccum float64
+	for _, fp := range fiscalPostings {
+		if fp.Period <= period {
+			fiscalAccum += fp.Amount
+		}
+	}
+	fiscalAccum = round2(fiscalAccum)
+	fiscalGain := round2(proceeds - (a.PurchasePrice - fiscalAccum))
 
 	desc := a.AssetCode + " " + a.Name
 	var lines []financeApp.LedgerLine
@@ -191,10 +233,39 @@ func (uc *assetsUseCase) DisposeAsset(ctx context.Context, id uuid.UUID, dto Dis
 			return nil, apperrors.NewInternal(err, "Disposal posted but the receivable could not be recorded")
 		}
 	}
-	a.Status, a.DisposedAt, a.DisposalProceeds, a.DisposalGainLoss, a.DisposalDoc = "Disposed", date, proceeds, gain, doc
-	a.AccumulatedDepreciation, a.CurrentBookValue = accum, 0
+
+	a.Status = "Disposed"
+	a.DisposedAt = date
+	a.DisposalProceeds = proceeds
+	a.DisposalGainLoss = gain
+	a.FiscalDisposalGainLoss = fiscalGain
+	a.DisposalDoc = doc
+	a.AccumulatedDepreciation = accum
+	a.CurrentBookValue = 0
 	if err := uc.repo.UpdateAsset(ctx, a); err != nil {
 		return nil, apperrors.NewInternal(err, "Posted to the ledger but could not mark the asset disposed")
 	}
-	return ToAssetResponse(a), nil
+
+	if commBookPtr != nil {
+		commBookPtr.AccumulatedDepreciation = accum
+		commBookPtr.CurrentBookValue = 0
+		_ = uc.repo.UpdateBook(ctx, commBookPtr)
+	}
+	if fiscalBookPtr, err := uc.repo.GetBook(ctx, a.ID, domain.BookTypeFiscal); err == nil && fiscalBookPtr != nil {
+		fiscalBookPtr.AccumulatedDepreciation = fiscalAccum
+		fiscalBookPtr.CurrentBookValue = 0
+		_ = uc.repo.UpdateBook(ctx, fiscalBookPtr)
+	}
+
+	writeAssetAuditLog(ctx, uc.repo, a.ID, domain.BookTypeCommercial, "asset_disposed", &a.ID, date, dto.Notes, nil, map[string]any{
+		"disposedAt":             date,
+		"proceeds":               proceeds,
+		"commercialAccumulated":  accum,
+		"commercialGainLoss":     gain,
+		"fiscalAccumulated":      fiscalAccum,
+		"fiscalDisposalGainLoss": fiscalGain,
+	})
+
+	_ = math.Abs(0) // keep math import used if needed
+	return uc.hydrateAssetResponse(ctx, a), nil
 }
