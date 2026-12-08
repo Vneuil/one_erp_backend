@@ -117,7 +117,7 @@ func ToProductResponse(p *domain.Product) *ProductResponseDTO {
 		PackagingType:        p.PackagingType,
 		PackagingSpec:        p.PackagingSpec,
 		Remarks:              p.Remarks,
-		IsBelowSafetyStock:   p.SafetyStock > 0 && p.Stock <= p.SafetyStock,
+		IsBelowSafetyStock:   p.SafetyStock > 0 && p.Stock < p.SafetyStock,
 		VariantOf:            p.VariantOf,
 		VariantLabel:         p.VariantLabel,
 		MarketplacePlatform:  p.MarketplacePlatform,
