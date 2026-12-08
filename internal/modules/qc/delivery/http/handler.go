@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
@@ -1372,6 +1373,14 @@ func (h *Handler) ListFilterMeshLogs(c *fiber.Ctx) error {
 	}
 	month := c.Query("month")
 	category := c.Query("category")
+	if category == "" {
+		switch strings.ToUpper(c.Query("formType")) {
+		case "MMV":
+			category = "vco"
+		case "MNP":
+			category = "gula_cair"
+		}
+	}
 	location := c.Query("location")
 	list, err := uc.ListFilterMeshLogs(c.UserContext(), month, category, location)
 	if err != nil {

@@ -142,9 +142,24 @@ func NewSalesUseCase(repo domain.SalesRepository, currencyUC currencyApp.Currenc
 	return uc
 }
 
+// isImmediateTerm reports payment terms due on the invoice date: COD, cash, and the
+// export terms CAD (Cash Against Documents), LC at Sight and TT in Advance.
+func isImmediateTerm(term string) bool {
+	clean := strings.ToLower(strings.TrimSpace(term))
+	if clean == "cod" || clean == "cash" || clean == "cash on delivery" || clean == "tunai" {
+		return true
+	}
+	for _, p := range []string{"cad", "cash against", "lc at sight", "l/c at sight", "tt in advance", "t/t in advance", "advance payment"} {
+		if strings.HasPrefix(clean, p) {
+			return true
+		}
+	}
+	return false
+}
+
 func parseDaysFromTerm(term string) int {
 	clean := strings.ToLower(strings.TrimSpace(term))
-	if clean == "cod" || clean == "cash" || clean == "cash on delivery" {
+	if isImmediateTerm(clean) {
 		return 0
 	}
 	if strings.HasPrefix(clean, "net ") || strings.HasPrefix(clean, "net-") {
@@ -1289,6 +1304,8 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 		}
 		if days > 0 {
 			dueDate = baseTime.AddDate(0, 0, days).Format("2006-01-02")
+		} else if isImmediateTerm(paymentTerm) {
+			dueDate = baseTime.Format("2006-01-02")
 		} else {
 			dueDate = baseTime.AddDate(0, 1, 0).Format("2006-01-02")
 		}

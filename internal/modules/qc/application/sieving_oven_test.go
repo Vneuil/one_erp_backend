@@ -749,6 +749,42 @@ func TestFilterMeshMMV_VCO(t *testing.T) {
 	}
 }
 
+// Regression (feedback klien #14): form MMV tidak punya kolom nama produk, jadi
+// simpan tanpa productName harus berhasil dan otomatis menjadi kategori VCO.
+func TestFilterMeshMMV_WithoutProductName(t *testing.T) {
+	repo := newMockSievingOvenRepo()
+	uc := NewQCUseCase(repo)
+	ctx := context.Background()
+
+	log, err := uc.CreateFilterMeshLog(ctx, CreateFilterMeshLogDTO{
+		FormType:       "MMV",
+		DocumentCode:   "QC-011-MMV. 01",
+		CheckDate:      "2026-12-01",
+		MeshSize:       "Mesh 200",
+		PICResponsible: "Abel",
+		InitialPICName: "Abel",
+		FinalPICName:   "Abel",
+	})
+	if err != nil {
+		t.Fatalf("MMV tanpa nama produk harus bisa disimpan: %v", err)
+	}
+	if log.Category != "vco" || log.ProductName != "Virgin Coconut Oil" {
+		t.Errorf("expected category vco / product VCO, got %s / %s", log.Category, log.ProductName)
+	}
+
+	// MNP (gula cair) tetap wajib nama produk.
+	_, err = uc.CreateFilterMeshLog(ctx, CreateFilterMeshLogDTO{
+		CheckDate:      "2026-12-01",
+		MeshSize:       "Mesh 60",
+		PICResponsible: "Abel",
+		InitialPICName: "Abel",
+		FinalPICName:   "Abel",
+	})
+	if err == nil {
+		t.Error("MNP tanpa nama produk harus ditolak")
+	}
+}
+
 func TestBrontolBladeMPB(t *testing.T) {
 	repo := newMockSievingOvenRepo()
 	uc := NewQCUseCase(repo)

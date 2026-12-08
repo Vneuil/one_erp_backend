@@ -831,12 +831,13 @@ type UpdateMeshBoltLogDTO struct {
 
 type CreateFilterMeshLogDTO struct {
 	DocumentCode      string `json:"documentCode,omitempty"`
+	FormType          string `json:"formType,omitempty"` // MNP | MMV; MMV implies category vco
 	Category          string `json:"category,omitempty"` // gula_cair, vco
 	Location          string `json:"location,omitempty"`
 	CheckMonth        string `json:"checkMonth,omitempty"`
 	CheckDate         string `json:"checkDate" validate:"required"`
 	DayOfWeek         string `json:"dayOfWeek,omitempty"`
-	ProductName       string `json:"productName" validate:"required"`
+	ProductName       string `json:"productName,omitempty"` // wajib untuk MNP; MMV default "Virgin Coconut Oil"
 	ProductCode       string `json:"productCode,omitempty"`
 	BatchNo           string `json:"batchNo,omitempty"`
 	MeshSize          string `json:"meshSize" validate:"required"`

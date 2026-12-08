@@ -301,3 +301,19 @@ func TestPLKRev01LineCheckAndParameters(t *testing.T) {
 			plkFail.Items[0].ItemDecision, plkFail.OverallDecision)
 	}
 }
+
+// Regression (feedback klien #11): opsi checklist container bertambah ("Berlubang"),
+// nilai baru harus dihitung sebagai temuan sehingga keputusan = ditolak.
+func TestCCOCustomChecklistOptionsAreFindings(t *testing.T) {
+	for _, tc := range []struct {
+		value, good string
+		finding     bool
+	}{
+		{"rapat", "rapat", false}, {"", "rapat", false}, {"na", "bersih", false},
+		{"berlubang", "rapat", true}, {"Bocor", "rapat", true}, {"berbau", "bersih", true},
+	} {
+		if got := ccoIsFinding(tc.value, tc.good); got != tc.finding {
+			t.Errorf("ccoIsFinding(%q,%q)=%v want %v", tc.value, tc.good, got, tc.finding)
+		}
+	}
+}

@@ -550,9 +550,11 @@ func (uc *qcUseCase) CreateContainerChecklist(ctx context.Context, dto CreateCon
 	// Decision evaluation: if any suspicious item, or dirty, or leak, mark as ditolak unless overridden
 	overall := dto.OverallDecision
 	if overall == "" {
-		hasSuspicious := dto.CabinAreaStatus == "mencurigakan" || dto.UnderVehicleStatus == "mencurigakan" || dto.InsideContainerStatus == "mencurigakan"
-		hasDirt := dto.FloorCleanliness == "kotor" || dto.RightWallCleanliness == "kotor" || dto.LeftWallCleanliness == "kotor" || dto.RoofCleanliness == "kotor" || dto.DoorCleanliness == "kotor" || dto.TarpCleanliness == "kotor"
-		hasLeak := dto.FloorHoleStatus == "bocor" || dto.RightWallHoleStatus == "bocor" || dto.LeftWallHoleStatus == "bocor" || dto.RoofHoleStatus == "bocor" || dto.DoorHoleStatus == "bocor"
+		// Opsi checklist bisa ditambah (mis. "berlubang", "robek", "berbau"): semua nilai
+		// selain nilai baik/kosong dihitung sebagai temuan.
+		hasSuspicious := ccoIsFinding(dto.CabinAreaStatus, "aman") || ccoIsFinding(dto.UnderVehicleStatus, "aman") || ccoIsFinding(dto.InsideContainerStatus, "aman")
+		hasDirt := ccoIsFinding(dto.FloorCleanliness, "bersih") || ccoIsFinding(dto.RightWallCleanliness, "bersih") || ccoIsFinding(dto.LeftWallCleanliness, "bersih") || ccoIsFinding(dto.RoofCleanliness, "bersih") || ccoIsFinding(dto.DoorCleanliness, "bersih") || ccoIsFinding(dto.TarpCleanliness, "bersih")
+		hasLeak := ccoIsFinding(dto.FloorHoleStatus, "rapat") || ccoIsFinding(dto.RightWallHoleStatus, "rapat") || ccoIsFinding(dto.LeftWallHoleStatus, "rapat") || ccoIsFinding(dto.RoofHoleStatus, "rapat") || ccoIsFinding(dto.DoorHoleStatus, "rapat")
 
 		if hasSuspicious || hasDirt || hasLeak {
 			overall = "ditolak"
@@ -812,4 +814,11 @@ func (uc *qcUseCase) DeleteContainerChecklist(ctx context.Context, id uuid.UUID)
 		return wrapPLKCCOError(err, "Checklist kontainer (CCO) tidak ditemukan.", "gagal menghapus checklist container CCO")
 	}
 	return nil
+}
+
+// ccoIsFinding reports whether a checklist value is a finding: anything other than
+// empty, "na" or the single good value for that checklist.
+func ccoIsFinding(value, good string) bool {
+	v := strings.ToLower(strings.TrimSpace(value))
+	return v != "" && v != "na" && v != good
 }

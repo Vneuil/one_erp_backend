@@ -1,6 +1,7 @@
 package application
 
 import (
+	"time"
 	"context"
 	"testing"
 
@@ -258,7 +259,7 @@ func TestAutoCreateBrontolOnIncomingCheckReject(t *testing.T) {
 	}
 
 	// Verify Brontol and Retur were automatically created
-	brontols, err := uc.ListBrontolReports(ctx, "2026-11", domain.StageIncomingRawMaterial, "", "", "")
+	brontols, err := uc.ListBrontolReports(ctx, currentMonth(), domain.StageIncomingRawMaterial, "", "", "")
 	if err != nil {
 		t.Fatalf("error listing brontols: %v", err)
 	}
@@ -278,7 +279,7 @@ func TestAutoCreateBrontolOnIncomingCheckReject(t *testing.T) {
 	}
 
 	// Verify linked return
-	returns, err := uc.ListRejectReturns(ctx, "2026-11", "", "")
+	returns, err := uc.ListRejectReturns(ctx, currentMonth(), "", "")
 	if err != nil {
 		t.Fatalf("error listing returns: %v", err)
 	}
@@ -346,7 +347,7 @@ func TestAutoCreateBrontolOnSievingAndOvenFailure(t *testing.T) {
 	}
 
 	// Verify Brontol Reports created
-	allBrontol, err := uc.ListBrontolReports(ctx, "2026-11", "", "", "", "")
+	allBrontol, err := uc.ListBrontolReports(ctx, currentMonth(), "", "", "", "")
 	if err != nil {
 		t.Fatalf("error listing brontols: %v", err)
 	}
@@ -355,7 +356,7 @@ func TestAutoCreateBrontolOnSievingAndOvenFailure(t *testing.T) {
 	}
 
 	// Check Stock Card calculation
-	cards, err := uc.GetBrontolStockCard(ctx, "2026-11", "")
+	cards, err := uc.GetBrontolStockCard(ctx, currentMonth(), "")
 	if err != nil {
 		t.Fatalf("error getting stock cards: %v", err)
 	}
@@ -428,3 +429,7 @@ func TestUpdateRejectReturnStatus(t *testing.T) {
 		t.Errorf("expected driver %s, got %s", driver, updated.DriverName)
 	}
 }
+
+// currentMonth: laporan brontol otomatis memakai tanggal hari ini, jadi tes harus
+// membaca bulan berjalan, bukan bulan tetap.
+func currentMonth() string { return time.Now().Format("2006-01") }

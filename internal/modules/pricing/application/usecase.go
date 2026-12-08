@@ -57,6 +57,9 @@ var defaultPaymentTerms = []CreatePaymentTermDTO{
 	{Name: "Net 30", Days: 30},
 	{Name: "Net 45", Days: 45},
 	{Name: "Net 60", Days: 60},
+	{Name: "CAD (Cash Against Documents)", Days: 0},
+	{Name: "LC at Sight", Days: 0},
+	{Name: "TT in Advance", Days: 0},
 }
 
 func (uc *pricingUseCase) SeedReferenceData(ctx context.Context) error {

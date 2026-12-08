@@ -1489,9 +1489,25 @@ func (uc *qcUseCase) DeleteOvenLog(ctx context.Context, id uuid.UUID) error {
 // Filter Mesh Monitoring (MNP - Gula Cair & MMV - VCO — Form QC-011-MNP / MMV)
 // ─────────────────────────────────────────────────────────────────────────────
 
+// isVCOMeshDTO reports whether a filter-mesh payload belongs to the VCO (MMV) form.
+func isVCOMeshDTO(dto CreateFilterMeshLogDTO) bool {
+	return strings.EqualFold(dto.Category, "vco") ||
+		strings.EqualFold(strings.TrimSpace(dto.FormType), "MMV") ||
+		strings.Contains(strings.ToUpper(dto.DocumentCode), "MMV")
+}
+
 func (uc *qcUseCase) CreateFilterMeshLog(ctx context.Context, dto CreateFilterMeshLogDTO) (*domain.FilterMeshMonitoringLog, error) {
 	if strings.TrimSpace(dto.CheckDate) == "" {
 		return nil, apperrors.NewBadRequest("Tanggal pemeriksaan wajib diisi")
+	}
+	// Form MMV (saringan mesh VCO) tidak punya kolom nama produk: produknya selalu VCO.
+	// Hanya form MNP (gula cair) yang mewajibkan nama produk.
+	isVCO := isVCOMeshDTO(dto)
+	if isVCO {
+		dto.Category = "vco"
+		if strings.TrimSpace(dto.ProductName) == "" {
+			dto.ProductName = "Virgin Coconut Oil"
+		}
 	}
 	if strings.TrimSpace(dto.ProductName) == "" {
 		return nil, apperrors.NewBadRequest("Nama produk wajib diisi")
