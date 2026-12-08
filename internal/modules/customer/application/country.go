@@ -95,6 +95,13 @@ func (uc *countryUseCase) Delete(ctx context.Context, id uuid.UUID) error {
 	if c == nil {
 		return apperrors.NewNotFound("Country not found")
 	}
+	cities, err := uc.repo.CitiesIn(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to check country cities")
+	}
+	if cities > 0 {
+		return apperrors.NewConflict("Cannot delete country: it still has cities. Delete its cities first")
+	}
 	n, err := uc.repo.CustomersUsing(ctx, id)
 	if err != nil {
 		return apperrors.NewInternal(err, "Failed to check country usage")

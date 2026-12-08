@@ -72,3 +72,9 @@ func (r *countryRepository) CustomersUsing(ctx context.Context, id uuid.UUID) (i
 func (r *countryRepository) RenameInCustomers(ctx context.Context, id uuid.UUID, name string) error {
 	return r.db.WithContext(ctx).Model(&domain.Customer{}).Where("country_id = ?", id).Update("country_name", name).Error
 }
+
+func (r *countryRepository) CitiesIn(ctx context.Context, id uuid.UUID) (int64, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Model(&domain.City{}).Where("country_id = ?", id).Count(&n).Error
+	return n, err
+}

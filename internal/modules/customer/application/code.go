@@ -1,6 +1,7 @@
 package application
 
 import (
+	"github.com/google/uuid"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -87,6 +88,15 @@ func defaultCity(c string) string {
 		return c
 	}
 	return "Semarang"
+}
+
+// cityOrDefault keeps the Semarang fallback only for customers without a country;
+// a customer from another country is never silently placed in Semarang.
+func cityOrDefault(c string, countryID *uuid.UUID) string {
+	if strings.TrimSpace(c) == "" && countryID != nil {
+		return ""
+	}
+	return defaultCity(c)
 }
 
 func toAddressEntities(in []AddressDTO) []domain.CustomerAddress {

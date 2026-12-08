@@ -43,6 +43,8 @@ type Customer struct {
 	// CountryID/CountryName link to the Country master (kelola via popup di Master Pelanggan).
 	CountryID   *uuid.UUID `gorm:"type:uuid;index" json:"countryId,omitempty"`
 	CountryName string     `gorm:"type:varchar(100)" json:"countryName,omitempty"`
+	// CityID links to the City master (many cities per country); City keeps the name.
+	CityID *uuid.UUID `gorm:"type:uuid;index" json:"cityId,omitempty"`
 	Province   string `gorm:"type:varchar(100)" json:"province,omitempty"`
 	PostalCode string `gorm:"type:varchar(10)" json:"postalCode,omitempty"`
 	// ShippingAddresses are delivery addresses that may differ from the office
@@ -109,8 +111,33 @@ type CountryRepository interface {
 	Update(ctx context.Context, c *Country) error
 	Delete(ctx context.Context, id uuid.UUID) error
 	Count(ctx context.Context) (int64, error)
+	// CitiesIn counts cities that belong to the country.
+	CitiesIn(ctx context.Context, id uuid.UUID) (int64, error)
 	// CustomersUsing counts customers that reference the country.
 	CustomersUsing(ctx context.Context, id uuid.UUID) (int64, error)
 	// RenameInCustomers keeps the denormalised customers.country_name in sync.
+	RenameInCustomers(ctx context.Context, id uuid.UUID, name string) error
+}
+
+// City belongs to exactly one Country (one country, many cities).
+type City struct {
+	types.BaseEntity
+	CompanyID *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
+	TenantID  *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	CountryID uuid.UUID  `gorm:"type:uuid;not null;index" json:"countryId"`
+	Name      string     `gorm:"type:varchar(100);not null;index" json:"name"`
+}
+
+func (City) TableName() string { return "customer_cities" }
+
+type CityRepository interface {
+	Create(ctx context.Context, c *City) error
+	GetByID(ctx context.Context, id uuid.UUID) (*City, error)
+	GetByName(ctx context.Context, countryID uuid.UUID, name string) (*City, error)
+	List(ctx context.Context, countryID *uuid.UUID) ([]City, error)
+	Update(ctx context.Context, c *City) error
+	Delete(ctx context.Context, id uuid.UUID) error
+	CustomersUsing(ctx context.Context, id uuid.UUID) (int64, error)
+	// RenameInCustomers keeps the denormalised customers.city in sync.
 	RenameInCustomers(ctx context.Context, id uuid.UUID, name string) error
 }

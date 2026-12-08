@@ -22,7 +22,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 	tenantMgr.RegisterSchema(tenantMgr.SchemaMigrator{
 		Name: "customer",
 		Migrate: func(tenantDB *gorm.DB) error {
-			return tenantDB.AutoMigrate(&domain.Customer{}, &domain.CustomerAddress{}, &domain.Country{})
+			return tenantDB.AutoMigrate(&domain.Customer{}, &domain.CustomerAddress{}, &domain.Country{}, &domain.City{})
 		},
 		Seed: func(tenantDB *gorm.DB) error {
 			repo := infrastructure.NewCustomerRepository(tenantDB)
@@ -30,7 +30,12 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 			if err := uc.SeedInitialData(context.Background()); err != nil {
 				return err
 			}
-			return application.NewCountryUseCase(infrastructure.NewCountryRepository(tenantDB)).SeedInitialData(context.Background())
+			ctx := context.Background()
+			countryRepo := infrastructure.NewCountryRepository(tenantDB)
+			if err := application.NewCountryUseCase(countryRepo).SeedInitialData(ctx); err != nil {
+				return err
+			}
+			return application.SeedCities(ctx, infrastructure.NewCityRepository(tenantDB), countryRepo)
 		},
 	})
 

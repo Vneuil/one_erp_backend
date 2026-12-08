@@ -101,7 +101,8 @@ func (uc *customerUseCase) Create(ctx context.Context, dto CreateCustomerDTO) (*
 		Email:         dto.Email,
 		Phone:         dto.Phone,
 		Address:       dto.Address,
-		City:          defaultCity(dto.City),
+		City:          cityOrDefault(dto.City, dto.CountryID),
+		CityID:        dto.CityID,
 		CountryID:     dto.CountryID,
 		CountryName:   strings.TrimSpace(dto.CountryName),
 		Province:      dto.Province,
@@ -207,13 +208,20 @@ func (uc *customerUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateC
 		}
 	}
 	if dto.City != nil {
-		customer.City = defaultCity(*dto.City)
+		customer.City = strings.TrimSpace(*dto.City)
 	}
 	if dto.CountryID != nil {
 		if *dto.CountryID == uuid.Nil {
 			customer.CountryID = nil
 		} else {
 			customer.CountryID = dto.CountryID
+		}
+	}
+	if dto.CityID != nil {
+		if *dto.CityID == uuid.Nil {
+			customer.CityID = nil
+		} else {
+			customer.CityID = dto.CityID
 		}
 	}
 	if dto.CountryName != nil {
@@ -273,6 +281,8 @@ func (uc *customerUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateC
 		}
 		customer.Status = status
 	}
+
+	customer.City = cityOrDefault(customer.City, customer.CountryID)
 
 	// Only explicit B2B records are validated; legacy rows without a type stay editable.
 	if err := validateB2BContact(customer.CustomerType, customer.ContactPerson, customer.ContactPhone, customer.ContactMobile, customer.ContactWA); err != nil {

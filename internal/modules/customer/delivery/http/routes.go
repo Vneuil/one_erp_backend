@@ -16,6 +16,12 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	countries.Put("/:id", h.UpdateCountry)
 	countries.Delete("/:id", h.DeleteCountry)
 
+	cities := router.Group("/customer-cities", protected, tenantCtx)
+	cities.Get("/", h.ListCities)
+	cities.Post("/", h.CreateCity)
+	cities.Put("/:id", h.UpdateCity)
+	cities.Delete("/:id", h.DeleteCity)
+
 	customers := router.Group("/customers", protected, tenantCtx)
 
 	customers.Post("/", h.Create)
