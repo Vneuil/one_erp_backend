@@ -211,3 +211,57 @@ func (r *assetsRepository) ListAuditLogsByAsset(ctx context.Context, assetID uui
 		Find(&out).Error
 	return out, err
 }
+
+func (r *assetsRepository) ListCategories(ctx context.Context) ([]domain.AssetCategory, error) {
+	var out []domain.AssetCategory
+	err := r.db.WithContext(ctx).Order("created_at asc, label asc").Find(&out).Error
+	return out, err
+}
+
+func (r *assetsRepository) GetCategoryByID(ctx context.Context, id uuid.UUID) (*domain.AssetCategory, error) {
+	var c domain.AssetCategory
+	if err := r.db.WithContext(ctx).Where("id = ?", id).First(&c).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &c, nil
+}
+
+func (r *assetsRepository) GetCategoryByValue(ctx context.Context, value string) (*domain.AssetCategory, error) {
+	var c domain.AssetCategory
+	if err := r.db.WithContext(ctx).Where("value = ?", value).First(&c).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &c, nil
+}
+
+func (r *assetsRepository) CreateCategory(ctx context.Context, c *domain.AssetCategory) error {
+	return r.db.WithContext(ctx).Create(c).Error
+}
+
+func (r *assetsRepository) UpdateCategory(ctx context.Context, c *domain.AssetCategory) error {
+	return r.db.WithContext(ctx).Save(c).Error
+}
+
+func (r *assetsRepository) DeleteCategory(ctx context.Context, id uuid.UUID) error {
+	return r.db.WithContext(ctx).Delete(&domain.AssetCategory{}, "id = ?", id).Error
+}
+
+// CountAssetsByCategory counts assets across all tenants of the company
+// database, so a category in use anywhere cannot be deleted.
+func (r *assetsRepository) CountAssetsByCategory(ctx context.Context, value string) (int64, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Model(&domain.FixedAsset{}).Where("category = ?", value).Count(&n).Error
+	return n, err
+}
+
+func (r *assetsRepository) ListAssetsByCategory(ctx context.Context, value string) ([]domain.FixedAsset, error) {
+	var out []domain.FixedAsset
+	err := r.db.WithContext(ctx).Where("category = ?", value).Order("asset_code asc").Find(&out).Error
+	return out, err
+}

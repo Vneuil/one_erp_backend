@@ -31,6 +31,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 		Migrate: func(tenantDB *gorm.DB) error {
 			if err := tenantDB.AutoMigrate(
 				&domain.FixedAsset{},
+				&domain.AssetCategory{},
 				&domain.AssetDepreciationBook{},
 				&domain.DepreciationPosting{},
 				&domain.AssetReassessment{},

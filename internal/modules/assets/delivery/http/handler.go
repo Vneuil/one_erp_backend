@@ -478,3 +478,82 @@ func (h *Handler) DisposeAsset(c *fiber.Ctx) error {
 	}
 	return response.OK(c, "Asset disposed", a)
 }
+
+func (h *Handler) ListCategories(c *fiber.Ctx) error {
+	uc, err := h.resolveRead(c)
+	if err != nil {
+		return err
+	}
+	items, err := uc.ListCategories(h.ctx(c))
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Categories retrieved successfully", items)
+}
+
+func (h *Handler) CreateCategory(c *fiber.Ctx) error {
+	uc, err := h.resolveRead(c)
+	if err != nil {
+		return err
+	}
+	var dto application.CategoryInputDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	item, err := uc.CreateCategory(h.ctx(c), dto)
+	if err != nil {
+		return err
+	}
+	return response.Created(c, "Category created successfully", item)
+}
+
+func (h *Handler) UpdateCategory(c *fiber.Ctx) error {
+	uc, err := h.resolveRead(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.CategoryInputDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	item, err := uc.UpdateCategory(h.ctx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Category updated successfully", item)
+}
+
+func (h *Handler) DeleteCategory(c *fiber.Ctx) error {
+	uc, err := h.resolveRead(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	if err := uc.DeleteCategory(h.ctx(c), id); err != nil {
+		return err
+	}
+	return response.OK(c, "Category deleted successfully", nil)
+}
+
+func (h *Handler) ListCategoryAssets(c *fiber.Ctx) error {
+	uc, err := h.resolveRead(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	items, err := uc.ListCategoryAssets(h.ctx(c), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Category assets retrieved successfully", items)
+}

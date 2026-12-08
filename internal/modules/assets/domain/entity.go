@@ -63,6 +63,18 @@ func (FixedAsset) TableName() string {
 	return "assets_fixed_assets"
 }
 
+// AssetCategory is a tenant-managed fixed asset category. Value is the key
+// stored in FixedAsset.Category (immutable once created); Label is the display name.
+type AssetCategory struct {
+	types.BaseEntity
+	Value string `gorm:"type:varchar(50);not null;uniqueIndex" json:"value"`
+	Label string `gorm:"type:varchar(100);not null" json:"label"`
+}
+
+func (AssetCategory) TableName() string {
+	return "assets_categories"
+}
+
 // AssetDepreciationBook stores independent depreciation parameters and running
 // balances for either the Commercial (GL) or Fiscal (tax) book of an asset.
 type AssetDepreciationBook struct {
@@ -204,6 +216,15 @@ type AssetsRepository interface {
 
 	CreateAuditLog(ctx context.Context, log *AssetAuditLog) error
 	ListAuditLogsByAsset(ctx context.Context, assetID uuid.UUID) ([]AssetAuditLog, error)
+
+	ListCategories(ctx context.Context) ([]AssetCategory, error)
+	GetCategoryByID(ctx context.Context, id uuid.UUID) (*AssetCategory, error)
+	GetCategoryByValue(ctx context.Context, value string) (*AssetCategory, error)
+	CreateCategory(ctx context.Context, c *AssetCategory) error
+	UpdateCategory(ctx context.Context, c *AssetCategory) error
+	DeleteCategory(ctx context.Context, id uuid.UUID) error
+	CountAssetsByCategory(ctx context.Context, value string) (int64, error)
+	ListAssetsByCategory(ctx context.Context, value string) ([]FixedAsset, error)
 
 	RunInTx(ctx context.Context, fn func(txRepo AssetsRepository) error) error
 }

@@ -14,12 +14,12 @@ import (
 	"github.com/google/uuid"
 )
 
-var validCategories = map[string]bool{
-	"Machinery & Equipment": true,
-	"Vehicles":              true,
-	"IT & Computers":        true,
-	"Furniture & Office":    true,
-	"Buildings":             true,
+var defaultCategories = []domain.AssetCategory{
+	{Value: "Machinery & Equipment", Label: "Mesin & Peralatan Produksi"},
+	{Value: "Vehicles", Label: "Kendaraan"},
+	{Value: "IT & Computers", Label: "Perangkat IT & Komputer"},
+	{Value: "Furniture & Office", Label: "Furnitur & Peralatan Kantor"},
+	{Value: "Buildings", Label: "Bangunan & Properti"},
 }
 
 var validStatuses = map[string]bool{
@@ -58,6 +58,12 @@ type AssetsUseCase interface {
 
 	FinalizeReassessmentApproved(ctx context.Context, reassessmentID uuid.UUID, approverName string, comments string, autoApproved bool) error
 	FinalizeReassessmentRejected(ctx context.Context, reassessmentID uuid.UUID, reason string, actorName string) error
+
+	ListCategories(ctx context.Context) ([]CategoryDTO, error)
+	CreateCategory(ctx context.Context, dto CategoryInputDTO) (*CategoryDTO, error)
+	UpdateCategory(ctx context.Context, id uuid.UUID, dto CategoryInputDTO) (*CategoryDTO, error)
+	DeleteCategory(ctx context.Context, id uuid.UUID) error
+	ListCategoryAssets(ctx context.Context, id uuid.UUID) ([]CategoryAssetDTO, error)
 
 	SeedInitialData(ctx context.Context) error
 }
@@ -207,8 +213,8 @@ func (uc *assetsUseCase) CreateAsset(ctx context.Context, dto CreateAssetDTO) (*
 	if strings.TrimSpace(dto.Name) == "" {
 		return nil, apperrors.NewBadRequest("Asset name is required")
 	}
-	if !validCategories[dto.Category] {
-		return nil, apperrors.NewBadRequest("Category must be one of Machinery & Equipment, Vehicles, IT & Computers, Furniture & Office, Buildings")
+	if err := uc.requireCategory(ctx, dto.Category); err != nil {
+		return nil, err
 	}
 	if dto.PurchasePrice < 0 {
 		return nil, apperrors.NewBadRequest("Purchase price cannot be negative")
@@ -451,8 +457,8 @@ func (uc *assetsUseCase) UpdateAsset(ctx context.Context, id uuid.UUID, dto Upda
 		a.Name = strings.TrimSpace(dto.Name)
 	}
 	if dto.Category != "" {
-		if !validCategories[dto.Category] {
-			return nil, apperrors.NewBadRequest("Category must be one of Machinery & Equipment, Vehicles, IT & Computers, Furniture & Office, Buildings")
+		if err := uc.requireCategory(ctx, dto.Category); err != nil {
+			return nil, err
 		}
 		a.Category = dto.Category
 	}

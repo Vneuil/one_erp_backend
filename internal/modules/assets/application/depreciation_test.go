@@ -17,6 +17,7 @@ type fakeAssetsRepo struct {
 	postings      []domain.DepreciationPosting
 	reassessments []domain.AssetReassessment
 	auditLogs     []domain.AssetAuditLog
+	categories    []domain.AssetCategory
 }
 
 func (r *fakeAssetsRepo) RunInTx(_ context.Context, fn func(txRepo domain.AssetsRepository) error) error {
@@ -299,4 +300,26 @@ func TestDepreciationReportBookValue(t *testing.T) {
 		t.Fatalf("bad line: %+v", l)
 	}
 	_ = repo
+}
+
+func (r *fakeAssetsRepo) ListCategories(_ context.Context) ([]domain.AssetCategory, error) {
+	return append([]domain.AssetCategory(nil), r.categories...), nil
+}
+
+func (r *fakeAssetsRepo) GetCategoryByValue(_ context.Context, v string) (*domain.AssetCategory, error) {
+	for i := range r.categories {
+		if r.categories[i].Value == v {
+			c := r.categories[i]
+			return &c, nil
+		}
+	}
+	return nil, nil
+}
+
+func (r *fakeAssetsRepo) CreateCategory(_ context.Context, c *domain.AssetCategory) error {
+	if c.ID == uuid.Nil {
+		c.ID = uuid.New()
+	}
+	r.categories = append(r.categories, *c)
+	return nil
 }

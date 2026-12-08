@@ -18,6 +18,12 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	assets.Get("/depreciation/report", h.DepreciationReport)
 	assets.Get("/depreciation/comparison", h.DepreciationComparisonReport)
 
+	assets.Get("/categories", h.ListCategories)
+	assets.Post("/categories", h.CreateCategory)
+	assets.Get("/categories/:id/assets", h.ListCategoryAssets)
+	assets.Put("/categories/:id", h.UpdateCategory)
+	assets.Delete("/categories/:id", h.DeleteCategory)
+
 	assets.Get("/reassessments", h.ListReassessments)
 	assets.Get("/reassessments/:reassessmentId", h.GetReassessmentByID)
 	assets.Put("/reassessments/:reassessmentId", h.UpdateReassessment)
