@@ -90,6 +90,28 @@ func (uc *pricingUseCase) ListPaymentTerms(ctx context.Context) ([]PaymentTermRe
 			}
 		}
 	}
+	// Existing companies were seeded before the export terms existed: make sure
+	// they are always selectable (idempotent, matched by name).
+	missing := false
+	for _, dt := range defaultPaymentTerms[6:] {
+		found := false
+		for _, it := range items {
+			if strings.EqualFold(strings.TrimSpace(it.Name), dt.Name) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			if _, err := uc.CreatePaymentTerm(ctx, dt); err == nil {
+				missing = true
+			}
+		}
+	}
+	if missing {
+		if refreshed, err := uc.repo.ListPaymentTerms(ctx); err == nil {
+			items = refreshed
+		}
+	}
 	return ToPaymentTermResponseList(items), nil
 }
 
