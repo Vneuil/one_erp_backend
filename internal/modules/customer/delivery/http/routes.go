@@ -10,6 +10,12 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	protected := middleware.Protected(jwtSecret)
 	tenantCtx := middleware.TenantContext(manager)
 
+	countries := router.Group("/customer-countries", protected, tenantCtx)
+	countries.Get("/", h.ListCountries)
+	countries.Post("/", h.CreateCountry)
+	countries.Put("/:id", h.UpdateCountry)
+	countries.Delete("/:id", h.DeleteCountry)
+
 	customers := router.Group("/customers", protected, tenantCtx)
 
 	customers.Post("/", h.Create)

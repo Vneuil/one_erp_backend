@@ -226,6 +226,8 @@ var moduleAliases = map[string]string{
 	// Master Data TOP & Pricing
 	"payment-terms":  "pricing",
 	"customer-types": "pricing",
+	// Country master is managed from the customer form.
+	"customer-countries": "customers",
 	"tax-rates":      "pricing",
 	// Lot tracing belongs to the quality function.
 	"traceability":   "qc",

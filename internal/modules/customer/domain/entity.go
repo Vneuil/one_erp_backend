@@ -40,6 +40,9 @@ type Customer struct {
 	ContactWA     string `gorm:"type:varchar(50)" json:"contactWhatsapp,omitempty"`
 	// Office (billing) address parts; Address keeps the street line.
 	City       string `gorm:"type:varchar(100);default:'Semarang'" json:"city"`
+	// CountryID/CountryName link to the Country master (kelola via popup di Master Pelanggan).
+	CountryID   *uuid.UUID `gorm:"type:uuid;index" json:"countryId,omitempty"`
+	CountryName string     `gorm:"type:varchar(100)" json:"countryName,omitempty"`
 	Province   string `gorm:"type:varchar(100)" json:"province,omitempty"`
 	PostalCode string `gorm:"type:varchar(10)" json:"postalCode,omitempty"`
 	// ShippingAddresses are delivery addresses that may differ from the office
@@ -86,4 +89,28 @@ type CustomerRepository interface {
 	// Invoice, Quotation, or CRM Deal, so Delete can be blocked the same way
 	// warehouse/product delete is blocked when dependents still exist.
 	HasReferences(ctx context.Context, name string) (bool, error)
+}
+
+// Country is a selectable country for customers (master list managed in the UI).
+type Country struct {
+	types.BaseEntity
+	CompanyID *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
+	TenantID  *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	Name      string     `gorm:"type:varchar(100);not null;index" json:"name"`
+}
+
+func (Country) TableName() string { return "customer_countries" }
+
+type CountryRepository interface {
+	Create(ctx context.Context, c *Country) error
+	GetByID(ctx context.Context, id uuid.UUID) (*Country, error)
+	GetByName(ctx context.Context, name string) (*Country, error)
+	List(ctx context.Context) ([]Country, error)
+	Update(ctx context.Context, c *Country) error
+	Delete(ctx context.Context, id uuid.UUID) error
+	Count(ctx context.Context) (int64, error)
+	// CustomersUsing counts customers that reference the country.
+	CustomersUsing(ctx context.Context, id uuid.UUID) (int64, error)
+	// RenameInCustomers keeps the denormalised customers.country_name in sync.
+	RenameInCustomers(ctx context.Context, id uuid.UUID, name string) error
 }

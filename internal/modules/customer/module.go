@@ -22,12 +22,15 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 	tenantMgr.RegisterSchema(tenantMgr.SchemaMigrator{
 		Name: "customer",
 		Migrate: func(tenantDB *gorm.DB) error {
-			return tenantDB.AutoMigrate(&domain.Customer{}, &domain.CustomerAddress{})
+			return tenantDB.AutoMigrate(&domain.Customer{}, &domain.CustomerAddress{}, &domain.Country{})
 		},
 		Seed: func(tenantDB *gorm.DB) error {
 			repo := infrastructure.NewCustomerRepository(tenantDB)
 			uc := application.NewCustomerUseCase(repo)
-			return uc.SeedInitialData(context.Background())
+			if err := uc.SeedInitialData(context.Background()); err != nil {
+				return err
+			}
+			return application.NewCountryUseCase(infrastructure.NewCountryRepository(tenantDB)).SeedInitialData(context.Background())
 		},
 	})
 

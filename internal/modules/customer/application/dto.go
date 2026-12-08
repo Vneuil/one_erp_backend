@@ -32,6 +32,8 @@ type CreateCustomerDTO struct {
 	Phone             string       `json:"phone"`
 	Address           string       `json:"address"`
 	City              string       `json:"city,omitempty"`
+	CountryID         *uuid.UUID   `json:"countryId,omitempty"`
+	CountryName       string       `json:"countryName,omitempty"`
 	Province          string       `json:"province,omitempty"`
 	PostalCode        string       `json:"postalCode,omitempty"`
 	NPWP              string       `json:"npwp"`
@@ -57,6 +59,9 @@ type UpdateCustomerDTO struct {
 	Phone           *string `json:"phone,omitempty"`
 	Address         *string `json:"address,omitempty"`
 	City            *string `json:"city,omitempty"`
+	// CountryID null/absent = unchanged; send countryName "" with a zero UUID to clear.
+	CountryID       *uuid.UUID `json:"countryId,omitempty"`
+	CountryName     *string `json:"countryName,omitempty"`
 	Province        *string `json:"province,omitempty"`
 	PostalCode      *string `json:"postalCode,omitempty"`
 	NPWP            *string `json:"npwp,omitempty"`
@@ -88,6 +93,8 @@ type CustomerResponseDTO struct {
 	Phone             string       `json:"phone"`
 	Address           string       `json:"address"`
 	City              string       `json:"city"`
+	CountryID         *uuid.UUID   `json:"countryId,omitempty"`
+	CountryName       string       `json:"countryName,omitempty"`
 	Province          string       `json:"province,omitempty"`
 	PostalCode        string       `json:"postalCode,omitempty"`
 	NPWP              string       `json:"npwp"`
@@ -125,7 +132,7 @@ func ToCustomerResponse(c *domain.Customer) *CustomerResponseDTO {
 		CustomerTypeID: c.CustomerTypeID, CustomerTypeName: c.CustomerTypeName,
 		PaymentTermID: c.PaymentTermID, PaymentTermName: c.PaymentTermName,
 		Name: c.Name, Email: c.Email, Phone: c.Phone,
-		Address: c.Address, City: c.City, Province: c.Province, PostalCode: c.PostalCode,
+		Address: c.Address, City: c.City, CountryID: c.CountryID, CountryName: c.CountryName, Province: c.Province, PostalCode: c.PostalCode,
 		NPWP: c.NPWP, NIK: c.NIK, Segment: c.Segment, Status: c.Status,
 		ContactPerson: c.ContactPerson, ContactPhone: c.ContactPhone, ContactMobile: c.ContactMobile, ContactWhatsapp: c.ContactWA,
 		ShippingAddresses: addrs, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
@@ -138,4 +145,13 @@ func ToCustomerResponseList(customers []domain.Customer) []CustomerResponseDTO {
 		result[i] = *ToCustomerResponse(&customers[i])
 	}
 	return result
+}
+
+type CountryDTO struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+type SaveCountryDTO struct {
+	Name string `json:"name"`
 }

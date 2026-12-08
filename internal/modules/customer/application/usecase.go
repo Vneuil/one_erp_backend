@@ -102,6 +102,8 @@ func (uc *customerUseCase) Create(ctx context.Context, dto CreateCustomerDTO) (*
 		Phone:         dto.Phone,
 		Address:       dto.Address,
 		City:          defaultCity(dto.City),
+		CountryID:     dto.CountryID,
+		CountryName:   strings.TrimSpace(dto.CountryName),
 		Province:      dto.Province,
 		PostalCode:    dto.PostalCode,
 		NPWP:          npwp,
@@ -206,6 +208,16 @@ func (uc *customerUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateC
 	}
 	if dto.City != nil {
 		customer.City = defaultCity(*dto.City)
+	}
+	if dto.CountryID != nil {
+		if *dto.CountryID == uuid.Nil {
+			customer.CountryID = nil
+		} else {
+			customer.CountryID = dto.CountryID
+		}
+	}
+	if dto.CountryName != nil {
+		customer.CountryName = strings.TrimSpace(*dto.CountryName)
 	}
 	if dto.Province != nil {
 		customer.Province = *dto.Province
