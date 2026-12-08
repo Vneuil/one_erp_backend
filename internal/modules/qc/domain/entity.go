@@ -509,6 +509,9 @@ type FilterMeshMonitoringLog struct {
 	MeshSize          string     `gorm:"type:varchar(50);not null" json:"meshSize"`
 	PICResponsible    string     `gorm:"type:varchar(150);not null" json:"picResponsible"`
 
+	MachineNo         string     `gorm:"type:varchar(150)" json:"machineNo,omitempty"`
+	QAVerifiedBy      string     `gorm:"type:varchar(150)" json:"qaVerifiedBy,omitempty"`
+
 	// Pengecekan AWAL
 	InitialCondition  string `gorm:"type:varchar(100);not null;default:'Baik'" json:"initialCondition"`
 	InitialFindings   string `gorm:"type:text" json:"initialFindings,omitempty"`

@@ -1496,6 +1496,24 @@ func isVCOMeshDTO(dto CreateFilterMeshLogDTO) bool {
 		strings.Contains(strings.ToUpper(dto.DocumentCode), "MMV")
 }
 
+// meshConditionOK reports whether a mesh condition text describes a good screen.
+// Forms send free text such as "Baik" or "Utuh & Bersih Bebas Karat", so match on
+// problem keywords instead of requiring the exact word "Baik".
+func meshConditionOK(cond string) bool {
+	c := strings.ToLower(strings.TrimSpace(cond))
+	if c == "" {
+		return true
+	}
+	c = strings.ReplaceAll(c, "bebas karat", "")
+	c = strings.ReplaceAll(c, "tanpa karat", "")
+	for _, bad := range []string{"rusak", "robek", "sobek", "putus", "bolong", "berlubang", "lubang", "kotor", "karat", "tidak", "aus", "gompal", "retak", "bengkok"} {
+		if strings.Contains(c, bad) {
+			return false
+		}
+	}
+	return true
+}
+
 func (uc *qcUseCase) CreateFilterMeshLog(ctx context.Context, dto CreateFilterMeshLogDTO) (*domain.FilterMeshMonitoringLog, error) {
 	if strings.TrimSpace(dto.CheckDate) == "" {
 		return nil, apperrors.NewBadRequest("Tanggal pemeriksaan wajib diisi")
@@ -1568,7 +1586,8 @@ func (uc *qcUseCase) CreateFilterMeshLog(ctx context.Context, dto CreateFilterMe
 
 	status := dto.OverallStatus
 	if status == "" {
-		if initCond != "Baik" || finalCond != "Baik" || dto.InitialFindings != "" || dto.FinalFindings != "" {
+		if !meshConditionOK(initCond) || !meshConditionOK(finalCond) ||
+			strings.TrimSpace(dto.InitialFindings) != "" || strings.TrimSpace(dto.FinalFindings) != "" {
 			status = "action_required"
 		} else {
 			status = "passed"
@@ -1589,6 +1608,8 @@ func (uc *qcUseCase) CreateFilterMeshLog(ctx context.Context, dto CreateFilterMe
 		BatchNo:          strings.TrimSpace(dto.BatchNo),
 		MeshSize:         dto.MeshSize,
 		PICResponsible:   dto.PICResponsible,
+		MachineNo:        strings.TrimSpace(dto.MachineNo),
+		QAVerifiedBy:     strings.TrimSpace(dto.QAVerifiedBy),
 		InitialCondition: initCond,
 		InitialFindings:  dto.InitialFindings,
 		InitialAction:    dto.InitialAction,
@@ -1643,6 +1664,12 @@ func (uc *qcUseCase) UpdateFilterMeshLog(ctx context.Context, id uuid.UUID, dto 
 	}
 	if dto.DayOfWeek != "" {
 		item.DayOfWeek = dto.DayOfWeek
+	}
+	if dto.MachineNo != nil {
+		item.MachineNo = strings.TrimSpace(*dto.MachineNo)
+	}
+	if dto.QAVerifiedBy != nil {
+		item.QAVerifiedBy = strings.TrimSpace(*dto.QAVerifiedBy)
 	}
 	if dto.Category != "" {
 		item.Category = dto.Category

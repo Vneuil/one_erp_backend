@@ -842,6 +842,8 @@ type CreateFilterMeshLogDTO struct {
 	BatchNo           string `json:"batchNo,omitempty"`
 	MeshSize          string `json:"meshSize" validate:"required"`
 	PICResponsible    string `json:"picResponsible" validate:"required"`
+	MachineNo         string `json:"machineNo,omitempty"`
+	QAVerifiedBy      string `json:"qaVerifiedBy,omitempty"`
 
 	InitialCondition  string `json:"initialCondition,omitempty"`
 	InitialFindings   string `json:"initialFindings,omitempty"`
@@ -871,6 +873,8 @@ type UpdateFilterMeshLogDTO struct {
 	BatchNo           string `json:"batchNo,omitempty"`
 	MeshSize          string `json:"meshSize,omitempty"`
 	PICResponsible    string `json:"picResponsible,omitempty"`
+	MachineNo         *string `json:"machineNo,omitempty"`
+	QAVerifiedBy      *string `json:"qaVerifiedBy,omitempty"`
 
 	InitialCondition  string `json:"initialCondition,omitempty"`
 	InitialFindings   string `json:"initialFindings,omitempty"`
