@@ -190,7 +190,7 @@ func TestUpdateRoleJobDescriptionAndGuards(t *testing.T) {
 	}
 }
 
-func TestListRolesSeedsAllFiveSystemRolesIdempotently(t *testing.T) {
+func TestListRolesSeedsAllEightSystemRolesIdempotently(t *testing.T) {
 	ctx := context.Background()
 	companyID := uuid.New()
 	repo := newStubRBACRepo()
@@ -200,29 +200,26 @@ func TestListRolesSeedsAllFiveSystemRolesIdempotently(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListRoles failed: %v", err)
 	}
-	if len(roles) != 5 {
-		t.Fatalf("expected 5 system roles, got %d", len(roles))
+	if len(roles) != 8 {
+		t.Fatalf("expected 8 system roles, got %d", len(roles))
 	}
-	names := map[string]bool{}
-	var accountingID uuid.UUID
+	names := map[string]uuid.UUID{}
 	for _, r := range roles {
-		names[r.Name] = true
-		if r.Name == "Accounting" {
-			accountingID = r.ID
-		}
+		names[r.Name] = r.ID
 	}
-	for _, want := range []string{"Admin", "Manager", "Staff", "Accounting", "Finance"} {
-		if !names[want] {
+	for _, want := range []string{"Admin", "Manager", "Staff", "Accounting", "Finance", "HRIS_GENERAL", "HRIS_PAYROLL", "EMPLOYEE"} {
+		if _, ok := names[want]; !ok {
 			t.Fatalf("missing system role %q", want)
 		}
 	}
 
 	// Second call must not duplicate roles.
 	roles2, err := uc.ListRoles(ctx, companyID)
-	if err != nil || len(roles2) != 5 {
-		t.Fatalf("expected idempotent 5 roles, got %d, err=%v", len(roles2), err)
+	if err != nil || len(roles2) != 8 {
+		t.Fatalf("expected idempotent 8 roles, got %d, err=%v", len(roles2), err)
 	}
 
+	accountingID := names["Accounting"]
 	finPerm, err := repo.GetPermission(ctx, accountingID, "finance")
 	if err != nil || finPerm == nil || !finPerm.CanManage || !finPerm.CanApprove {
 		t.Fatalf("Accounting should have full finance permissions, got %+v", finPerm)
@@ -230,6 +227,32 @@ func TestListRolesSeedsAllFiveSystemRolesIdempotently(t *testing.T) {
 	bankPerm, err := repo.GetPermission(ctx, accountingID, "banking")
 	if err != nil || bankPerm == nil || !bankPerm.CanManage || !bankPerm.CanApprove {
 		t.Fatalf("Accounting should have full banking permissions, got %+v", bankPerm)
+	}
+
+	// HRIS_GENERAL must have hrm access and NO payroll access.
+	hrGenID := names["HRIS_GENERAL"]
+	hrGenHRM, _ := repo.GetPermission(ctx, hrGenID, "hrm")
+	hrGenPay, _ := repo.GetPermission(ctx, hrGenID, "payroll")
+	if hrGenHRM == nil || !hrGenHRM.CanView || !hrGenHRM.CanCreate || !hrGenHRM.CanEdit {
+		t.Fatalf("HRIS_GENERAL should manage hrm, got %+v", hrGenHRM)
+	}
+	if hrGenPay != nil && (hrGenPay.CanView || hrGenPay.CanCreate || hrGenPay.CanEdit || hrGenPay.CanManage || hrGenPay.CanApprove) {
+		t.Fatalf("HRIS_GENERAL must have zero payroll access, got %+v", hrGenPay)
+	}
+
+	// HRIS_PAYROLL must have both hrm and payroll full access.
+	hrPayID := names["HRIS_PAYROLL"]
+	hrPayPay, _ := repo.GetPermission(ctx, hrPayID, "payroll")
+	if hrPayPay == nil || !hrPayPay.CanView || !hrPayPay.CanManage || !hrPayPay.CanApprove {
+		t.Fatalf("HRIS_PAYROLL should have full payroll access, got %+v", hrPayPay)
+	}
+
+	// EMPLOYEE must have zero hrm and payroll admin access.
+	empID := names["EMPLOYEE"]
+	empHRM, _ := repo.GetPermission(ctx, empID, "hrm")
+	empPay, _ := repo.GetPermission(ctx, empID, "payroll")
+	if (empHRM != nil && empHRM.CanView) || (empPay != nil && empPay.CanView) {
+		t.Fatalf("EMPLOYEE must not access admin hrm/payroll modules, got hrm=%+v pay=%+v", empHRM, empPay)
 	}
 }
 

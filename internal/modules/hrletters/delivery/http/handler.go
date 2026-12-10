@@ -10,6 +10,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/hrletters/domain"
 	"github.com/divinecoid/one-backend/internal/modules/hrletters/infrastructure"
 	hrmInfra "github.com/divinecoid/one-backend/internal/modules/hrm/infrastructure"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
@@ -60,25 +61,54 @@ func body[T any](c *fiber.Ctx) (T, error) {
 	return in, nil
 }
 
+func guardLetterNominalWrite(ctx context.Context, in application.LetterInput) error {
+	if actor.CanEditPayroll(ctx) {
+		return nil
+	}
+	if in.Data.Salary > 0 || in.Data.Severance > 0 || in.Data.ServiceAward > 0 || in.Data.CompensationRights > 0 {
+		return apperrors.NewForbidden("Role Anda (HRIS_GENERAL) tidak diizinkan mengatur nominal gaji atau pesangon pada surat HR")
+	}
+	return nil
+}
+
+func maskLetterNominal(ctx context.Context, l *domain.Letter) {
+	if l == nil || actor.CanViewPayroll(ctx) {
+		return
+	}
+	l.Data.Salary = 0
+	l.Data.Severance = 0
+	l.Data.ServiceAward = 0
+	l.Data.CompensationRights = 0
+}
+
 func (h *Handler) Create(c *fiber.Ctx) error {
 	in, err := body[application.LetterInput](c)
 	if err != nil {
+		return err
+	}
+	ctx := h.ctx(c)
+	if err := guardLetterNominalWrite(ctx, in); err != nil {
 		return err
 	}
 	uc, err := h.resolve(c)
 	if err != nil {
 		return err
 	}
-	l, err := uc.Create(h.ctx(c), in)
+	l, err := uc.Create(ctx, in)
 	if err != nil {
 		return err
 	}
+	maskLetterNominal(ctx, l)
 	return response.Created(c, "Letter drafted", l)
 }
 
 func (h *Handler) Preview(c *fiber.Ctx) error {
 	in, err := body[application.LetterInput](c)
 	if err != nil {
+		return err
+	}
+	ctx := h.ctx(c)
+	if err := guardLetterNominalWrite(ctx, in); err != nil {
 		return err
 	}
 	return call(h, c, "Letter preview", func(uc application.UseCase, ctx context.Context) (map[string]string, error) {
@@ -96,8 +126,14 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	ctx := h.ctx(c)
+	if err := guardLetterNominalWrite(ctx, in); err != nil {
+		return err
+	}
 	return call(h, c, "Letter updated", func(uc application.UseCase, ctx context.Context) (*domain.Letter, error) {
-		return uc.Update(ctx, id, in)
+		l, err := uc.Update(ctx, id, in)
+		maskLetterNominal(ctx, l)
+		return l, err
 	})
 }
 
@@ -106,7 +142,11 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	return call(h, c, "Letter retrieved", func(uc application.UseCase, ctx context.Context) (*domain.Letter, error) { return uc.Get(ctx, id) })
+	return call(h, c, "Letter retrieved", func(uc application.UseCase, ctx context.Context) (*domain.Letter, error) {
+		l, err := uc.Get(ctx, id)
+		maskLetterNominal(ctx, l)
+		return l, err
+	})
 }
 
 func (h *Handler) List(c *fiber.Ctx) error {
@@ -118,7 +158,13 @@ func (h *Handler) List(c *fiber.Ctx) error {
 		}
 		f.EmployeeID = &id
 	}
-	return call(h, c, "Letters retrieved", func(uc application.UseCase, ctx context.Context) ([]domain.Letter, error) { return uc.List(ctx, f) })
+	return call(h, c, "Letters retrieved", func(uc application.UseCase, ctx context.Context) ([]domain.Letter, error) {
+		items, err := uc.List(ctx, f)
+		for i := range items {
+			maskLetterNominal(ctx, &items[i])
+		}
+		return items, err
+	})
 }
 
 func (h *Handler) Issue(c *fiber.Ctx) error {

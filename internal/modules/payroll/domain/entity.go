@@ -48,6 +48,25 @@ type PayrollEntry struct {
 	DeductionAdvance float64 `gorm:"type:decimal(15,2);default:0" json:"deductionAdvance"`
 	UnpaidDays       int     `gorm:"default:0" json:"unpaidDays"`
 	LateCount        int     `gorm:"default:0" json:"lateCount"`
+
+	// Sprint 3 Pay Cycle, Attendance Exemption & Detailed Breakdown
+	PayCycle                   string  `gorm:"type:varchar(20);not null;default:'MONTHLY';index" json:"payCycle"`
+	PeriodStart                string  `gorm:"type:varchar(20)" json:"periodStart,omitempty"`
+	PeriodEnd                  string  `gorm:"type:varchar(20)" json:"periodEnd,omitempty"`
+	EntryCategory              string  `gorm:"type:varchar(30);not null;default:'REGULAR_PAYROLL';index" json:"entryCategory"`
+	AttendedDays               int     `gorm:"default:0" json:"attendedDays"`
+	SickDays                   int     `gorm:"default:0" json:"sickDays"`
+	WorkDaysTarget             int     `gorm:"default:0" json:"workDaysTarget"`
+	IsAttendanceExemptSnapshot bool    `gorm:"not null;default:false" json:"isAttendanceExemptSnapshot"`
+	AllowancePositionBase      float64 `gorm:"type:decimal(15,2);default:0" json:"allowancePositionBase"`
+	DeductionPositionAllowance float64 `gorm:"type:decimal(15,2);default:0" json:"deductionPositionAllowance"`
+	AllowancePosition          float64 `gorm:"type:decimal(15,2);default:0" json:"allowancePosition"`
+	AllowanceBbm               float64 `gorm:"type:decimal(15,2);default:0" json:"allowanceBbm"`
+	AllowanceKos               float64 `gorm:"type:decimal(15,2);default:0" json:"allowanceKos"`
+	AllowanceFlexible          float64 `gorm:"type:decimal(15,2);default:0" json:"allowanceFlexible"`
+	BonusShipment              float64 `gorm:"type:decimal(15,2);default:0" json:"bonusShipment"`
+	BonusTeladan               float64 `gorm:"type:decimal(15,2);default:0" json:"bonusTeladan"`
+	BreakdownJSON              string  `gorm:"type:text;not null;default:'{}'" json:"breakdownJson,omitempty"`
 }
 
 // PayrollPolicy holds the company's payroll rules. There is at most one row;

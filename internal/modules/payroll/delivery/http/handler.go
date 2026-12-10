@@ -7,6 +7,7 @@ import (
 
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
+	"github.com/divinecoid/one-backend/internal/foundation/storage"
 	"github.com/divinecoid/one-backend/internal/foundation/tenantctx"
 	coopinfra "github.com/divinecoid/one-backend/internal/modules/cooperative/infrastructure"
 	hrminfra "github.com/divinecoid/one-backend/internal/modules/hrm/infrastructure"
@@ -20,10 +21,16 @@ import (
 	"github.com/google/uuid"
 )
 
-type Handler struct{}
+type Handler struct {
+	store storage.Storage
+}
 
 func NewHandler() *Handler {
 	return &Handler{}
+}
+
+func NewHandlerWithStore(store storage.Storage) *Handler {
+	return &Handler{store: store}
 }
 
 // resolve builds a use-case bound to the caller's own tenant database. The
@@ -39,6 +46,26 @@ func (h *Handler) resolve(c *fiber.Ctx) (application.PayrollUseCase, error) {
 	coopRepo := coopinfra.NewCooperativeRepository(tenantDB)
 	ledger := financeApp.NewLedgerPoster(financeInfra.NewFinanceRepository(tenantDB))
 	return application.NewPayrollUseCase(repo, hrmRepo, coopRepo, application.WithLedger(ledger), application.WithLeave(leaveinfra.NewLeaveRepository(tenantDB)), application.WithOvertime(hropsinfra.NewOvertimeSource(tenantDB)), application.WithCanteen(hropsinfra.NewOvertimeSource(tenantDB)), application.WithAdvances(hropsinfra.NewOvertimeSource(tenantDB)), application.WithOvertimeDetail(hropsinfra.NewOvertimeSource(tenantDB)), application.WithInbox(hropsinfra.NewInboxSender(tenantDB))), nil
+}
+
+func (h *Handler) resolveSprint3(c *fiber.Ctx) (*application.Sprint3PayrollService, error) {
+	tenantDB := middleware.TenantDB(c)
+	if tenantDB == nil {
+		return nil, apperrors.NewBadRequest("No active company. Please select or provision a company first.")
+	}
+	ops := hropsinfra.NewOvertimeSource(tenantDB)
+	return application.NewSprint3PayrollService(
+		infrastructure.NewPayrollRepository(tenantDB),
+		infrastructure.NewSprint3PayrollRepository(tenantDB),
+		hrminfra.NewHRMRepository(tenantDB),
+		hrminfra.NewHRISRepository(tenantDB),
+		leaveinfra.NewLeaveRepository(tenantDB),
+		coopinfra.NewCooperativeRepository(tenantDB),
+		ops,
+		ops,
+		ops,
+		h.store,
+	), nil
 }
 
 // ctx returns the request context with the active Tenant ID (see
@@ -69,17 +96,30 @@ func (h *Handler) CreateEntry(c *fiber.Ctx) error {
 }
 
 func (h *Handler) ListEntries(c *fiber.Ctx) error {
-	uc, err := h.resolve(c)
-	if err != nil {
-		return err
-	}
-
 	var query types.PaginationQuery
 	if err := c.QueryParser(&query); err != nil {
 		return apperrors.NewBadRequest("Invalid query parameters")
 	}
+	query.SetDefaults()
 	period := c.Query("period")
+	payCycle := c.Query("payCycle")
+	entryCategory := c.Query("entryCategory")
+	if payCycle != "" || entryCategory != "" {
+		svc, err := h.resolveSprint3(c)
+		if err != nil {
+			return err
+		}
+		entries, meta, err := svc.ListEntriesFiltered(h.ctx(c), period, payCycle, entryCategory, query.Search, query.Page, query.PerPage)
+		if err != nil {
+			return err
+		}
+		return response.SuccessWithMeta(c, fiber.StatusOK, "Payroll entries retrieved successfully", entries, meta)
+	}
 
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
 	entries, meta, err := uc.ListEntries(h.ctx(c), query, period)
 	if err != nil {
 		return err

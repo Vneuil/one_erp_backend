@@ -65,7 +65,25 @@ func BuildPayslip(e *domain.PayrollEntry, dates []string, minutes []int) Payslip
 		}
 	}
 	p.Earnings = append(p.Earnings, PayslipLine{Label: "Gaji pokok", Amount: round2(e.BaseSalary)})
-	add(&p.Earnings, "Tunjangan", e.Allowance, "")
+	hasItemized := e.AllowancePosition != 0 || e.AllowanceBbm != 0 || e.AllowanceKos != 0 || e.AllowanceFlexible != 0
+	if hasItemized {
+		posNote := ""
+		if e.DeductionPositionAllowance > 0 {
+			posNote = "dipotong keterlambatan/sakit/absen"
+		}
+		add(&p.Earnings, "Tunjangan Jabatan", e.AllowancePosition, posNote)
+		add(&p.Earnings, "Tunjangan BBM", e.AllowanceBbm, "")
+		add(&p.Earnings, "Tunjangan Kos", e.AllowanceKos, "")
+		add(&p.Earnings, "Tunjangan Fleksibel", e.AllowanceFlexible, "")
+		rem := round2(e.Allowance - (e.AllowancePosition + e.AllowanceBbm + e.AllowanceKos + e.AllowanceFlexible))
+		if rem > 0 {
+			add(&p.Earnings, "Tunjangan Lainnya", rem, "")
+		}
+	} else {
+		add(&p.Earnings, "Tunjangan", e.Allowance, "")
+	}
+	add(&p.Earnings, "Bonus Pengiriman Sales", e.BonusShipment, "")
+	add(&p.Earnings, "Bonus Karyawan Teladan", e.BonusTeladan, "")
 
 	var totalMin int
 	var otSum float64

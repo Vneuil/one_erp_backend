@@ -16,6 +16,12 @@ type nameKey struct{}
 type userIDKey struct{}
 type rolesKey struct{}
 type roleIDKey struct{}
+type payrollAccessKey struct{}
+
+type payrollAccess struct {
+	canView bool
+	canEdit bool
+}
 
 // WithEmail returns ctx carrying the caller's email address.
 func WithEmail(ctx context.Context, email string) context.Context {
@@ -111,4 +117,42 @@ func IsAdminOrOwner(ctx context.Context) bool {
 		}
 	}
 	return false
+}
+
+// WithPayrollAccess stores whether the caller is allowed to view/edit private
+// payroll and salary fields (set by rbac.Enforce on HTTP requests).
+func WithPayrollAccess(ctx context.Context, canView, canEdit bool) context.Context {
+	return context.WithValue(ctx, payrollAccessKey{}, payrollAccess{canView: canView, canEdit: canEdit})
+}
+
+// PayrollAccessFrom returns (canView, canEdit, isExplicitlySet).
+func PayrollAccessFrom(ctx context.Context) (bool, bool, bool) {
+	v, ok := ctx.Value(payrollAccessKey{}).(payrollAccess)
+	return v.canView, v.canEdit, ok
+}
+
+// CanViewPayroll returns true when payroll access is granted or when no HTTP
+// RBAC flag was attached to ctx (e.g., background jobs, seeds, unit tests).
+func CanViewPayroll(ctx context.Context) bool {
+	if IsAdminOrOwner(ctx) {
+		return true
+	}
+	v, ok := ctx.Value(payrollAccessKey{}).(payrollAccess)
+	if !ok {
+		return true
+	}
+	return v.canView
+}
+
+// CanEditPayroll returns true when payroll mutation access is granted or when
+// no HTTP RBAC flag was attached to ctx.
+func CanEditPayroll(ctx context.Context) bool {
+	if IsAdminOrOwner(ctx) {
+		return true
+	}
+	v, ok := ctx.Value(payrollAccessKey{}).(payrollAccess)
+	if !ok {
+		return true
+	}
+	return v.canEdit
 }

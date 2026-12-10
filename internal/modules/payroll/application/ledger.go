@@ -14,7 +14,7 @@ func PayrollAccrualLedgerEntry(e *domain.PayrollEntry) (financeApp.LedgerEntry, 
 	if e.TakeHomePay < 0 {
 		return financeApp.LedgerEntry{}, false
 	}
-	gross := e.BaseSalary + e.Allowance + e.OvertimePay - e.DeductionAbsence - e.DeductionLate
+	gross := e.BaseSalary + e.Allowance + e.BonusShipment + e.BonusTeladan + e.OvertimePay - e.DeductionAbsence - e.DeductionLate
 	label := fmt.Sprintf("%s %s", e.EmployeeName, e.Period)
 	return financeApp.LedgerEntry{
 		SourceDoc: "payroll-accrual:" + e.ID.String(),

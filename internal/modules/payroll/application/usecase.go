@@ -110,14 +110,14 @@ func NewPayrollUseCase(repo domain.PayrollRepository, hrmRepo hrmdomain.HRMRepos
 }
 
 func computeTakeHomePay(entry *domain.PayrollEntry) {
-	entry.TakeHomePay = entry.BaseSalary + entry.Allowance + entry.OvertimePay -
+	entry.TakeHomePay = entry.BaseSalary + entry.Allowance + entry.BonusShipment + entry.BonusTeladan + entry.OvertimePay -
 		entry.DeductionAbsence - entry.DeductionLate - entry.DeductionTax - entry.DeductionCoop - entry.DeductionCanteen - entry.DeductionAdvance
 }
 
 // taxableGross is the income actually earned in the period: pay components less
 // what was withheld for unpaid leave and lateness.
 func taxableGross(e *domain.PayrollEntry) float64 {
-	return e.BaseSalary + e.Allowance + e.OvertimePay - e.DeductionAbsence - e.DeductionLate
+	return e.BaseSalary + e.Allowance + e.BonusShipment + e.BonusTeladan + e.OvertimePay - e.DeductionAbsence - e.DeductionLate
 }
 
 // applyAttendanceAdjustments derives the unpaid-leave withholding and late
@@ -392,8 +392,12 @@ func (uc *payrollUseCase) UpdateStatus(ctx context.Context, id uuid.UUID, status
 	uc.notifyStatus(ctx, entry)
 
 	// On successful transition to "paid", pay down the employee's active
-	// cooperative loans by the deducted amount (see applyCoopDeduction).
-	if status == "paid" && entry.EmployeeID != nil {
+	// cooperative loans by the deducted amount (monthly regular payroll only;
+	// never decrement loans on weekly freelance or weekly BBM payouts).
+	if status == "paid" && entry.EmployeeID != nil &&
+		entry.EntryCategory != domain.EntryCategoryWeeklyBbmRelocation &&
+		entry.PayCycle != domain.PayCycleWeekly &&
+		entry.DeductionCoop > 0 {
 		if err := uc.applyCoopDeduction(ctx, *entry.EmployeeID); err != nil {
 			return nil, apperrors.NewInternal(err, "Failed to apply cooperative loan deduction")
 		}

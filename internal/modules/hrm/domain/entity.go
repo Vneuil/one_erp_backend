@@ -37,6 +37,44 @@ type Employee struct {
 
 	// ManagerID is the employee's direct supervisor (the reporting line).
 	ManagerID *uuid.UUID `gorm:"type:uuid;index" json:"managerId,omitempty"`
+
+	// Sprint 3 HRIS fields: account linkage, complete biodata, contract & pay cycle,
+	// facilities/skills/jobdesc, onboarding audit trail, and attendance exemption.
+	UserID                *uuid.UUID `gorm:"type:uuid;index" json:"userId,omitempty"`
+	NIK                   string     `gorm:"type:varchar(50)" json:"nik,omitempty"`
+	BirthPlace            string     `gorm:"type:varchar(100)" json:"birthPlace,omitempty"`
+	BirthDate             string     `gorm:"type:varchar(20)" json:"birthDate,omitempty"`
+	Gender                string     `gorm:"type:varchar(20)" json:"gender,omitempty"`
+	MaritalStatus         string     `gorm:"type:varchar(30)" json:"maritalStatus,omitempty"`
+	Address               string     `gorm:"type:text" json:"address,omitempty"`
+	OriginCity            string     `gorm:"type:varchar(100)" json:"originCity,omitempty"`
+	EmergencyContactName  string     `gorm:"type:varchar(150)" json:"emergencyContactName,omitempty"`
+	EmergencyContactPhone string     `gorm:"type:varchar(50)" json:"emergencyContactPhone,omitempty"`
+	BankName              string     `gorm:"type:varchar(100)" json:"bankName,omitempty"`
+	BankAccountNumber     string     `gorm:"type:varchar(100)" json:"bankAccountNumber,omitempty"`
+	BankAccountHolder     string     `gorm:"type:varchar(150)" json:"bankAccountHolder,omitempty"`
+
+	// ContractStatus: PROBATION_3M | CONTRACT_1Y | PERMANENT | FREELANCE
+	ContractStatus    string `gorm:"type:varchar(30);not null;default:'PERMANENT'" json:"contractStatus"`
+	ContractStartDate string `gorm:"type:varchar(20)" json:"contractStartDate,omitempty"`
+	ContractEndDate   string `gorm:"type:varchar(20)" json:"contractEndDate,omitempty"`
+	// PayCycle: MONTHLY | WEEKLY (FREELANCE defaults to WEEKLY)
+	PayCycle        string  `gorm:"type:varchar(20);not null;default:'MONTHLY'" json:"payCycle"`
+	WeeklyDailyRate float64 `gorm:"type:decimal(15,2);default:0" json:"weeklyDailyRate"`
+
+	LastEducation        string `gorm:"type:varchar(100)" json:"lastEducation,omitempty"`
+	EducationMajor       string `gorm:"type:varchar(150)" json:"educationMajor,omitempty"`
+	EducationInstitution string `gorm:"type:varchar(200)" json:"educationInstitution,omitempty"`
+	FacilitiesJSON       string `gorm:"type:text;not null;default:'[]'" json:"facilitiesJson"`
+	SkillsJSON           string `gorm:"type:text;not null;default:'[]'" json:"skillsJson"`
+	JobDescription       string `gorm:"type:text;not null;default:''" json:"jobDescription"`
+	JobdescVersion       int    `gorm:"not null;default:1" json:"jobdescVersion"`
+
+	IsJobdescAcknowledged bool       `gorm:"not null;default:false" json:"isJobdescAcknowledged"`
+	JobdescAcknowledgedAt *time.Time `json:"jobdescAcknowledgedAt,omitempty"`
+
+	// Payroll Attendance Deduction Exemption: if true, late/absent does not cut salary.
+	IsAttendanceDeductionExempt bool `gorm:"not null;default:false" json:"isAttendanceDeductionExempt"`
 }
 
 func (Employee) TableName() string {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/divinecoid/one-backend/internal/foundation/storage"
 	tenantMgr "github.com/divinecoid/one-backend/internal/foundation/tenant"
 
 	"github.com/divinecoid/one-backend/internal/modules/hrm/application"
@@ -18,16 +19,45 @@ type Module struct {
 	Handler *http.Handler
 }
 
-func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager) *Module {
+func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager, opts ...any) *Module {
+	var cpDB *gorm.DB
+	var store storage.Storage
+	for _, o := range opts {
+		switch v := o.(type) {
+		case *gorm.DB:
+			cpDB = v
+		case storage.Storage:
+			store = v
+		}
+	}
+
 	tenantMgr.RegisterSchema(tenantMgr.SchemaMigrator{
 		Name: "hrm",
 		Migrate: func(tenantDB *gorm.DB) error {
-			return tenantDB.AutoMigrate(&domain.Employee{}, &domain.Attendance{}, &domain.AttendanceLocation{})
+			return tenantDB.AutoMigrate(
+				&domain.Employee{},
+				&domain.Attendance{},
+				&domain.AttendanceLocation{},
+				&domain.EmployeeCertificate{},
+				&domain.JobdescAcknowledgment{},
+				&domain.KPIParameter{},
+				&domain.KPIEvaluation{},
+				&domain.KPIEvaluationItem{},
+				&domain.TrainingSchedule{},
+				&domain.TrainingParticipant{},
+				&domain.TrainingEvaluation{},
+				&domain.EmployeeRequisition{},
+			)
 		},
 		Seed: func(tenantDB *gorm.DB) error {
 			repo := infrastructure.NewHRMRepository(tenantDB)
+			hrisRepo := infrastructure.NewHRISRepository(tenantDB)
 			uc := application.NewHRMUseCase(repo)
-			return uc.SeedInitialData(context.Background())
+			if err := uc.SeedInitialData(context.Background()); err != nil {
+				return err
+			}
+			svc := application.NewHRISService(repo, hrisRepo, store, nil)
+			return svc.SeedKPIParameters(context.Background())
 		},
 	})
 
@@ -40,7 +70,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 		return err
 	})
 
-	handler := http.NewHandler()
+	handler := http.NewHandlerWithDeps(cpDB, store)
 	handler.RegisterRoutes(router, jwtSecret, manager)
 
 	slog.Info("HRM module initialized (tenant-scoped)")
@@ -48,4 +78,9 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 	return &Module{
 		Handler: handler,
 	}
+}
+
+// JobdescAckGate enforces the First-Login Jobdesc Audit Gate for EMPLOYEE users.
+func JobdescAckGate(manager *tenantMgr.Manager) fiber.Handler {
+	return http.JobdescAckGate(manager)
 }

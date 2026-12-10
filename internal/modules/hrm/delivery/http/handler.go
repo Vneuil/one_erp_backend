@@ -5,6 +5,7 @@ import (
 
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
+	"github.com/divinecoid/one-backend/internal/foundation/storage"
 	"github.com/divinecoid/one-backend/internal/foundation/tenantctx"
 	"github.com/divinecoid/one-backend/internal/modules/hrm/application"
 	"github.com/divinecoid/one-backend/internal/modules/hrm/infrastructure"
@@ -13,12 +14,20 @@ import (
 	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
-type Handler struct{}
+type Handler struct {
+	cpDB  *gorm.DB
+	store storage.Storage
+}
 
 func NewHandler() *Handler {
 	return &Handler{}
+}
+
+func NewHandlerWithDeps(cpDB *gorm.DB, store storage.Storage) *Handler {
+	return &Handler{cpDB: cpDB, store: store}
 }
 
 // resolve builds a use-case bound to the caller's own tenant database. The
@@ -30,7 +39,24 @@ func (h *Handler) resolve(c *fiber.Ctx) (application.HRMUseCase, error) {
 		return nil, apperrors.NewBadRequest("No active company. Please select or provision a company first.")
 	}
 	repo := infrastructure.NewHRMRepository(tenantDB)
-	return application.NewHRMUseCase(repo), nil
+	var companyID *uuid.UUID
+	if claims := middleware.CurrentUser(c); claims != nil && claims.CompanyID != nil {
+		cid := *claims.CompanyID
+		companyID = &cid
+	}
+	prov := application.NewControlPlaneAccountProvisioner(h.cpDB)
+	return application.NewHRMUseCaseWithProvisioner(repo, prov, companyID), nil
+}
+
+func (h *Handler) resolveHRIS(c *fiber.Ctx) (*application.HRISService, error) {
+	tenantDB := middleware.TenantDB(c)
+	if tenantDB == nil {
+		return nil, apperrors.NewBadRequest("No active company. Please select or provision a company first.")
+	}
+	repo := infrastructure.NewHRMRepository(tenantDB)
+	hrisRepo := infrastructure.NewHRISRepository(tenantDB)
+	prov := application.NewControlPlaneAccountProvisioner(h.cpDB)
+	return application.NewHRISService(repo, hrisRepo, h.store, prov), nil
 }
 
 // ctx returns the request context with the active Tenant ID (see

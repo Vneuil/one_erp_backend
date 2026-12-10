@@ -138,6 +138,8 @@ func main() {
 		db.Table("users").Select("name").Where("id = ?", id).Scan(&name)
 		return name
 	}, tenantMgr.RunUserOnboarding))
+	// First-Login Jobdesc Audit Gate: EMPLOYEE users must acknowledge their Job Description first.
+	server.V1.Use(hrm.JobdescAckGate(tenantManager))
 	server.V1.Use(activitylog.Logger())
 
 	// 5. Initialize Modules (Modular Monolith Dependency Injection)
@@ -193,7 +195,7 @@ func main() {
 	crmplus.NewModule(server.V1, cfg.JWT.Secret, tenantManager, db, objectStore)
 	project.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	projectcost.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
-	hrm.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
+	hrm.NewModule(server.V1, cfg.JWT.Secret, tenantManager, db, objectStore)
 	hrops.NewModule(server.V1, cfg.JWT.Secret, tenantManager, objectStore)
 	leave.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	hrletters.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
@@ -201,7 +203,7 @@ func main() {
 	kpi.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	cooperative.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	reimbursement.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
-	payroll.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
+	payroll.NewModule(server.V1, cfg.JWT.Secret, tenantManager, objectStore)
 	projecttask.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	projectticket.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	finance.NewModule(server.V1, cfg.JWT.Secret, tenantManager)

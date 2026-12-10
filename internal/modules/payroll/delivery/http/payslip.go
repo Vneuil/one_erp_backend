@@ -1,10 +1,9 @@
 package http
 
 import (
-	"strings"
-
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
@@ -43,8 +42,7 @@ func (h *Handler) Payslip(asHR bool) fiber.Handler {
 		if err != nil {
 			return apperrors.NewBadRequest("Invalid payslip ID format")
 		}
-		role := strings.ToLower(claims.Role)
-		privileged := asHR && (role == "admin" || role == "manager")
+		privileged := asHR && actor.CanViewPayroll(h.ctx(c))
 		slip, err := uc.Payslip(h.ctx(c), id, claims.Email, privileged)
 		if err != nil {
 			return err

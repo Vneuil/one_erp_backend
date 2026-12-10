@@ -58,36 +58,57 @@ func Enforce(db *gorm.DB) fiber.Handler {
 		// The legacy admin role string is always a full bypass - never
 		// lock out the primary account a company was created with.
 		if strings.EqualFold(claims.Role, "admin") {
-			c.SetUserContext(actor.WithRoles(c.UserContext(), []string{claims.Role}))
+			ctx := actor.WithRoles(c.UserContext(), []string{claims.Role})
+			ctx = actor.WithPayrollAccess(ctx, true, true)
+			c.SetUserContext(ctx)
 			return c.Next()
 		}
 
 		var user userDomain.User
 		if err := db.Where("id = ?", claims.UserID).First(&user).Error; err != nil {
 			// Can't resolve the user record - fail open rather than break
-			// every request on a transient DB hiccup.
-			c.SetUserContext(actor.WithRoles(c.UserContext(), []string{claims.Role}))
+			// every request on a transient DB hiccup, except never leak payroll
+			// to non-admin accounts on lookup failure.
+			ctx := actor.WithRoles(c.UserContext(), []string{claims.Role})
+			canLegacy := strings.EqualFold(claims.Role, "manager") || strings.EqualFold(claims.Role, "owner")
+			ctx = actor.WithPayrollAccess(ctx, canLegacy, canLegacy)
+			c.SetUserContext(ctx)
 			return c.Next()
 		}
 
 		roles := []string{string(user.Role), claims.Role}
+		var assignedRoleName string
 		if user.RoleID != nil {
 			var assignedRole domain.Role
 			if err := db.Select("name").Where("id = ?", *user.RoleID).First(&assignedRole).Error; err == nil && assignedRole.Name != "" {
+				assignedRoleName = assignedRole.Name
 				roles = append(roles, assignedRole.Name)
 			}
 			c.SetUserContext(actor.WithRoleID(c.UserContext(), *user.RoleID))
 		}
-		c.SetUserContext(actor.WithRoles(c.UserContext(), roles))
+		ctxWithRoles := actor.WithRoles(c.UserContext(), roles)
 
 		if user.RoleID == nil {
+			canPayroll := user.Role == userDomain.RoleAdmin || user.Role == userDomain.RoleManager
+			c.SetUserContext(actor.WithPayrollAccess(ctxWithRoles, canPayroll, canPayroll))
 			// RBAC is opt-in, so an account with no custom role is otherwise unrestricted.
 			// Salary data is the exception: a plain staff account never sees it.
 			if staffBlockedFromPath(path, user.Role) {
-				return errors.NewForbidden("Payroll data is only available to administrators, managers and roles granted the HR module")
+				return errors.NewForbidden("Payroll data is only available to administrators, managers and roles granted the Payroll module")
 			}
 			return c.Next()
 		}
+
+		var payrollPerm domain.Permission
+		canViewPayroll := false
+		canEditPayroll := false
+		if !strings.EqualFold(assignedRoleName, "HRIS_GENERAL") {
+			if err := db.Where("role_id = ? AND module = ?", *user.RoleID, "payroll").First(&payrollPerm).Error; err == nil {
+				canViewPayroll = payrollPerm.CanView
+				canEditPayroll = payrollPerm.CanEdit || payrollPerm.CanManage || payrollPerm.CanCreate
+			}
+		}
+		c.SetUserContext(actor.WithPayrollAccess(ctxWithRoles, canViewPayroll, canEditPayroll))
 
 		module := moduleFromPath(path)
 		if module == "" {
@@ -201,11 +222,10 @@ func staffBlockedFromPath(path string, role userDomain.UserRole) bool {
 // e.g. /leaves or /products: no permission row can exist for those segments,
 // so every request would be denied.
 var moduleAliases = map[string]string{
-	"leaves":                "hrm",
-	"reimbursements":        "hrm",
-	"payroll":               "hrm",
-	"kpi":                   "hrm",
-	"cooperative":           "hrm",
+	"leaves":         "hrm",
+	"reimbursements": "hrm",
+	"kpi":            "hrm",
+	"cooperative":    "hrm",
 	"products":               "product",
 	"product-categories":     "product",
 	"product-certifications": "product",

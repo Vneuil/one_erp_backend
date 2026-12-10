@@ -1,11 +1,21 @@
 package application
 
 import (
+	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/hrm/domain"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	"github.com/google/uuid"
 )
+
+type ProvisionedAccountDTO struct {
+	UserID            uuid.UUID `json:"userId"`
+	Email             string    `json:"email"`
+	TemporaryPassword string    `json:"temporaryPassword,omitempty"`
+	IsNewAccount      bool      `json:"isNewAccount"`
+}
 
 type CreateEmployeeDTO struct {
 	NIP          string  `json:"nip"`
@@ -21,10 +31,37 @@ type CreateEmployeeDTO struct {
 	// PTKPStatus (TK/0..TK/3, K/0..K/3) defaults to TK/0; HasNPWP defaults to true.
 	PTKPStatus string `json:"ptkpStatus"`
 	HasNPWP    *bool  `json:"hasNpwp"`
+
+	// Sprint 3 fields
+	NIK                   string   `json:"nik"`
+	BirthPlace            string   `json:"birthPlace"`
+	BirthDate             string   `json:"birthDate"`
+	Gender                string   `json:"gender"`
+	MaritalStatus         string   `json:"maritalStatus"`
+	Address               string   `json:"address"`
+	OriginCity            string   `json:"originCity"`
+	EmergencyContactName  string   `json:"emergencyContactName"`
+	EmergencyContactPhone string   `json:"emergencyContactPhone"`
+	BankName              string   `json:"bankName"`
+	BankAccountNumber     string   `json:"bankAccountNumber"`
+	BankAccountHolder     string   `json:"bankAccountHolder"`
+	ContractStatus        string   `json:"contractStatus"`
+	ContractStartDate     string   `json:"contractStartDate"`
+	ContractEndDate       string   `json:"contractEndDate"`
+	PayCycle              string   `json:"payCycle"`
+	WeeklyDailyRate       float64  `json:"weeklyDailyRate"`
+	LastEducation         string   `json:"lastEducation"`
+	EducationMajor        string   `json:"educationMajor"`
+	EducationInstitution  string   `json:"educationInstitution"`
+	Facilities            []string `json:"facilities"`
+	Skills                []string `json:"skills"`
+	JobDescription        string   `json:"jobDescription"`
+	IsAttendanceExempt    bool     `json:"isAttendanceDeductionExempt"`
 }
 
 type EmployeeResponseDTO struct {
 	ID             uuid.UUID  `json:"id"`
+	UserID         *uuid.UUID `json:"userId,omitempty"`
 	NIP            string     `json:"nip"`
 	Name           string     `json:"name"`
 	Email          string     `json:"email"`
@@ -34,7 +71,7 @@ type EmployeeResponseDTO struct {
 	ContractType   string     `json:"contractType"`
 	JoinDate       string     `json:"joinDate"`
 	Status         string     `json:"status"`
-	BaseSalary     float64    `json:"baseSalary"`
+	BaseSalary     *float64   `json:"baseSalary,omitempty"`
 	LeaveQuotaDays int        `json:"leaveQuotaDays"`
 	LeaveUsedDays  int        `json:"leaveUsedDays"`
 	LeaveBalance   int        `json:"leaveBalance"`
@@ -42,18 +79,46 @@ type EmployeeResponseDTO struct {
 	HasNPWP        bool       `json:"hasNpwp"`
 	ManagerID      *uuid.UUID `json:"managerId,omitempty"`
 	CreatedAt      time.Time  `json:"createdAt"`
+
+	// Sprint 3 fields
+	NIK                   string                 `json:"nik,omitempty"`
+	BirthPlace            string                 `json:"birthPlace,omitempty"`
+	BirthDate             string                 `json:"birthDate,omitempty"`
+	Gender                string                 `json:"gender,omitempty"`
+	MaritalStatus         string                 `json:"maritalStatus,omitempty"`
+	Address               string                 `json:"address,omitempty"`
+	OriginCity            string                 `json:"originCity,omitempty"`
+	EmergencyContactName  string                 `json:"emergencyContactName,omitempty"`
+	EmergencyContactPhone string                 `json:"emergencyContactPhone,omitempty"`
+	BankName              string                 `json:"bankName,omitempty"`
+	BankAccountNumber     string                 `json:"bankAccountNumber,omitempty"`
+	BankAccountHolder     string                 `json:"bankAccountHolder,omitempty"`
+	ContractStatus        string                 `json:"contractStatus"`
+	ContractStartDate     string                 `json:"contractStartDate,omitempty"`
+	ContractEndDate       string                 `json:"contractEndDate,omitempty"`
+	PayCycle              string                 `json:"payCycle"`
+	WeeklyDailyRate       *float64               `json:"weeklyDailyRate,omitempty"`
+	LastEducation         string                 `json:"lastEducation,omitempty"`
+	EducationMajor        string                 `json:"educationMajor,omitempty"`
+	EducationInstitution  string                 `json:"educationInstitution,omitempty"`
+	Facilities            []string               `json:"facilities"`
+	Skills                []string               `json:"skills"`
+	JobDescription        string                 `json:"jobDescription"`
+	JobdescVersion        int                    `json:"jobdescVersion"`
+	IsJobdescAcknowledged bool                   `json:"isJobdescAcknowledged"`
+	JobdescAcknowledgedAt *time.Time             `json:"jobdescAcknowledgedAt,omitempty"`
+	IsAttendanceExempt    bool                   `json:"isAttendanceDeductionExempt"`
+	ProvisionedAccount    *ProvisionedAccountDTO `json:"provisionedAccount,omitempty"`
 }
 
 type ClockInDTO struct {
-	EmployeeName string `json:"employeeName"`
-	NIP          string `json:"nip"`
-	Location     string `json:"location"`
-	Method       string `json:"method"`
-	// Latitude/Longitude are required when the company has configured
-	// attendance locations (geofence); PhotoRef is an optional verification photo.
-	Latitude  *float64 `json:"latitude,omitempty"`
-	Longitude *float64 `json:"longitude,omitempty"`
-	PhotoRef  string   `json:"photoRef,omitempty"`
+	EmployeeName string   `json:"employeeName"`
+	NIP          string   `json:"nip"`
+	Location     string   `json:"location"`
+	Method       string   `json:"method"`
+	Latitude     *float64 `json:"latitude,omitempty"`
+	Longitude    *float64 `json:"longitude,omitempty"`
+	PhotoRef     string   `json:"photoRef,omitempty"`
 }
 
 type ClockOutDTO struct {
@@ -96,36 +161,122 @@ type AttendanceResponseDTO struct {
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
+func parseStringArrayJSON(raw string) []string {
+	if raw == "" {
+		return []string{}
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || out == nil {
+		return []string{}
+	}
+	return out
+}
+
+func encodeStringArrayJSON(items []string) string {
+	if len(items) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(items)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
 func ToEmployeeResponse(e *domain.Employee) *EmployeeResponseDTO {
 	if e == nil {
 		return nil
 	}
-	return &EmployeeResponseDTO{
-		ID:             e.ID,
-		NIP:            e.NIP,
-		Name:           e.Name,
-		Email:          e.Email,
-		Phone:          e.Phone,
-		Department:     e.Department,
-		Role:           e.Role,
-		ContractType:   e.ContractType,
-		JoinDate:       e.JoinDate,
-		Status:         e.Status,
-		BaseSalary:     e.BaseSalary,
-		LeaveQuotaDays: e.LeaveQuotaDays,
-		LeaveUsedDays:  e.LeaveUsedDays,
-		LeaveBalance:   e.LeaveQuotaDays - e.LeaveUsedDays,
-		PTKPStatus:     e.PTKPStatus,
-		HasNPWP:        !e.NoNPWP,
-		ManagerID:      e.ManagerID,
-		CreatedAt:      e.CreatedAt,
+	sal := e.BaseSalary
+	wdr := e.WeeklyDailyRate
+	contractStatus := e.ContractStatus
+	if contractStatus == "" {
+		contractStatus = inferContractStatus(e.ContractType)
 	}
+	payCycle := e.PayCycle
+	if payCycle == "" {
+		if contractStatus == domain.ContractFreelance {
+			payCycle = domain.PayCycleWeekly
+		} else {
+			payCycle = domain.PayCycleMonthly
+		}
+	}
+	return &EmployeeResponseDTO{
+		ID:                    e.ID,
+		UserID:                e.UserID,
+		NIP:                   e.NIP,
+		Name:                  e.Name,
+		Email:                 e.Email,
+		Phone:                 e.Phone,
+		Department:            e.Department,
+		Role:                  e.Role,
+		ContractType:          e.ContractType,
+		JoinDate:              e.JoinDate,
+		Status:                e.Status,
+		BaseSalary:            &sal,
+		LeaveQuotaDays:        e.LeaveQuotaDays,
+		LeaveUsedDays:         e.LeaveUsedDays,
+		LeaveBalance:          e.LeaveQuotaDays - e.LeaveUsedDays,
+		PTKPStatus:            e.PTKPStatus,
+		HasNPWP:               !e.NoNPWP,
+		ManagerID:             e.ManagerID,
+		CreatedAt:             e.CreatedAt,
+		NIK:                   e.NIK,
+		BirthPlace:            e.BirthPlace,
+		BirthDate:             e.BirthDate,
+		Gender:                e.Gender,
+		MaritalStatus:         e.MaritalStatus,
+		Address:               e.Address,
+		OriginCity:            e.OriginCity,
+		EmergencyContactName:  e.EmergencyContactName,
+		EmergencyContactPhone: e.EmergencyContactPhone,
+		BankName:              e.BankName,
+		BankAccountNumber:     e.BankAccountNumber,
+		BankAccountHolder:     e.BankAccountHolder,
+		ContractStatus:        contractStatus,
+		ContractStartDate:     e.ContractStartDate,
+		ContractEndDate:       e.ContractEndDate,
+		PayCycle:              payCycle,
+		WeeklyDailyRate:       &wdr,
+		LastEducation:         e.LastEducation,
+		EducationMajor:        e.EducationMajor,
+		EducationInstitution:  e.EducationInstitution,
+		Facilities:            parseStringArrayJSON(e.FacilitiesJSON),
+		Skills:                parseStringArrayJSON(e.SkillsJSON),
+		JobDescription:        e.JobDescription,
+		JobdescVersion:        e.JobdescVersion,
+		IsJobdescAcknowledged: e.IsJobdescAcknowledged,
+		JobdescAcknowledgedAt: e.JobdescAcknowledgedAt,
+		IsAttendanceExempt:    e.IsAttendanceDeductionExempt,
+	}
+}
+
+// MaskEmployeeSalary removes nominal salary fields when caller lacks payroll permission.
+func MaskEmployeeSalary(ctx context.Context, dto *EmployeeResponseDTO) *EmployeeResponseDTO {
+	if dto == nil {
+		return nil
+	}
+	if !actor.CanViewPayroll(ctx) {
+		dto.BaseSalary = nil
+		dto.WeeklyDailyRate = nil
+	}
+	return dto
 }
 
 func ToEmployeeResponseList(employees []domain.Employee) []EmployeeResponseDTO {
 	result := make([]EmployeeResponseDTO, len(employees))
 	for i, e := range employees {
 		result[i] = *ToEmployeeResponse(&e)
+	}
+	return result
+}
+
+func ToEmployeeResponseListForContext(ctx context.Context, employees []domain.Employee) []EmployeeResponseDTO {
+	result := make([]EmployeeResponseDTO, len(employees))
+	for i, e := range employees {
+		dto := ToEmployeeResponse(&e)
+		MaskEmployeeSalary(ctx, dto)
+		result[i] = *dto
 	}
 	return result
 }

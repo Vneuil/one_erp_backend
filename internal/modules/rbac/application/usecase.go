@@ -20,7 +20,7 @@ var allModules = []string{
 	"salesmen", "shipping-methods", "product-categories", "units-of-measure",
 	"payment-terms", "customer-types", "tax-rates",
 	"finance", "banking", "assets", "commission", "contracts",
-	"hrm", "recruitment", "lms", "project", "goals", "support", "device",
+	"hrm", "payroll", "recruitment", "lms", "project", "goals", "support", "device",
 	"collaboration", "docflow", "integration", "report",
 	"users", "rbac", "activity-logs", "tenant", "company",
 }
@@ -69,7 +69,13 @@ func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUI
 	financeModules := map[string]bool{"finance": true, "banking": true}
 	financeReadModules := map[string]bool{
 		"sales": true, "procurement": true, "customers": true, "suppliers": true,
-		"report": true, "hrm": true, "assets": true,
+		"report": true, "hrm": true, "payroll": true, "assets": true,
+	}
+	hrGeneralModules := map[string]bool{
+		"hrm": true, "lms": true, "recruitment": true, "goals": true,
+	}
+	hrPayrollModules := map[string]bool{
+		"hrm": true, "payroll": true, "lms": true, "recruitment": true, "goals": true,
 	}
 
 	fullGrant := func(m string) PermissionDTO {
@@ -112,10 +118,10 @@ func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUI
 		},
 		{
 			"Staff",
-			"View-only access to business modules",
+			"View-only access to non-payroll business modules",
 			"Menjalankan tugas operasional harian, mencatat dan memantau data sesuai modul yang ditugaskan, serta memastikan kepatuhan terhadap prosedur dan standar kerja perusahaan.",
 			func(m string) PermissionDTO {
-				if restricted[m] {
+				if restricted[m] || m == "payroll" {
 					return PermissionDTO{Module: m, CanView: false, CanManage: false, CanViewPrices: false}
 				}
 				return PermissionDTO{Module: m, CanView: true, CanManage: false, CanViewPrices: false}
@@ -146,6 +152,42 @@ func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUI
 				if financeReadModules[m] {
 					return PermissionDTO{Module: m, CanView: true, CanViewPrices: true}
 				}
+				return PermissionDTO{Module: m}
+			},
+		},
+		{
+			"HRIS_GENERAL",
+			"Admin/Staf HR Umum: akses administratif karyawan, KPI, training, dan rekrutmen tanpa akses gaji/payroll",
+			"Mengelola data administratif karyawan, kontrak & fasilitas non-nominal, jadwal dan evaluasi training, penilaian KPI tahunan, serta permohonan karyawan baru tanpa mengakses data penggajian.",
+			func(m string) PermissionDTO {
+				if m == "payroll" {
+					return PermissionDTO{Module: m}
+				}
+				if hrGeneralModules[m] {
+					g := fullGrant(m)
+					g.CanViewPrices = false
+					g.CanEditPrices = false
+					return g
+				}
+				return PermissionDTO{Module: m}
+			},
+		},
+		{
+			"HRIS_PAYROLL",
+			"Owner & Finance Cross-Check: akses penuh HRIS General dan manajemen gaji, bonus, tunjangan, & payroll",
+			"Mengelola seluruh fitur HRIS General serta manajemen gaji pokok, tunjangan, potongan kehadiran, bonus pengiriman, reward karyawan teladan, konfigurasi rumus, peraturan perusahaan, dan rekap payroll.",
+			func(m string) PermissionDTO {
+				if hrPayrollModules[m] {
+					return fullGrant(m)
+				}
+				return PermissionDTO{Module: m}
+			},
+		},
+		{
+			"EMPLOYEE",
+			"Akun Karyawan: akses portal mandiri karyawan (Jobdesc Gate, notifikasi Teladan, & evaluasi training)",
+			"Menjalankan tugas sesuai Job Description yang telah disetujui, mengikuti program pelatihan perusahaan, serta mengisi kuesioner evaluasi pasca-training melalui portal mandiri karyawan.",
+			func(m string) PermissionDTO {
 				return PermissionDTO{Module: m}
 			},
 		},

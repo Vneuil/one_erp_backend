@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/hrm/domain"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
@@ -31,15 +32,30 @@ type HRMUseCase interface {
 }
 
 type hrmUseCase struct {
-	repo domain.HRMRepository
-	now  func() time.Time // injectable clock for tests
+	repo        domain.HRMRepository
+	provisioner AccountProvisioner
+	companyID   *uuid.UUID
+	now         func() time.Time // injectable clock for tests
 }
 
 func NewHRMUseCase(repo domain.HRMRepository) HRMUseCase {
 	return &hrmUseCase{repo: repo, now: time.Now}
 }
 
+func NewHRMUseCaseWithProvisioner(repo domain.HRMRepository, provisioner AccountProvisioner, companyID *uuid.UUID) HRMUseCase {
+	return &hrmUseCase{
+		repo:        repo,
+		provisioner: provisioner,
+		companyID:   companyID,
+		now:         time.Now,
+	}
+}
+
 func (uc *hrmUseCase) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO) (*EmployeeResponseDTO, error) {
+	if !actor.CanEditPayroll(ctx) && (dto.BaseSalary > 0 || dto.WeeklyDailyRate > 0) {
+		return nil, apperrors.NewForbidden("Role Anda (HRIS_GENERAL) tidak diizinkan mengisi nominal gaji karyawan.")
+	}
+
 	name := strings.TrimSpace(dto.Name)
 	nip := strings.TrimSpace(dto.NIP)
 
@@ -55,10 +71,32 @@ func (uc *hrmUseCase) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO)
 	if role == "" {
 		role = "Staff"
 	}
-	contractType := dto.ContractType
-	if contractType == "" {
-		contractType = "PKWTT Tetap"
+
+	contractStatus := strings.ToUpper(strings.TrimSpace(dto.ContractStatus))
+	if contractStatus == "" {
+		contractStatus = inferContractStatus(dto.ContractType)
 	}
+	if !validContractStatus(contractStatus) {
+		return nil, apperrors.NewBadRequest("contractStatus must be PROBATION_3M, CONTRACT_1Y, PERMANENT, or FREELANCE")
+	}
+
+	contractType := strings.TrimSpace(dto.ContractType)
+	if contractType == "" {
+		contractType = contractLabelForStatus(contractStatus)
+	}
+
+	payCycle := strings.ToUpper(strings.TrimSpace(dto.PayCycle))
+	if payCycle == "" {
+		if contractStatus == domain.ContractFreelance {
+			payCycle = domain.PayCycleWeekly
+		} else {
+			payCycle = domain.PayCycleMonthly
+		}
+	}
+	if payCycle != domain.PayCycleMonthly && payCycle != domain.PayCycleWeekly {
+		return nil, apperrors.NewBadRequest("payCycle must be MONTHLY or WEEKLY")
+	}
+
 	joinDate := dto.JoinDate
 	if joinDate == "" {
 		joinDate = time.Now().Format("2006-01-02")
@@ -76,27 +114,72 @@ func (uc *hrmUseCase) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO)
 		return nil, apperrors.NewBadRequest("PTKP status must be one of TK/0-TK/3 or K/0-K/3")
 	}
 
+	email := strings.TrimSpace(dto.Email)
+	var provisioned *ProvisionedAccountDTO
+	var userID *uuid.UUID
+	if uc.provisioner != nil && uc.companyID != nil && email != "" {
+		acc, err := uc.provisioner.ProvisionEmployeeAccount(ctx, *uc.companyID, name, email)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Gagal membuat akun login otomatis untuk karyawan")
+		}
+		if acc != nil {
+			provisioned = acc
+			uid := acc.UserID
+			userID = &uid
+		}
+	}
+
 	emp := &domain.Employee{
-		NIP:            nip,
-		Name:           name,
-		Email:          dto.Email,
-		Phone:          dto.Phone,
-		Department:     dept,
-		Role:           role,
-		ContractType:   contractType,
-		JoinDate:       joinDate,
-		Status:         status,
-		BaseSalary:     dto.BaseSalary,
-		LeaveQuotaDays: 12,
-		PTKPStatus:     ptkp,
-		NoNPWP:         dto.HasNPWP != nil && !*dto.HasNPWP,
+		CompanyID:                   uc.companyID,
+		UserID:                      userID,
+		NIP:                         nip,
+		Name:                        name,
+		Email:                       email,
+		Phone:                       strings.TrimSpace(dto.Phone),
+		Department:                  dept,
+		Role:                        role,
+		ContractType:                contractType,
+		ContractStatus:              contractStatus,
+		ContractStartDate:           strings.TrimSpace(dto.ContractStartDate),
+		ContractEndDate:             strings.TrimSpace(dto.ContractEndDate),
+		PayCycle:                    payCycle,
+		JoinDate:                    joinDate,
+		Status:                      status,
+		BaseSalary:                  dto.BaseSalary,
+		WeeklyDailyRate:             dto.WeeklyDailyRate,
+		LeaveQuotaDays:              12,
+		PTKPStatus:                  ptkp,
+		NoNPWP:                      dto.HasNPWP != nil && !*dto.HasNPWP,
+		NIK:                         strings.TrimSpace(dto.NIK),
+		BirthPlace:                  strings.TrimSpace(dto.BirthPlace),
+		BirthDate:                   strings.TrimSpace(dto.BirthDate),
+		Gender:                      strings.TrimSpace(dto.Gender),
+		MaritalStatus:               strings.TrimSpace(dto.MaritalStatus),
+		Address:                     strings.TrimSpace(dto.Address),
+		OriginCity:                  strings.TrimSpace(dto.OriginCity),
+		EmergencyContactName:        strings.TrimSpace(dto.EmergencyContactName),
+		EmergencyContactPhone:       strings.TrimSpace(dto.EmergencyContactPhone),
+		BankName:                    strings.TrimSpace(dto.BankName),
+		BankAccountNumber:           strings.TrimSpace(dto.BankAccountNumber),
+		BankAccountHolder:           strings.TrimSpace(dto.BankAccountHolder),
+		LastEducation:               strings.TrimSpace(dto.LastEducation),
+		EducationMajor:              strings.TrimSpace(dto.EducationMajor),
+		EducationInstitution:        strings.TrimSpace(dto.EducationInstitution),
+		FacilitiesJSON:              encodeStringArrayJSON(dto.Facilities),
+		SkillsJSON:                  encodeStringArrayJSON(dto.Skills),
+		JobDescription:              strings.TrimSpace(dto.JobDescription),
+		JobdescVersion:              1,
+		IsJobdescAcknowledged:       false,
+		IsAttendanceDeductionExempt: dto.IsAttendanceExempt,
 	}
 
 	if err := uc.repo.CreateEmployee(ctx, emp); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to create employee")
 	}
 
-	return ToEmployeeResponse(emp), nil
+	res := MaskEmployeeSalary(ctx, ToEmployeeResponse(emp))
+	res.ProvisionedAccount = provisioned
+	return res, nil
 }
 
 func (uc *hrmUseCase) GetEmployeeByID(ctx context.Context, id uuid.UUID) (*EmployeeResponseDTO, error) {
@@ -107,7 +190,7 @@ func (uc *hrmUseCase) GetEmployeeByID(ctx context.Context, id uuid.UUID) (*Emplo
 	if emp == nil {
 		return nil, apperrors.NewNotFound("Employee not found")
 	}
-	return ToEmployeeResponse(emp), nil
+	return MaskEmployeeSalary(ctx, ToEmployeeResponse(emp)), nil
 }
 
 func (uc *hrmUseCase) ListEmployees(ctx context.Context, query types.PaginationQuery) ([]EmployeeResponseDTO, types.PaginationMeta, error) {
@@ -118,7 +201,7 @@ func (uc *hrmUseCase) ListEmployees(ctx context.Context, query types.PaginationQ
 	}
 
 	meta := types.NewPaginationMeta(total, query.Page, query.PerPage)
-	return ToEmployeeResponseList(employees), meta, nil
+	return ToEmployeeResponseListForContext(ctx, employees), meta, nil
 }
 
 func (uc *hrmUseCase) ListAttendance(ctx context.Context, query types.PaginationQuery) ([]AttendanceResponseDTO, types.PaginationMeta, error) {
@@ -143,52 +226,60 @@ func (uc *hrmUseCase) SeedInitialData(ctx context.Context) error {
 
 	employees := []CreateEmployeeDTO{
 		{
-			NIP:          "EMP-001",
-			Name:         "Nicholas Tantra",
-			Email:        "nicholas@one-erp.com",
-			Phone:        "+62 812-3456-7890",
-			Department:   "Management",
-			Role:         "Managing Director",
-			ContractType: "PKWTT Tetap",
-			JoinDate:     "2024-01-15",
-			Status:       "Active",
-			BaseSalary:   25000000,
+			NIP:            "EMP-001",
+			Name:           "Nicholas Tantra",
+			Email:          "nicholas@one-erp.com",
+			Phone:          "+62 812-3456-7890",
+			Department:     "Management",
+			Role:           "Managing Director",
+			ContractType:   "PKWTT Tetap",
+			ContractStatus: domain.ContractPermanent,
+			PayCycle:       domain.PayCycleMonthly,
+			JoinDate:       "2024-01-15",
+			Status:         "Active",
+			BaseSalary:     25000000,
 		},
 		{
-			NIP:          "EMP-002",
-			Name:         "Budi Santoso",
-			Email:        "budi.santoso@one-erp.com",
-			Phone:        "+62 813-2233-4455",
-			Department:   "Warehouse & Logistics",
-			Role:         "Head of Warehouse Cikarang",
-			ContractType: "PKWTT Tetap",
-			JoinDate:     "2024-03-01",
-			Status:       "Active",
-			BaseSalary:   12500000,
+			NIP:            "EMP-002",
+			Name:           "Budi Santoso",
+			Email:          "budi.santoso@one-erp.com",
+			Phone:          "+62 813-2233-4455",
+			Department:     "Warehouse & Logistics",
+			Role:           "Head of Warehouse Cikarang",
+			ContractType:   "PKWTT Tetap",
+			ContractStatus: domain.ContractPermanent,
+			PayCycle:       domain.PayCycleMonthly,
+			JoinDate:       "2024-03-01",
+			Status:         "Active",
+			BaseSalary:     12500000,
 		},
 		{
-			NIP:          "EMP-003",
-			Name:         "Dewi Lestari",
-			Email:        "dewi.lestari@one-erp.com",
-			Phone:        "+62 811-9988-7766",
-			Department:   "Finance & Accounting",
-			Role:         "Senior Tax & General Ledger",
-			ContractType: "PKWTT Tetap",
-			JoinDate:     "2024-06-10",
-			Status:       "Active",
-			BaseSalary:   11000000,
+			NIP:            "EMP-003",
+			Name:           "Dewi Lestari",
+			Email:          "dewi.lestari@one-erp.com",
+			Phone:          "+62 811-9988-7766",
+			Department:     "Finance & Accounting",
+			Role:           "Senior Tax & General Ledger",
+			ContractType:   "PKWTT Tetap",
+			ContractStatus: domain.ContractPermanent,
+			PayCycle:       domain.PayCycleMonthly,
+			JoinDate:       "2024-06-10",
+			Status:         "Active",
+			BaseSalary:     11000000,
 		},
 		{
-			NIP:          "EMP-004",
-			Name:         "Rizky Ramadhan",
-			Email:        "rizky.r@one-erp.com",
-			Phone:        "+62 818-4455-6677",
-			Department:   "Sales & Marketing",
-			Role:         "Key Account Executive B2B",
-			ContractType: "PKWT Kontrak",
-			JoinDate:     "2025-02-01",
-			Status:       "Active",
-			BaseSalary:   8500000,
+			NIP:            "EMP-004",
+			Name:           "Rizky Ramadhan",
+			Email:          "rizky.r@one-erp.com",
+			Phone:          "+62 818-4455-6677",
+			Department:     "Sales & Marketing",
+			Role:           "Key Account Executive B2B",
+			ContractType:   "PKWT Kontrak",
+			ContractStatus: domain.Contract1Y,
+			PayCycle:       domain.PayCycleMonthly,
+			JoinDate:       "2025-02-01",
+			Status:         "Active",
+			BaseSalary:     8500000,
 		},
 	}
 
@@ -227,4 +318,39 @@ func validPTKPStatus(s string) bool {
 		return true
 	}
 	return false
+}
+
+func validContractStatus(s string) bool {
+	switch s {
+	case domain.ContractProbation3M, domain.Contract1Y, domain.ContractPermanent, domain.ContractFreelance:
+		return true
+	}
+	return false
+}
+
+func inferContractStatus(contractType string) string {
+	lower := strings.ToLower(strings.TrimSpace(contractType))
+	switch {
+	case strings.Contains(lower, "freelance"), strings.Contains(lower, "harian"), strings.Contains(lower, "lepas"):
+		return domain.ContractFreelance
+	case strings.Contains(lower, "probation"), strings.Contains(lower, "percobaan"):
+		return domain.ContractProbation3M
+	case strings.Contains(lower, "pkwt") && !strings.Contains(lower, "pkwtt"), strings.Contains(lower, "kontrak"):
+		return domain.Contract1Y
+	default:
+		return domain.ContractPermanent
+	}
+}
+
+func contractLabelForStatus(status string) string {
+	switch status {
+	case domain.ContractProbation3M:
+		return "Probation 3 Bulan"
+	case domain.Contract1Y:
+		return "PKWT Kontrak 1 Tahun"
+	case domain.ContractFreelance:
+		return "Freelance Produksi"
+	default:
+		return "PKWTT Tetap"
+	}
 }
