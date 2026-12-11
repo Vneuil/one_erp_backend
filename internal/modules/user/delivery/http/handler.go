@@ -11,11 +11,26 @@ import (
 )
 
 type Handler struct {
-	uc application.UserUseCase
+	uc     application.UserUseCase
+	syncer application.EmployeeSyncer
 }
 
 func NewHandler(uc application.UserUseCase) *Handler {
 	return &Handler{uc: uc}
+}
+
+func (h *Handler) SetEmployeeSyncer(s application.EmployeeSyncer) {
+	h.syncer = s
+}
+
+func resolveCompanyID(c *fiber.Ctx, userCompanyID *uuid.UUID) *uuid.UUID {
+	if userCompanyID != nil && *userCompanyID != uuid.Nil {
+		return userCompanyID
+	}
+	if claims := middleware.CurrentUser(c); claims != nil && claims.CompanyID != nil && *claims.CompanyID != uuid.Nil {
+		return claims.CompanyID
+	}
+	return nil
 }
 
 func (h *Handler) Create(c *fiber.Ctx) error {
@@ -35,6 +50,14 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 		return err
 	}
 
+	if h.syncer != nil {
+		if cid := resolveCompanyID(c, user.CompanyID); cid != nil {
+			if info, err := h.syncer.SyncUserToEmployee(c.UserContext(), *cid, user, true); err == nil && info != nil {
+				application.ApplyLinkedEmployee(user, info)
+			}
+		}
+	}
+
 	return response.Created(c, "User created successfully", user)
 }
 
@@ -48,6 +71,15 @@ func (h *Handler) GetByID(c *fiber.Ctx) error {
 	user, err := h.uc.GetByID(c.UserContext(), id)
 	if err != nil {
 		return err
+	}
+
+	if h.syncer != nil {
+		if cid := resolveCompanyID(c, user.CompanyID); cid != nil {
+			enriched := h.syncer.EnrichUsers(c.UserContext(), *cid, []application.UserResponseDTO{*user})
+			if len(enriched) == 1 {
+				user = &enriched[0]
+			}
+		}
 	}
 
 	return response.OK(c, "User retrieved successfully", user)
@@ -70,6 +102,10 @@ func (h *Handler) List(c *fiber.Ctx) error {
 		return err
 	}
 
+	if h.syncer != nil && companyID != nil && *companyID != uuid.Nil {
+		users = h.syncer.EnrichUsers(c.UserContext(), *companyID, users)
+	}
+
 	return response.SuccessWithMeta(c, fiber.StatusOK, "Users retrieved successfully", users, meta)
 }
 
@@ -90,6 +126,14 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 		return err
 	}
 
+	if h.syncer != nil {
+		if cid := resolveCompanyID(c, user.CompanyID); cid != nil {
+			if info, err := h.syncer.SyncUserToEmployee(c.UserContext(), *cid, user, false); err == nil && info != nil {
+				application.ApplyLinkedEmployee(user, info)
+			}
+		}
+	}
+
 	return response.OK(c, "User updated successfully", user)
 }
 
@@ -108,6 +152,14 @@ func (h *Handler) AssignRole(c *fiber.Ctx) error {
 	user, err := h.uc.AssignRole(c.UserContext(), id, dto)
 	if err != nil {
 		return err
+	}
+
+	if h.syncer != nil {
+		if cid := resolveCompanyID(c, user.CompanyID); cid != nil {
+			if info, err := h.syncer.SyncUserToEmployee(c.UserContext(), *cid, user, true); err == nil && info != nil {
+				application.ApplyLinkedEmployee(user, info)
+			}
+		}
 	}
 
 	return response.OK(c, "Role assigned successfully", user)

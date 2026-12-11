@@ -27,16 +27,22 @@ type AssignRoleDTO struct {
 }
 
 type UserResponseDTO struct {
-	ID          uuid.UUID       `json:"id"`
-	CompanyID   *uuid.UUID      `json:"companyId,omitempty"`
-	Name        string          `json:"name"`
-	Email       string          `json:"email"`
-	Role        domain.UserRole `json:"role"`
-	RoleID      *uuid.UUID      `json:"roleId,omitempty"`
-	IsActive    bool            `json:"isActive"`
-	HasLoggedIn bool            `json:"hasLoggedIn"`
-	CreatedAt   time.Time       `json:"createdAt"`
-	UpdatedAt   time.Time       `json:"updatedAt"`
+	ID             uuid.UUID       `json:"id"`
+	CompanyID      *uuid.UUID      `json:"companyId,omitempty"`
+	Name           string          `json:"name"`
+	Email          string          `json:"email"`
+	Role           domain.UserRole `json:"role"`
+	RoleID         *uuid.UUID      `json:"roleId,omitempty"`
+	RoleName       string          `json:"roleName,omitempty"`
+	IsActive       bool            `json:"isActive"`
+	HasLoggedIn    bool            `json:"hasLoggedIn"`
+	EmployeeID     *uuid.UUID      `json:"employeeId,omitempty"`
+	EmployeeNIP    string          `json:"employeeNip,omitempty"`
+	Department     string          `json:"department,omitempty"`
+	Position       string          `json:"position,omitempty"`
+	EmployeeStatus string          `json:"employeeStatus,omitempty"`
+	CreatedAt      time.Time       `json:"createdAt"`
+	UpdatedAt      time.Time       `json:"updatedAt"`
 }
 
 func ToUserResponse(user *domain.User) UserResponseDTO {

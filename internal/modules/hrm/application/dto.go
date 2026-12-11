@@ -11,10 +11,13 @@ import (
 )
 
 type ProvisionedAccountDTO struct {
-	UserID            uuid.UUID `json:"userId"`
-	Email             string    `json:"email"`
-	TemporaryPassword string    `json:"temporaryPassword,omitempty"`
-	IsNewAccount      bool      `json:"isNewAccount"`
+	UserID             uuid.UUID  `json:"userId"`
+	Email              string     `json:"email"`
+	TemporaryPassword  string     `json:"temporaryPassword,omitempty"`
+	IsNewAccount       bool       `json:"isNewAccount"`
+	RbacRoleID         *uuid.UUID `json:"rbacRoleId,omitempty"`
+	RbacRoleName       string     `json:"rbacRoleName,omitempty"`
+	RoleJobDescription string     `json:"-"`
 }
 
 type CreateEmployeeDTO struct {
@@ -55,8 +58,9 @@ type CreateEmployeeDTO struct {
 	EducationInstitution  string   `json:"educationInstitution"`
 	Facilities            []string `json:"facilities"`
 	Skills                []string `json:"skills"`
-	JobDescription        string   `json:"jobDescription"`
-	IsAttendanceExempt    bool     `json:"isAttendanceDeductionExempt"`
+	JobDescription        string     `json:"jobDescription"`
+	IsAttendanceExempt    bool       `json:"isAttendanceDeductionExempt"`
+	RbacRoleID            *uuid.UUID `json:"rbacRoleId,omitempty"`
 }
 
 type EmployeeResponseDTO struct {
@@ -108,6 +112,10 @@ type EmployeeResponseDTO struct {
 	IsJobdescAcknowledged bool                   `json:"isJobdescAcknowledged"`
 	JobdescAcknowledgedAt *time.Time             `json:"jobdescAcknowledgedAt,omitempty"`
 	IsAttendanceExempt    bool                   `json:"isAttendanceDeductionExempt"`
+	RbacRoleID            *uuid.UUID             `json:"rbacRoleId,omitempty"`
+	RbacRoleName          string                 `json:"rbacRoleName,omitempty"`
+	AccountActive         *bool                  `json:"accountActive,omitempty"`
+	HasLoggedIn           *bool                  `json:"hasLoggedIn,omitempty"`
 	ProvisionedAccount    *ProvisionedAccountDTO `json:"provisionedAccount,omitempty"`
 }
 

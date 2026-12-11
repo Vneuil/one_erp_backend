@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/divinecoid/one-backend/internal/modules/hrm/domain"
@@ -52,9 +53,11 @@ type UpdateEmployeeDTO struct {
 	HasFacilities         bool     `json:"hasFacilities"`
 	Skills                []string `json:"skills"`
 	HasSkills             bool     `json:"hasSkills"`
-	JobDescription        *string  `json:"jobDescription"`
-	RequireJobdescReAck   bool     `json:"requireJobdescReAck"`
-	IsAttendanceExempt    *bool    `json:"isAttendanceDeductionExempt"`
+	JobDescription        *string    `json:"jobDescription"`
+	RequireJobdescReAck   bool       `json:"requireJobdescReAck"`
+	IsAttendanceExempt    *bool      `json:"isAttendanceDeductionExempt"`
+	RbacRoleID            *uuid.UUID `json:"rbacRoleId,omitempty"`
+	AccountActive         *bool      `json:"accountActive,omitempty"`
 }
 
 // ApplyEmployeeUpdate validates dto and writes it onto emp.
@@ -188,6 +191,14 @@ func ApplyEmployeeUpdate(emp *domain.Employee, dto UpdateEmployeeDTO) error {
 	return nil
 }
 
+func isInactiveEmployeeStatus(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "inactive", "terminated", "resigned", "nonaktif":
+		return true
+	}
+	return false
+}
+
 func (uc *hrmUseCase) UpdateEmployee(ctx context.Context, id uuid.UUID, dto UpdateEmployeeDTO) (*EmployeeResponseDTO, error) {
 	if !actor.CanEditPayroll(ctx) && (dto.BaseSalary != nil || dto.WeeklyDailyRate != nil) {
 		return nil, apperrors.NewForbidden("Role Anda (HRIS_GENERAL) tidak diizinkan melihat atau mengubah nominal gaji karyawan.")
@@ -207,13 +218,104 @@ func (uc *hrmUseCase) UpdateEmployee(ctx context.Context, id uuid.UUID, dto Upda
 			return nil, err
 		}
 	}
+
+	var syncedInfo *LinkedAccountInfo
+	var provisioned *ProvisionedAccountDTO
+	if uc.provisioner != nil && uc.companyID != nil {
+		if emp.UserID != nil {
+			needsSync := dto.Name != nil || dto.Email != nil || dto.Status != nil || dto.RbacRoleID != nil || dto.AccountActive != nil
+			if needsSync {
+				var activePtr *bool
+				if dto.AccountActive != nil {
+					v := *dto.AccountActive
+					activePtr = &v
+				} else if dto.Status != nil {
+					v := !isInactiveEmployeeStatus(emp.Status)
+					activePtr = &v
+				}
+				patch := SyncUserAccountPatch{
+					Name:       dto.Name,
+					Email:      dto.Email,
+					RbacRoleID: dto.RbacRoleID,
+					HasRoleID:  dto.RbacRoleID != nil,
+					IsActive:   activePtr,
+				}
+				info, err := uc.provisioner.SyncEmployeeAccount(ctx, *uc.companyID, *emp.UserID, patch)
+				if err != nil {
+					var appErr *apperrors.AppError
+					if errors.As(err, &appErr) {
+						return nil, err
+					}
+					return nil, apperrors.NewInternal(err, "Gagal menyinkronkan perubahan ke akun pengguna")
+				}
+				syncedInfo = info
+				if info != nil && strings.TrimSpace(emp.JobDescription) == "" && strings.TrimSpace(info.RoleJobDescription) != "" {
+					emp.JobDescription = strings.TrimSpace(info.RoleJobDescription)
+				}
+			}
+		} else if strings.TrimSpace(emp.Email) != "" && dto.RbacRoleID != nil {
+			acc, err := uc.provisioner.ProvisionEmployeeAccount(ctx, *uc.companyID, emp.Name, emp.Email, dto.RbacRoleID)
+			if err != nil {
+				var appErr *apperrors.AppError
+				if errors.As(err, &appErr) {
+					return nil, err
+				}
+				return nil, apperrors.NewInternal(err, "Gagal membuat akun pengguna untuk karyawan")
+			}
+			if acc != nil {
+				provisioned = acc
+				uid := acc.UserID
+				emp.UserID = &uid
+				if strings.TrimSpace(emp.JobDescription) == "" && strings.TrimSpace(acc.RoleJobDescription) != "" {
+					emp.JobDescription = strings.TrimSpace(acc.RoleJobDescription)
+				}
+			}
+		}
+	}
+
 	if err := uc.repo.UpdateEmployee(ctx, emp); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update employee")
 	}
-	return MaskEmployeeSalary(ctx, ToEmployeeResponse(emp)), nil
+
+	res := MaskEmployeeSalary(ctx, ToEmployeeResponse(emp))
+	if syncedInfo != nil {
+		res.RbacRoleID = syncedInfo.RbacRoleID
+		res.RbacRoleName = syncedInfo.RbacRoleName
+		active := syncedInfo.IsActive
+		loggedIn := syncedInfo.HasLoggedIn
+		res.AccountActive = &active
+		res.HasLoggedIn = &loggedIn
+	} else if provisioned != nil {
+		res.ProvisionedAccount = provisioned
+		res.RbacRoleID = provisioned.RbacRoleID
+		res.RbacRoleName = provisioned.RbacRoleName
+		active := true
+		res.AccountActive = &active
+	} else if uc.provisioner != nil && res.UserID != nil {
+		slice := []EmployeeResponseDTO{*res}
+		uc.enrichEmployeeAccounts(ctx, slice)
+		res = &slice[0]
+	}
+	return res, nil
 }
 
 func (uc *hrmUseCase) DeleteEmployee(ctx context.Context, id uuid.UUID) error {
+	emp, err := uc.repo.GetEmployeeByID(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to get employee")
+	}
+	if emp == nil {
+		return apperrors.NewNotFound("Employee not found")
+	}
+	if emp.UserID != nil && uc.provisioner != nil {
+		if err := uc.provisioner.DeactivateEmployeeAccount(ctx, *emp.UserID); err != nil {
+			var appErr *apperrors.AppError
+			if errors.As(err, &appErr) {
+				return err
+			}
+			return apperrors.NewInternal(err, "Gagal menonaktifkan akun login karyawan")
+		}
+	}
 	ok, err := uc.repo.DeleteEmployee(ctx, id)
 	if err != nil {
 		return apperrors.NewInternal(err, "Failed to delete employee")

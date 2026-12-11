@@ -147,6 +147,7 @@ func main() {
 	platform.NewModule(db, server.V1)
 	checkout.NewModule(db, server.V1, cfg.Xendit)
 	userMod := user.NewModule(db, server.V1, cfg.JWT.Secret)
+	userMod.SetEmployeeSyncer(hrm.NewUserEmployeeSyncer(db, tenantManager))
 	rbacMod := rbac.NewModule(db, server.V1, cfg.JWT.Secret)
 
 	tenantMod := tenant.NewModule(db, server.V1, cfg.JWT.Secret, &cfg.Database, tenantManager)

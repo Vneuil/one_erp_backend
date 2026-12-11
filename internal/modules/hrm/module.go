@@ -11,6 +11,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/hrm/delivery/http"
 	"github.com/divinecoid/one-backend/internal/modules/hrm/domain"
 	"github.com/divinecoid/one-backend/internal/modules/hrm/infrastructure"
+	userApp "github.com/divinecoid/one-backend/internal/modules/user/application"
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
 )
@@ -83,4 +84,9 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 // JobdescAckGate enforces the First-Login Jobdesc Audit Gate for EMPLOYEE users.
 func JobdescAckGate(manager *tenantMgr.Manager) fiber.Handler {
 	return http.JobdescAckGate(manager)
+}
+
+// NewUserEmployeeSyncer creates the 1:1 reverse-sync hook for modules/user.
+func NewUserEmployeeSyncer(cpDB *gorm.DB, manager *tenantMgr.Manager) userApp.EmployeeSyncer {
+	return application.NewUserEmployeeSyncer(cpDB, manager)
 }

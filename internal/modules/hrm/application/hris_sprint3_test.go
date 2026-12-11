@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/hrm/domain"
+	rbacDomain "github.com/divinecoid/one-backend/internal/modules/rbac/domain"
 	"github.com/divinecoid/one-backend/internal/shared/actor"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/divinecoid/one-backend/internal/shared/types"
@@ -364,5 +365,185 @@ func TestFirstLoginJobdescGateAndKPIEvaluation(t *testing.T) {
 	}
 	if ev.TotalWeightedScore != 90 || ev.FinalGrade != "A" {
 		t.Fatalf("expected score 90 / Grade A, got %.2f / %s", ev.TotalWeightedScore, ev.FinalGrade)
+	}
+}
+
+type stubAccountProvisioner struct {
+	accounts          map[uuid.UUID]LinkedAccountInfo
+	lastRoleID        *uuid.UUID
+	lastSyncPatch     *SyncUserAccountPatch
+	deactivatedUserID uuid.UUID
+	roleJobDesc       string
+}
+
+func (s *stubAccountProvisioner) ProvisionEmployeeAccount(
+	_ context.Context,
+	_ uuid.UUID,
+	name, email string,
+	roleID *uuid.UUID,
+) (*ProvisionedAccountDTO, error) {
+	s.lastRoleID = roleID
+	uid := uuid.New()
+	roleName := "EMPLOYEE"
+	if roleID != nil {
+		roleName = "CUSTOM_ROLE"
+	}
+	s.accounts[uid] = LinkedAccountInfo{
+		UserID:             uid,
+		Email:              email,
+		LegacyRole:         "staff",
+		RbacRoleID:         roleID,
+		RbacRoleName:       roleName,
+		RoleJobDescription: s.roleJobDesc,
+		IsActive:           true,
+		HasLoggedIn:        false,
+	}
+	return &ProvisionedAccountDTO{
+		UserID:             uid,
+		Email:              email,
+		TemporaryPassword:  "OneErp!TEST",
+		IsNewAccount:       true,
+		RbacRoleID:         roleID,
+		RbacRoleName:       roleName,
+		RoleJobDescription: s.roleJobDesc,
+	}, nil
+}
+
+func (s *stubAccountProvisioner) SyncEmployeeAccount(
+	_ context.Context,
+	_ uuid.UUID,
+	userID uuid.UUID,
+	patch SyncUserAccountPatch,
+) (*LinkedAccountInfo, error) {
+	s.lastSyncPatch = &patch
+	info := s.accounts[userID]
+	info.UserID = userID
+	if patch.Name != nil {
+		// reflected on user side
+	}
+	if patch.Email != nil {
+		info.Email = *patch.Email
+	}
+	if patch.HasRoleID {
+		info.RbacRoleID = patch.RbacRoleID
+		info.RbacRoleName = "UPDATED_ROLE"
+	}
+	if patch.IsActive != nil {
+		info.IsActive = *patch.IsActive
+	}
+	s.accounts[userID] = info
+	cp := info
+	return &cp, nil
+}
+
+func (s *stubAccountProvisioner) DeactivateEmployeeAccount(_ context.Context, userID uuid.UUID) error {
+	s.deactivatedUserID = userID
+	if info, ok := s.accounts[userID]; ok {
+		info.IsActive = false
+		s.accounts[userID] = info
+	}
+	return nil
+}
+
+func (s *stubAccountProvisioner) LookupAccountsByUserIDs(_ context.Context, userIDs []uuid.UUID) (map[uuid.UUID]LinkedAccountInfo, error) {
+	out := make(map[uuid.UUID]LinkedAccountInfo)
+	for _, id := range userIDs {
+		if info, ok := s.accounts[id]; ok {
+			out[id] = info
+		}
+	}
+	return out, nil
+}
+
+func (s *stubAccountProvisioner) ResetEmployeePassword(_ context.Context, _ uuid.UUID) (string, error) {
+	return "OneErp!RESET", nil
+}
+
+func TestUnifiedEmployeeUserSyncAndPrivilegeGuard(t *testing.T) {
+	repo := newStubHRMRepo()
+	prov := &stubAccountProvisioner{
+		accounts:    make(map[uuid.UUID]LinkedAccountInfo),
+		roleJobDesc: "Template jobdesc dari Role RBAC.",
+	}
+	companyID := uuid.New()
+	uc := NewHRMUseCaseWithProvisioner(repo, prov, &companyID)
+
+	roleID := uuid.New()
+	ctx := actor.WithPayrollAccess(context.Background(), true, true)
+
+	// 1. CreateEmployee with empty JobDescription auto-fills from role template and passes RbacRoleID
+	created, err := uc.CreateEmployee(ctx, CreateEmployeeDTO{
+		NIP:        "EMP-501",
+		Name:       "Hendra Saputra",
+		Email:      "hendra@one-erp.com",
+		Department: "Warehouse",
+		Role:       "Staff Gudang WMS",
+		RbacRoleID: &roleID,
+	})
+	if err != nil {
+		t.Fatalf("CreateEmployee failed: %v", err)
+	}
+	if prov.lastRoleID == nil || *prov.lastRoleID != roleID {
+		t.Fatalf("expected RbacRoleID %v forwarded, got %v", roleID, prov.lastRoleID)
+	}
+	if created.JobDescription != "Template jobdesc dari Role RBAC." {
+		t.Fatalf("expected JobDescription auto-filled from RBAC template, got %q", created.JobDescription)
+	}
+	if created.RbacRoleName != "CUSTOM_ROLE" || created.AccountActive == nil || !*created.AccountActive {
+		t.Fatalf("expected enriched role and active account on create, got %+v", created)
+	}
+
+	// 2. GetEmployeeByID & ListEmployees enrich account metadata
+	fetched, err := uc.GetEmployeeByID(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("GetEmployeeByID failed: %v", err)
+	}
+	if fetched.RbacRoleName != "CUSTOM_ROLE" || fetched.AccountActive == nil || !*fetched.AccountActive {
+		t.Fatalf("expected LookupAccountsByUserIDs enrichment, got %+v", fetched)
+	}
+
+	// 3. UpdateEmployee status=Terminated syncs IsActive=false to control-plane user
+	term := "Terminated"
+	newRoleID := uuid.New()
+	updated, err := uc.UpdateEmployee(ctx, created.ID, UpdateEmployeeDTO{
+		Status:     &term,
+		RbacRoleID: &newRoleID,
+	})
+	if err != nil {
+		t.Fatalf("UpdateEmployee failed: %v", err)
+	}
+	if prov.lastSyncPatch == nil || prov.lastSyncPatch.IsActive == nil || *prov.lastSyncPatch.IsActive {
+		t.Fatalf("expected SyncEmployeeAccount IsActive=false on Terminated, got %+v", prov.lastSyncPatch)
+	}
+	if updated.RbacRoleName != "UPDATED_ROLE" || updated.AccountActive == nil || *updated.AccountActive {
+		t.Fatalf("expected updated role and AccountActive=false, got %+v", updated)
+	}
+
+	// 4. DeleteEmployee deactivates linked user account
+	if err := uc.DeleteEmployee(ctx, created.ID); err != nil {
+		t.Fatalf("DeleteEmployee failed: %v", err)
+	}
+	if created.UserID == nil || prov.deactivatedUserID != *created.UserID {
+		t.Fatalf("expected DeactivateEmployeeAccount called for user %v, got %v", created.UserID, prov.deactivatedUserID)
+	}
+
+	// 5. Privilege escalation guard: HRIS_GENERAL cannot assign Admin or HRIS_PAYROLL
+	hrGenCtx := actor.WithRoles(actor.WithPayrollAccess(context.Background(), false, false), []string{"HRIS_GENERAL"})
+	if err := checkRoleAssignmentPrivilege(hrGenCtx, "EMPLOYEE", []rbacDomain.Permission{{Module: "hrm", CanView: true}}); err != nil {
+		t.Fatalf("HRIS_GENERAL should be allowed to assign EMPLOYEE: %v", err)
+	}
+	if err := checkRoleAssignmentPrivilege(hrGenCtx, "Admin", nil); err == nil {
+		t.Fatal("expected HRIS_GENERAL assigning Admin to fail")
+	}
+	if err := checkRoleAssignmentPrivilege(hrGenCtx, "HRIS_PAYROLL", []rbacDomain.Permission{{Module: "payroll", CanView: true}}); err == nil {
+		t.Fatal("expected HRIS_GENERAL assigning HRIS_PAYROLL to fail")
+	}
+	if err := checkRoleAssignmentPrivilege(hrGenCtx, "CustomFinance", []rbacDomain.Permission{{Module: "finance", CanView: true}}); err == nil {
+		t.Fatal("expected HRIS_GENERAL assigning role with finance access to fail")
+	}
+
+	adminCtx := actor.WithRoles(context.Background(), []string{"Admin"})
+	if err := checkRoleAssignmentPrivilege(adminCtx, "HRIS_PAYROLL", []rbacDomain.Permission{{Module: "payroll", CanView: true}}); err != nil {
+		t.Fatalf("Admin should be allowed to assign HRIS_PAYROLL: %v", err)
 	}
 }

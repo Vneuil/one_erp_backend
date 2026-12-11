@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -117,15 +118,23 @@ func (uc *hrmUseCase) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO)
 	email := strings.TrimSpace(dto.Email)
 	var provisioned *ProvisionedAccountDTO
 	var userID *uuid.UUID
+	jobDesc := strings.TrimSpace(dto.JobDescription)
 	if uc.provisioner != nil && uc.companyID != nil && email != "" {
-		acc, err := uc.provisioner.ProvisionEmployeeAccount(ctx, *uc.companyID, name, email)
+		acc, err := uc.provisioner.ProvisionEmployeeAccount(ctx, *uc.companyID, name, email, dto.RbacRoleID)
 		if err != nil {
+			var appErr *apperrors.AppError
+			if errors.As(err, &appErr) {
+				return nil, err
+			}
 			return nil, apperrors.NewInternal(err, "Gagal membuat akun login otomatis untuk karyawan")
 		}
 		if acc != nil {
 			provisioned = acc
 			uid := acc.UserID
 			userID = &uid
+			if jobDesc == "" && strings.TrimSpace(acc.RoleJobDescription) != "" {
+				jobDesc = strings.TrimSpace(acc.RoleJobDescription)
+			}
 		}
 	}
 
@@ -167,7 +176,7 @@ func (uc *hrmUseCase) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO)
 		EducationInstitution:        strings.TrimSpace(dto.EducationInstitution),
 		FacilitiesJSON:              encodeStringArrayJSON(dto.Facilities),
 		SkillsJSON:                  encodeStringArrayJSON(dto.Skills),
-		JobDescription:              strings.TrimSpace(dto.JobDescription),
+		JobDescription:              jobDesc,
 		JobdescVersion:              1,
 		IsJobdescAcknowledged:       false,
 		IsAttendanceDeductionExempt: dto.IsAttendanceExempt,
@@ -179,7 +188,47 @@ func (uc *hrmUseCase) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO)
 
 	res := MaskEmployeeSalary(ctx, ToEmployeeResponse(emp))
 	res.ProvisionedAccount = provisioned
+	if provisioned != nil {
+		res.RbacRoleID = provisioned.RbacRoleID
+		res.RbacRoleName = provisioned.RbacRoleName
+		active := true
+		res.AccountActive = &active
+		loggedIn := false
+		res.HasLoggedIn = &loggedIn
+	}
 	return res, nil
+}
+
+func (uc *hrmUseCase) enrichEmployeeAccounts(ctx context.Context, list []EmployeeResponseDTO) {
+	if uc.provisioner == nil || len(list) == 0 {
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(list))
+	for i := range list {
+		if list[i].UserID != nil && *list[i].UserID != uuid.Nil {
+			ids = append(ids, *list[i].UserID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	accounts, err := uc.provisioner.LookupAccountsByUserIDs(ctx, ids)
+	if err != nil || len(accounts) == 0 {
+		return
+	}
+	for i := range list {
+		if list[i].UserID == nil {
+			continue
+		}
+		if info, ok := accounts[*list[i].UserID]; ok {
+			list[i].RbacRoleID = info.RbacRoleID
+			list[i].RbacRoleName = info.RbacRoleName
+			active := info.IsActive
+			loggedIn := info.HasLoggedIn
+			list[i].AccountActive = &active
+			list[i].HasLoggedIn = &loggedIn
+		}
+	}
 }
 
 func (uc *hrmUseCase) GetEmployeeByID(ctx context.Context, id uuid.UUID) (*EmployeeResponseDTO, error) {
@@ -190,7 +239,13 @@ func (uc *hrmUseCase) GetEmployeeByID(ctx context.Context, id uuid.UUID) (*Emplo
 	if emp == nil {
 		return nil, apperrors.NewNotFound("Employee not found")
 	}
-	return MaskEmployeeSalary(ctx, ToEmployeeResponse(emp)), nil
+	res := MaskEmployeeSalary(ctx, ToEmployeeResponse(emp))
+	if uc.provisioner != nil && res.UserID != nil {
+		slice := []EmployeeResponseDTO{*res}
+		uc.enrichEmployeeAccounts(ctx, slice)
+		res = &slice[0]
+	}
+	return res, nil
 }
 
 func (uc *hrmUseCase) ListEmployees(ctx context.Context, query types.PaginationQuery) ([]EmployeeResponseDTO, types.PaginationMeta, error) {
@@ -201,7 +256,9 @@ func (uc *hrmUseCase) ListEmployees(ctx context.Context, query types.PaginationQ
 	}
 
 	meta := types.NewPaginationMeta(total, query.Page, query.PerPage)
-	return ToEmployeeResponseListForContext(ctx, employees), meta, nil
+	list := ToEmployeeResponseListForContext(ctx, employees)
+	uc.enrichEmployeeAccounts(ctx, list)
+	return list, meta, nil
 }
 
 func (uc *hrmUseCase) ListAttendance(ctx context.Context, query types.PaginationQuery) ([]AttendanceResponseDTO, types.PaginationMeta, error) {
