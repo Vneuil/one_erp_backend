@@ -84,7 +84,16 @@ func (r *pricingRepository) DeleteCustomerType(ctx context.Context, id uuid.UUID
 
 func (r *pricingRepository) CreateTaxRate(ctx context.Context, t *domain.TaxRate) error {
 	tenantctx.SetTenantID(ctx, &t.TenantID)
-	return r.db.WithContext(ctx).Create(t).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if t.IsDefault {
+			if err := tenantctx.Scope(ctx, tx.Model(&domain.TaxRate{})).
+				Where("is_default = ?", true).
+				Update("is_default", false).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Create(t).Error
+	})
 }
 
 func (r *pricingRepository) ListTaxRates(ctx context.Context) ([]domain.TaxRate, error) {
@@ -107,7 +116,16 @@ func (r *pricingRepository) GetTaxRateByID(ctx context.Context, id uuid.UUID) (*
 }
 
 func (r *pricingRepository) UpdateTaxRate(ctx context.Context, t *domain.TaxRate) error {
-	return r.db.WithContext(ctx).Save(t).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if t.IsDefault {
+			if err := tenantctx.Scope(ctx, tx.Model(&domain.TaxRate{})).
+				Where("is_default = ? AND id <> ?", true, t.ID).
+				Update("is_default", false).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Save(t).Error
+	})
 }
 
 func (r *pricingRepository) DeleteTaxRate(ctx context.Context, id uuid.UUID) error {

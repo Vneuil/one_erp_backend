@@ -277,6 +277,12 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 			t.Currency = o.Currency
 		}
 		t.VATExempt = o.VATExempt
+		if t.TaxRateID == nil {
+			t.TaxRateID = o.TaxRateID
+		}
+		if dto.VATRate == nil && o.VATRate > 0 {
+			t.VATRate = o.VATRate
+		}
 		if t.CustomerPONumber == "" {
 			t.CustomerPONumber = o.CustomerPONumber
 		}
@@ -312,6 +318,13 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 		}
 		if t.Currency == "" {
 			t.Currency = q.Currency
+		}
+		t.VATExempt = q.VATExempt
+		if t.TaxRateID == nil {
+			t.TaxRateID = q.TaxRateID
+		}
+		if dto.VATRate == nil && q.VATRate > 0 {
+			t.VATRate = q.VATRate
 		}
 		for _, l := range q.Lines {
 			lines = append(lines, domain.TradeInvoiceLine{ProductID: l.ProductID, Description: l.Description, Unit: l.Unit, Quantity: l.Quantity, UnitPrice: l.UnitPrice})
@@ -352,6 +365,12 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 			t.Incoterm = p.Incoterm
 		}
 		t.VATExempt = p.VATExempt
+		if t.TaxRateID == nil {
+			t.TaxRateID = p.TaxRateID
+		}
+		if dto.VATRate == nil && p.VATRate > 0 {
+			t.VATRate = p.VATRate
+		}
 		if t.CustomerPONumber == "" {
 			t.CustomerPONumber = p.CustomerPONumber
 		}
