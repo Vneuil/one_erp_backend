@@ -680,7 +680,43 @@ func (uc *salesUseCase) UpdateOrder(ctx context.Context, id uuid.UUID, dto Updat
 		return nil, apperrors.NewBadRequest("POS transactions cannot be edited")
 	}
 	if order.Status == "pending_approval" {
-		return nil, apperrors.NewBadRequest("Order is awaiting approval and cannot be edited")
+		if !isReadinessOrDPOnlyUpdate(ctx, order, dto) {
+			return nil, apperrors.NewBadRequest("Order is awaiting approval and cannot be edited")
+		}
+		if dto.PackagingAvailability != nil {
+			v, err := normalizeState("packagingAvailability", *dto.PackagingAvailability, "pending", packagingStates)
+			if err != nil {
+				return nil, err
+			}
+			order.PackagingAvailability = v
+		}
+		if dto.COAStatus != nil {
+			v, err := normalizeState("coaStatus", *dto.COAStatus, "pending", coaStates)
+			if err != nil {
+				return nil, err
+			}
+			order.COAStatus = v
+		}
+		if dto.ProductionStatus != nil {
+			v, err := normalizeState("productionStatus", *dto.ProductionStatus, "not_started", productionStates)
+			if err != nil {
+				return nil, err
+			}
+			order.ProductionStatus = v
+		}
+		if dto.DPPaid != nil {
+			order.DPPaid = *dto.DPPaid
+		}
+		if dto.DPPercent != nil {
+			order.DPPercent = *dto.DPPercent
+		}
+		if dto.DPAmount != nil {
+			order.DPAmount = *dto.DPAmount
+		}
+		if err := uc.repo.UpdateOrder(ctx, order); err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to update sales order")
+		}
+		return presentOrder(ctx, order), nil
 	}
 	if strings.TrimSpace(dto.CustomerName) == "" {
 		return nil, apperrors.NewBadRequest("Customer name is required")
@@ -2028,6 +2064,66 @@ func (uc *salesUseCase) ListOrderRevisions(ctx context.Context, id uuid.UUID) ([
 }
 
 // linesChanged compares item sets by product, quantity and unit price.
+// isReadinessOrDPOnlyUpdate reports whether dto only modifies operational
+// fulfillment readiness (packaging, COA, production) or DP receipt fields
+// without altering customer identity, commercial terms, documents, or lines.
+func isReadinessOrDPOnlyUpdate(ctx context.Context, order *domain.SalesOrder, dto UpdateSalesOrderDTO) bool {
+	hasReadinessOrDP := dto.PackagingAvailability != nil ||
+		dto.COAStatus != nil ||
+		dto.ProductionStatus != nil ||
+		dto.DPPaid != nil ||
+		dto.DPPercent != nil ||
+		dto.DPAmount != nil
+	if !hasReadinessOrDP {
+		return false
+	}
+
+	if dto.CustomerID != nil ||
+		dto.PaymentTermID != nil ||
+		dto.PaymentTerm != nil ||
+		dto.DueDate != nil ||
+		dto.TaxRateID != nil ||
+		dto.VATRate != nil ||
+		dto.VATAmount != nil ||
+		dto.VATExempt != nil ||
+		dto.CustomerPONumber != nil ||
+		dto.CustomerPOAttachment != nil ||
+		dto.ShippingAddress != nil ||
+		dto.ShippingCourier != nil ||
+		dto.DeliveryDate != nil ||
+		dto.InvoiceDocType != nil ||
+		dto.InvoiceDocAttachment != nil ||
+		dto.InvoiceDocNumber != nil ||
+		strings.TrimSpace(dto.RevisionReason) != "" {
+		return false
+	}
+
+	trimmedName := strings.TrimSpace(dto.CustomerName)
+	if trimmedName != "" && trimmedName != strings.TrimSpace(order.CustomerName) {
+		return false
+	}
+
+	if len(dto.Lines) > 0 {
+		lines := make([]domain.SalesOrderLine, 0, len(dto.Lines))
+		for _, l := range dto.Lines {
+			unitPrice := l.UnitPrice
+			if !actor.MaySetPrices(ctx) {
+				unitPrice = existingUnitPrice(order.Lines, l.ProductID)
+			}
+			lines = append(lines, domain.SalesOrderLine{
+				ProductID: l.ProductID,
+				Quantity:  l.Quantity,
+				UnitPrice: unitPrice,
+			})
+		}
+		if linesChanged(order.Lines, lines) {
+			return false
+		}
+	}
+
+	return true
+}
+
 func linesChanged(old, next []domain.SalesOrderLine) bool {
 	if len(old) != len(next) {
 		return true

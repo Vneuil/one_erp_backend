@@ -155,3 +155,83 @@ func TestSalesOrder_CIPILogic(t *testing.T) {
 		}
 	})
 }
+
+func TestSalesOrder_PendingApprovalReadinessUpdate(t *testing.T) {
+	prodID := uuid.New()
+
+	newPendingOrder := func() *domain.SalesOrder {
+		order := &domain.SalesOrder{
+			OrderNumber:           "SO-PEND-001",
+			CustomerName:          "PT Maju Jaya",
+			Status:                "pending_approval",
+			PackagingAvailability: "pending",
+			COAStatus:             "pending",
+			ProductionStatus:      "not_started",
+			TotalAmount:           5_000_000,
+			Lines: []domain.SalesOrderLine{
+				{ProductID: prodID, Quantity: 5, UnitPrice: 1_000_000, Subtotal: 5_000_000},
+			},
+		}
+		order.ID = uuid.New()
+		return order
+	}
+
+	t.Run("allows packaging, COA, production status, and DP updates while pending_approval", func(t *testing.T) {
+		order := newPendingOrder()
+		repo := &fakeSalesCIPIRepo{order: order}
+		uc := NewSalesUseCase(repo, nil, nil, nil)
+
+		pkg := "available"
+		coa := "ready"
+		prod := "in_production"
+		dpPaid := true
+		dpPercent := 30.0
+		dpAmount := 1_500_000.0
+
+		res, err := uc.UpdateOrder(context.Background(), order.ID, UpdateSalesOrderDTO{
+			CustomerName:          "PT Maju Jaya",
+			Lines:                 []SalesOrderLineDTO{{ProductID: prodID, Quantity: 5, UnitPrice: 1_000_000}},
+			PackagingAvailability: &pkg,
+			COAStatus:             &coa,
+			ProductionStatus:      &prod,
+			DPPaid:                &dpPaid,
+			DPPercent:             &dpPercent,
+			DPAmount:              &dpAmount,
+		})
+		if err != nil {
+			t.Fatalf("expected readiness/DP update on pending_approval order to succeed, got: %v", err)
+		}
+		if res.Status != "pending_approval" {
+			t.Fatalf("expected status to stay pending_approval, got %s", res.Status)
+		}
+		if res.PackagingAvailability != "available" || res.COAStatus != "ready" || res.ProductionStatus != "in_production" || !res.DPPaid {
+			t.Fatalf("expected readiness & DP fields updated, got pkg=%s coa=%s prod=%s dpPaid=%v",
+				res.PackagingAvailability, res.COAStatus, res.ProductionStatus, res.DPPaid)
+		}
+	})
+
+	t.Run("rejects customer or line edits while pending_approval even when readiness is set", func(t *testing.T) {
+		order := newPendingOrder()
+		repo := &fakeSalesCIPIRepo{order: order}
+		uc := NewSalesUseCase(repo, nil, nil, nil)
+
+		pkg := "available"
+		_, err := uc.UpdateOrder(context.Background(), order.ID, UpdateSalesOrderDTO{
+			CustomerName:          "PT Berubah",
+			Lines:                 []SalesOrderLineDTO{{ProductID: prodID, Quantity: 5, UnitPrice: 1_000_000}},
+			PackagingAvailability: &pkg,
+		})
+		if err == nil || !strings.Contains(err.Error(), "Order is awaiting approval and cannot be edited") {
+			t.Fatalf("expected pending_approval rejection on customer rename, got: %v", err)
+		}
+
+		_, err = uc.UpdateOrder(context.Background(), order.ID, UpdateSalesOrderDTO{
+			CustomerName:          "PT Maju Jaya",
+			Lines:                 []SalesOrderLineDTO{{ProductID: prodID, Quantity: 9, UnitPrice: 1_000_000}},
+			PackagingAvailability: &pkg,
+		})
+		if err == nil || !strings.Contains(err.Error(), "Order is awaiting approval and cannot be edited") {
+			t.Fatalf("expected pending_approval rejection on line change, got: %v", err)
+		}
+	})
+}
