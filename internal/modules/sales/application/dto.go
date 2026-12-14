@@ -591,7 +591,8 @@ type CreateDeliveryDTO struct {
 	// SalesOrderID is the real Sales Order this delivery fulfills, picked
 	// from a dropdown on the frontend (see soNumber below for legacy
 	// free-text support).
-	SalesOrderID uuid.UUID `json:"salesOrderId"`
+	SalesOrderID         uuid.UUID  `json:"salesOrderId"`
+	ContainerChecklistID *uuid.UUID `json:"containerChecklistId,omitempty"`
 	// SONumber is retained for backwards compatibility with any caller
 	// still posting the legacy free-text field, but it is ignored whenever
 	// SalesOrderID is supplied - the order's real number is used instead.
@@ -616,10 +617,16 @@ type DeliveryResponseDTO struct {
 	Carrier        string                `json:"carrier"`
 	Status         string                `json:"status"`
 	TrackingNumber string                `json:"trackingNumber,omitempty"`
-	ShippingCost   float64               `json:"shippingCost"`
-	ShippingPaid   bool                  `json:"shippingPaid"`
-	Lines          []domain.DeliveryLine `json:"lines,omitempty"`
-	CreatedAt      time.Time             `json:"createdAt"`
+	ShippingCost         float64               `json:"shippingCost"`
+	ShippingPaid         bool                  `json:"shippingPaid"`
+	ContainerChecklistID *uuid.UUID            `json:"containerChecklistId,omitempty"`
+	CCODocumentNo        string                `json:"ccoDocumentNo,omitempty"`
+	ContainerNumber      string                `json:"containerNumber,omitempty"`
+	SealNumber           string                `json:"sealNumber,omitempty"`
+	DriverName           string                `json:"driverName,omitempty"`
+	VehicleLicensePlate  string                `json:"vehicleLicensePlate,omitempty"`
+	Lines                []domain.DeliveryLine `json:"lines,omitempty"`
+	CreatedAt            time.Time             `json:"createdAt"`
 }
 
 func ToDeliveryResponse(d *domain.Delivery) *DeliveryResponseDTO {
@@ -629,7 +636,11 @@ func ToDeliveryResponse(d *domain.Delivery) *DeliveryResponseDTO {
 	return &DeliveryResponseDTO{
 		ID: d.ID, DeliveryNumber: d.DeliveryNumber, SalesOrderID: d.SalesOrderID, SONumber: d.SONumber, CustomerName: d.CustomerName,
 		DeliveryDate: d.DeliveryDate, Carrier: d.Carrier, Status: d.Status, TrackingNumber: d.TrackingNumber,
-		ShippingCost: d.ShippingCost, ShippingPaid: d.ShippingPaid, Lines: d.Lines, CreatedAt: d.CreatedAt,
+		ShippingCost: d.ShippingCost, ShippingPaid: d.ShippingPaid,
+		ContainerChecklistID: d.ContainerChecklistID, CCODocumentNo: d.CCODocumentNo,
+		ContainerNumber: d.ContainerNumber, SealNumber: d.SealNumber,
+		DriverName: d.DriverName, VehicleLicensePlate: d.VehicleLicensePlate,
+		Lines: d.Lines, CreatedAt: d.CreatedAt,
 	}
 }
 

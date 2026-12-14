@@ -261,9 +261,30 @@ type Delivery struct {
 	// ShippingCost is what the carrier charged the company for this delivery. It
 	// is set once and booked as a delivery expense; ShippingPaid says whether it
 	// was settled in cash (true) or left owing to the carrier (false).
-	ShippingCost float64        `gorm:"type:decimal(15,2);default:0" json:"shippingCost"`
-	ShippingPaid bool           `gorm:"default:false" json:"shippingPaid"`
-	Lines        []DeliveryLine `gorm:"foreignKey:DeliveryID" json:"lines,omitempty"`
+	ShippingCost         float64        `gorm:"type:decimal(15,2);default:0" json:"shippingCost"`
+	ShippingPaid         bool           `gorm:"default:false" json:"shippingPaid"`
+	ContainerChecklistID *uuid.UUID     `gorm:"type:uuid;index" json:"containerChecklistId,omitempty"`
+	CCODocumentNo        string         `gorm:"type:varchar(50);index" json:"ccoDocumentNo,omitempty"`
+	ContainerNumber      string         `gorm:"type:varchar(100)" json:"containerNumber,omitempty"`
+	SealNumber           string         `gorm:"type:varchar(100)" json:"sealNumber,omitempty"`
+	DriverName           string         `gorm:"type:varchar(150)" json:"driverName,omitempty"`
+	VehicleLicensePlate  string         `gorm:"type:varchar(50)" json:"vehicleLicensePlate,omitempty"`
+	Lines                []DeliveryLine `gorm:"foreignKey:DeliveryID" json:"lines,omitempty"`
+}
+
+// ContainerChecklistRef is a lightweight read-only snapshot of a QC
+// Container Checklist (CCO) record used when creating a Delivery / Surat Jalan.
+type ContainerChecklistRef struct {
+	ID                  uuid.UUID
+	DocumentNo          string
+	CheckDate           string
+	DriverName          string
+	TransporterCompany  string
+	VehicleLicensePlate string
+	ContainerNumber     string
+	SealNumber          string
+	OverallDecision     string
+	DocumentStatus      string
 }
 
 func (Delivery) TableName() string {
@@ -410,6 +431,7 @@ type SalesRepository interface {
 	// recorded against one Sales Order, so CreateDelivery can sum what has
 	// already shipped per product before accepting a new one.
 	ListDeliveriesByOrderID(ctx context.Context, orderID uuid.UUID) ([]Delivery, error)
+	GetContainerChecklistRef(ctx context.Context, id uuid.UUID) (*ContainerChecklistRef, error)
 
 	// Sales down payments
 	CreateDownPayment(ctx context.Context, dp *SalesDownPayment) error

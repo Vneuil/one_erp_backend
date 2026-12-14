@@ -6,6 +6,7 @@ import (
 	"fmt"
 	crmDomain "github.com/divinecoid/one-backend/internal/modules/crm/domain"
 	productDomain "github.com/divinecoid/one-backend/internal/modules/product/domain"
+	qcDomain "github.com/divinecoid/one-backend/internal/modules/qc/domain"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"strings"
 
@@ -260,6 +261,29 @@ func (r *salesRepository) ListDeliveriesByOrderID(ctx context.Context, orderID u
 	err := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.Delivery{})).
 		Preload("Lines").Where("sales_order_id = ?", orderID).Find(&deliveries).Error
 	return deliveries, err
+}
+
+func (r *salesRepository) GetContainerChecklistRef(ctx context.Context, id uuid.UUID) (*domain.ContainerChecklistRef, error) {
+	var log qcDomain.ContainerChecklistLog
+	err := r.db.WithContext(ctx).Where("id = ?", id).First(&log).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &domain.ContainerChecklistRef{
+		ID:                  log.ID,
+		DocumentNo:          log.DocumentNo,
+		CheckDate:           log.CheckDate,
+		DriverName:          log.DriverName,
+		TransporterCompany:  log.TransporterCompany,
+		VehicleLicensePlate: log.VehicleLicensePlate,
+		ContainerNumber:     log.ContainerNumber,
+		SealNumber:          log.SealNumber,
+		OverallDecision:     log.OverallDecision,
+		DocumentStatus:      log.DocumentStatus,
+	}, nil
 }
 
 // Sales down payments

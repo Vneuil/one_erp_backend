@@ -1642,6 +1642,19 @@ func (uc *salesUseCase) CreateDelivery(ctx context.Context, dto CreateDeliveryDT
 	if dto.SalesOrderID == uuid.Nil {
 		return nil, apperrors.NewBadRequest("A valid sales order must be selected")
 	}
+	if dto.ContainerChecklistID == nil || *dto.ContainerChecklistID == uuid.Nil {
+		return nil, apperrors.NewBadRequest("Checklist Container (CCO) yang lolos wajib dipilih sebelum membuat Surat Jalan")
+	}
+	cco, err := uc.repo.GetContainerChecklistRef(ctx, *dto.ContainerChecklistID)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to verify Checklist Container (CCO)")
+	}
+	if cco == nil {
+		return nil, apperrors.NewNotFound("Dokumen Checklist Container (CCO) tidak ditemukan")
+	}
+	if !strings.EqualFold(cco.OverallDecision, "lolos") {
+		return nil, apperrors.NewBadRequest("Checklist Container (CCO) harus berstatus LOLOS (Layak Muat) sebelum Surat Jalan dapat dibuat")
+	}
 	if len(dto.Lines) == 0 {
 		return nil, apperrors.NewBadRequest("At least one delivery line item is required")
 	}
@@ -1692,7 +1705,15 @@ func (uc *salesUseCase) CreateDelivery(ctx context.Context, dto CreateDeliveryDT
 
 	deliveryDate := dto.DeliveryDate
 	if deliveryDate == "" {
-		deliveryDate = time.Now().Format("2006-01-02")
+		if cco.CheckDate != "" {
+			deliveryDate = cco.CheckDate
+		} else {
+			deliveryDate = time.Now().Format("2006-01-02")
+		}
+	}
+	carrier := strings.TrimSpace(dto.Carrier)
+	if carrier == "" {
+		carrier = cco.TransporterCompany
 	}
 	deliveryNum, err := docseq.Next(ctx, uc.repo, "DO", deliveryDate)
 	if err != nil {
@@ -1700,15 +1721,22 @@ func (uc *salesUseCase) CreateDelivery(ctx context.Context, dto CreateDeliveryDT
 	}
 
 	soID := dto.SalesOrderID
+	ccoID := cco.ID
 	d := &domain.Delivery{
-		SalesOrderID:   &soID,
-		DeliveryNumber: deliveryNum,
-		SONumber:       order.OrderNumber,
-		CustomerName:   dto.CustomerName,
-		DeliveryDate:   deliveryDate,
-		Carrier:        dto.Carrier,
-		Status:         "processing",
-		Lines:          lines,
+		SalesOrderID:         &soID,
+		DeliveryNumber:       deliveryNum,
+		SONumber:             order.OrderNumber,
+		CustomerName:         dto.CustomerName,
+		DeliveryDate:         deliveryDate,
+		Carrier:              carrier,
+		Status:               "processing",
+		ContainerChecklistID: &ccoID,
+		CCODocumentNo:        cco.DocumentNo,
+		ContainerNumber:      cco.ContainerNumber,
+		SealNumber:           cco.SealNumber,
+		DriverName:           cco.DriverName,
+		VehicleLicensePlate:  cco.VehicleLicensePlate,
+		Lines:                lines,
 	}
 
 	if err := uc.repo.CreateDelivery(ctx, d); err != nil {
