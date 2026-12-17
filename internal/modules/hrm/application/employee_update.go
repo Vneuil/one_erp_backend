@@ -8,6 +8,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/hrm/domain"
 	"github.com/divinecoid/one-backend/internal/shared/actor"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/divinecoid/one-backend/internal/shared/taxid"
 	"github.com/google/uuid"
 )
 
@@ -25,6 +26,7 @@ type UpdateEmployeeDTO struct {
 	BaseSalary   *float64 `json:"baseSalary"`
 	PTKPStatus   *string  `json:"ptkpStatus"`
 	HasNPWP      *bool    `json:"hasNpwp"`
+	NPWP         *string  `json:"npwp"`
 	// ManagerID sets the direct supervisor; an empty string clears it.
 	ManagerID *string `json:"managerId"`
 
@@ -106,6 +108,23 @@ func ApplyEmployeeUpdate(emp *domain.Employee, dto UpdateEmployeeDTO) error {
 			*f.out = v
 		}
 	}
+	if dto.NPWP != nil {
+		normNPWP, err := taxid.NPWP(*dto.NPWP)
+		if err != nil {
+			return err
+		}
+		emp.NPWP = normNPWP
+		if normNPWP != "" && dto.HasNPWP == nil {
+			emp.NoNPWP = false
+		}
+	}
+	if dto.NIK != nil {
+		normNIK, err := taxid.NIK(*dto.NIK)
+		if err != nil {
+			return err
+		}
+		emp.NIK = normNIK
+	}
 	if dto.HasNPWP != nil {
 		emp.NoNPWP = !*dto.HasNPWP
 	}
@@ -115,7 +134,6 @@ func ApplyEmployeeUpdate(emp *domain.Employee, dto UpdateEmployeeDTO) error {
 		in  *string
 		out *string
 	}{
-		{dto.NIK, &emp.NIK},
 		{dto.BirthPlace, &emp.BirthPlace},
 		{dto.BirthDate, &emp.BirthDate},
 		{dto.Gender, &emp.Gender},

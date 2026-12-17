@@ -89,6 +89,9 @@ type Certification struct {
 	Description    string     `gorm:"type:text" json:"description,omitempty"`
 	Attachment     string     `gorm:"type:text" json:"attachment,omitempty"`
 	AttachmentName string     `gorm:"type:varchar(255)" json:"attachmentName,omitempty"`
+	IsActive       bool       `gorm:"not null;default:true" json:"isActive"`
+	ValidFrom      string     `gorm:"type:varchar(20)" json:"validFrom,omitempty"`
+	ValidUntil     string     `gorm:"type:varchar(20)" json:"validUntil,omitempty"`
 }
 
 func (Certification) TableName() string {

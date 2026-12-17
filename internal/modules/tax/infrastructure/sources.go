@@ -28,7 +28,7 @@ func NewSourceReader(db *gorm.DB) domain.SourceReader {
 
 func salesRef(i salesDomain.Invoice) domain.SalesInvoiceRef {
 	return domain.SalesInvoiceRef{
-		ID: i.ID, Number: i.InvoiceNumber, CustomerName: i.CustomerName, Date: i.InvoiceDate,
+		ID: i.ID, CustomerID: i.CustomerID, Number: i.InvoiceNumber, CustomerName: i.CustomerName, Date: i.InvoiceDate,
 		Subtotal: i.Subtotal, Discount: i.DiscountAmount, AdditionalCost: i.AdditionalCost, Rounding: i.RoundingAmount, Total: i.TotalAmount,
 		TaxBase: i.TaxBase, DPPOtherValue: i.DPPOtherValue, VATRate: i.VATRate, VATAmt: i.VATAmount, VATOtherValueBase: i.VATOtherValueBase,
 	}
@@ -172,6 +172,17 @@ func (r *sourceReader) CustomersByName(ctx context.Context) (map[string]domain.P
 		out[strings.ToLower(strings.TrimSpace(c.Name))] = domain.Party{Name: c.Name, NPWP: c.NPWP, NIK: c.NIK, Address: c.Address, Email: c.Email}
 	}
 	return out, nil
+}
+
+func (r *sourceReader) CustomerByID(ctx context.Context, id uuid.UUID) (*domain.Party, error) {
+	var c customerDomain.Customer
+	if err := tenantctx.Scope(ctx, r.db.WithContext(ctx)).Where("id = ?", id).First(&c).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &domain.Party{Name: c.Name, NPWP: c.NPWP, NIK: c.NIK, Address: c.Address, Email: c.Email}, nil
 }
 
 func (r *sourceReader) Supplier(ctx context.Context, id uuid.UUID) (*domain.Party, error) {

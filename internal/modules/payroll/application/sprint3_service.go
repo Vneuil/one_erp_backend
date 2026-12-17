@@ -17,6 +17,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/shared/actor"
 	"github.com/divinecoid/one-backend/internal/shared/attachment"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/divinecoid/one-backend/internal/shared/taxid"
 	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
 )
@@ -47,6 +48,7 @@ type EmployeeCompensationDTO struct {
 	IsAttendanceDeductionExempt bool                       `json:"isAttendanceDeductionExempt"`
 	PTKPStatus                  string                     `json:"ptkpStatus"`
 	HasNPWP                     bool                       `json:"hasNpwp"`
+	NPWP                        string                     `json:"npwp,omitempty"`
 	BankName                    string                     `json:"bankName,omitempty"`
 	BankAccountNumber           string                     `json:"bankAccountNumber,omitempty"`
 	Allowances                  []domain.EmployeeAllowance `json:"allowances"`
@@ -59,6 +61,7 @@ type UpdateEmployeeCompensationDTO struct {
 	IsAttendanceDeductionExempt bool                     `json:"isAttendanceDeductionExempt"`
 	PTKPStatus                  string                   `json:"ptkpStatus"`
 	HasNPWP                     *bool                    `json:"hasNpwp"`
+	NPWP                        *string                  `json:"npwp"`
 	BankName                    string                   `json:"bankName"`
 	BankAccountNumber           string                   `json:"bankAccountNumber"`
 	Allowances                  []EmployeeAllowanceInput `json:"allowances"`
@@ -242,6 +245,7 @@ func (s *Sprint3PayrollService) ListEmployeeCompensation(ctx context.Context) ([
 			IsAttendanceDeductionExempt: e.IsAttendanceDeductionExempt,
 			PTKPStatus:                  e.PTKPStatus,
 			HasNPWP:                     !e.NoNPWP,
+			NPWP:                        e.NPWP,
 			BankName:                    e.BankName,
 			BankAccountNumber:           e.BankAccountNumber,
 			Allowances:                  items,
@@ -269,6 +273,16 @@ func (s *Sprint3PayrollService) UpdateEmployeeCompensation(ctx context.Context, 
 	}
 	if ptkp, ok := NormalizePTKPStatus(dto.PTKPStatus); ok {
 		emp.PTKPStatus = ptkp
+	}
+	if dto.NPWP != nil {
+		normNPWP, err := taxid.NPWP(*dto.NPWP)
+		if err != nil {
+			return nil, err
+		}
+		emp.NPWP = normNPWP
+		if normNPWP != "" && dto.HasNPWP == nil {
+			emp.NoNPWP = false
+		}
 	}
 	if dto.HasNPWP != nil {
 		emp.NoNPWP = !*dto.HasNPWP
@@ -344,6 +358,7 @@ func (s *Sprint3PayrollService) UpdateEmployeeCompensation(ctx context.Context, 
 		IsAttendanceDeductionExempt: emp.IsAttendanceDeductionExempt,
 		PTKPStatus:                  emp.PTKPStatus,
 		HasNPWP:                     !emp.NoNPWP,
+		NPWP:                        emp.NPWP,
 		BankName:                    emp.BankName,
 		BankAccountNumber:           emp.BankAccountNumber,
 		Allowances:                  saved,

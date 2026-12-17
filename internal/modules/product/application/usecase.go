@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/product/domain"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
@@ -524,13 +525,30 @@ func (uc *productUseCase) SeedInitialData(ctx context.Context) error {
 }
 
 var defaultCertifications = []domain.Certification{
-	{Code: "EU", Name: "EU Organic", Description: "Standar Sertifikasi Organik Uni Eropa (European Union Organic Regulations)"},
-	{Code: "USDA", Name: "USDA Organic", Description: "National Organic Program (NOP) Departemen Pertanian Amerika Serikat"},
-	{Code: "COR", Name: "Canada Organic Regime (COR)", Description: "Standar Sertifikasi Pangan Organik Kanada"},
-	{Code: "SNI", Name: "SNI Organik & Mutu", Description: "Standar Nasional Indonesia untuk Pangan dan Produk Industri"},
-	{Code: "Fairtrade", Name: "Fairtrade International", Description: "Sertifikasi Perdagangan Berkeadilan untuk Petani & Pekerja"},
-	{Code: "Halal", Name: "Halal (BPJPH / MUI)", Description: "Sertifikasi Halal Resmi Republik Indonesia"},
-	{Code: "Kosher", Name: "Kosher Certification", Description: "Sertifikasi Standar Pangan Kosher Internasional"},
+	{Code: "EU", Name: "EU Organic", Description: "Standar Sertifikasi Organik Uni Eropa (European Union Organic Regulations)", IsActive: true},
+	{Code: "USDA", Name: "USDA Organic", Description: "National Organic Program (NOP) Departemen Pertanian Amerika Serikat", IsActive: true},
+	{Code: "COR", Name: "Canada Organic Regime (COR)", Description: "Standar Sertifikasi Pangan Organik Kanada", IsActive: true},
+	{Code: "SNI", Name: "SNI Organik & Mutu", Description: "Standar Nasional Indonesia untuk Pangan dan Produk Industri", IsActive: true},
+	{Code: "Fairtrade", Name: "Fairtrade International", Description: "Sertifikasi Perdagangan Berkeadilan untuk Petani & Pekerja", IsActive: true},
+	{Code: "Halal", Name: "Halal (BPJPH / MUI)", Description: "Sertifikasi Halal Resmi Republik Indonesia", IsActive: true},
+	{Code: "Kosher", Name: "Kosher Certification", Description: "Sertifikasi Standar Pangan Kosher Internasional", IsActive: true},
+}
+
+func validateCertificationDates(validFrom, validUntil string) error {
+	if validFrom != "" {
+		if _, err := time.Parse("2006-01-02", validFrom); err != nil {
+			return apperrors.NewBadRequest("Format tanggal berlaku mulai harus YYYY-MM-DD")
+		}
+	}
+	if validUntil != "" {
+		if _, err := time.Parse("2006-01-02", validUntil); err != nil {
+			return apperrors.NewBadRequest("Format tanggal berakhir masa berlaku harus YYYY-MM-DD")
+		}
+	}
+	if validFrom != "" && validUntil != "" && validUntil < validFrom {
+		return apperrors.NewBadRequest("Tanggal berakhir masa berlaku tidak boleh lebih awal dari tanggal mulai")
+	}
+	return nil
 }
 
 func (uc *productUseCase) ListCertifications(ctx context.Context) ([]CertificationResponseDTO, error) {
@@ -557,6 +575,11 @@ func (uc *productUseCase) CreateCertification(ctx context.Context, dto CreateCer
 	if code == "" || name == "" {
 		return nil, apperrors.NewBadRequest("Certification code and name are required")
 	}
+	validFrom := strings.TrimSpace(dto.ValidFrom)
+	validUntil := strings.TrimSpace(dto.ValidUntil)
+	if err := validateCertificationDates(validFrom, validUntil); err != nil {
+		return nil, err
+	}
 	existing, err := uc.repo.GetCertificationByCode(ctx, code)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to check existing certification")
@@ -564,17 +587,25 @@ func (uc *productUseCase) CreateCertification(ctx context.Context, dto CreateCer
 	if existing != nil {
 		return nil, apperrors.NewConflict("Certification with this code already exists")
 	}
+	isActive := true
+	if dto.IsActive != nil {
+		isActive = *dto.IsActive
+	}
 	c := &domain.Certification{
 		Code:           code,
 		Name:           name,
 		Description:    strings.TrimSpace(dto.Description),
 		Attachment:     strings.TrimSpace(dto.Attachment),
 		AttachmentName: strings.TrimSpace(dto.AttachmentName),
+		IsActive:       isActive,
+		ValidFrom:      validFrom,
+		ValidUntil:     validUntil,
 	}
 	if err := uc.repo.CreateCertification(ctx, c); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to create certification")
 	}
-	return &CertificationResponseDTO{ID: c.ID, Code: c.Code, Name: c.Name, Description: c.Description, Attachment: c.Attachment, AttachmentName: c.AttachmentName}, nil
+	resp := ToCertificationResponse(c)
+	return &resp, nil
 }
 
 func (uc *productUseCase) UpdateCertification(ctx context.Context, id uuid.UUID, dto UpdateCertificationDTO) (*CertificationResponseDTO, error) {
@@ -615,10 +646,23 @@ func (uc *productUseCase) UpdateCertification(ctx context.Context, id uuid.UUID,
 	if dto.AttachmentName != nil {
 		c.AttachmentName = strings.TrimSpace(*dto.AttachmentName)
 	}
+	if dto.IsActive != nil {
+		c.IsActive = *dto.IsActive
+	}
+	if dto.ValidFrom != nil {
+		c.ValidFrom = strings.TrimSpace(*dto.ValidFrom)
+	}
+	if dto.ValidUntil != nil {
+		c.ValidUntil = strings.TrimSpace(*dto.ValidUntil)
+	}
+	if err := validateCertificationDates(c.ValidFrom, c.ValidUntil); err != nil {
+		return nil, err
+	}
 	if err := uc.repo.UpdateCertification(ctx, c); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update certification")
 	}
-	return &CertificationResponseDTO{ID: c.ID, Code: c.Code, Name: c.Name, Description: c.Description, Attachment: c.Attachment, AttachmentName: c.AttachmentName}, nil
+	resp := ToCertificationResponse(c)
+	return &resp, nil
 }
 
 func (uc *productUseCase) DeleteCertification(ctx context.Context, id uuid.UUID) error {

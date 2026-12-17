@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"github.com/google/uuid"
 	"log"
 	"log/slog"
@@ -25,6 +26,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/collaboration"
 	"github.com/divinecoid/one-backend/internal/modules/commission"
 	"github.com/divinecoid/one-backend/internal/modules/company"
+	companyDomain "github.com/divinecoid/one-backend/internal/modules/company/domain"
 	"github.com/divinecoid/one-backend/internal/modules/contracts"
 	"github.com/divinecoid/one-backend/internal/modules/cooperative"
 	"github.com/divinecoid/one-backend/internal/modules/crm"
@@ -71,6 +73,8 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/support"
 	"github.com/divinecoid/one-backend/internal/modules/systemlogs"
 	"github.com/divinecoid/one-backend/internal/modules/tax"
+	taxDomain "github.com/divinecoid/one-backend/internal/modules/tax/domain"
+	taxInfra "github.com/divinecoid/one-backend/internal/modules/tax/infrastructure"
 	"github.com/divinecoid/one-backend/internal/modules/tenant"
 	tenantInfra "github.com/divinecoid/one-backend/internal/modules/tenant/infrastructure"
 	"github.com/divinecoid/one-backend/internal/modules/user"
@@ -208,7 +212,52 @@ func main() {
 	projecttask.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	projectticket.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	finance.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
-	tax.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
+	taxMod := tax.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
+	companyMod.SetProfileSyncer(func(ctx context.Context, c *companyDomain.Company) {
+		tenantDB, err := tenantManager.GetDB(ctx, c.ID)
+		if err != nil || tenantDB == nil {
+			return
+		}
+		taxRepo := taxInfra.NewTaxRepository(tenantDB)
+		settings, err := taxRepo.GetSettings(ctx)
+		if err != nil {
+			slog.Warn("company->tax npwp sync: failed to load tax settings", "companyId", c.ID, "error", err)
+			return
+		}
+		if settings == nil {
+			if c.TaxID == "" {
+				return
+			}
+			settings = &taxDomain.TaxSettings{
+				TaxpayerName: c.Name,
+				NPWP:         c.TaxID,
+				Address:      c.Address,
+				IsPKP:        false,
+			}
+			settings.ID = uuid.New()
+		} else {
+			settings.NPWP = c.TaxID
+			if settings.TaxpayerName == "" {
+				settings.TaxpayerName = c.Name
+			}
+			if settings.Address == "" {
+				settings.Address = c.Address
+			}
+		}
+		if err := taxRepo.SaveSettings(ctx, settings); err != nil {
+			slog.Warn("company->tax npwp sync: failed to save tax settings", "companyId", c.ID, "error", err)
+		}
+	})
+	taxMod.SetCompanyNPWPSyncer(func(ctx context.Context, companyID uuid.UUID, npwp string) {
+		comp, err := companyMod.Repo.GetByID(ctx, companyID)
+		if err != nil || comp == nil || comp.TaxID == npwp {
+			return
+		}
+		comp.TaxID = npwp
+		if err := companyMod.Repo.Update(ctx, comp); err != nil {
+			slog.Warn("tax->company npwp sync: failed to update company", "companyId", companyID, "error", err)
+		}
+	})
 	inventory.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	procurement.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	banking.NewModule(server.V1, cfg.JWT.Secret, tenantManager)

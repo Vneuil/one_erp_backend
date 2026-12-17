@@ -19,35 +19,47 @@ func Digits(s string) string {
 	return b.String()
 }
 
-// NPWP returns the digits of an NPWP and validates that it has 15 digits (old
-// format) or 16 digits (new format). Empty input is allowed and returns "".
+// NPWP returns the digits of an NPWP and validates that it only contains digits
+// and formatting separators ('.', '-', ' ') and has 15 digits (old format) or
+// 16 digits (new format). Empty input is allowed and returns "".
 func NPWP(s string) (string, error) {
-	d := Digits(s)
 	if strings.TrimSpace(s) == "" {
 		return "", nil
 	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && r != '.' && r != '-' && r != ' ' {
+			return "", apperrors.NewBadRequest("NPWP hanya boleh berisi angka dan pemisah titik/strip/spasi")
+		}
+	}
+	d := Digits(s)
 	if len(d) != 15 && len(d) != 16 {
-		return "", apperrors.NewBadRequest("NPWP must have 15 or 16 digits")
+		return "", apperrors.NewBadRequest("NPWP harus terdiri dari 15 digit (format lama) atau 16 digit (format baru/NIK)")
 	}
 	return d, nil
 }
 
-// NIK returns the digits of a NIK and validates that it has 16 digits.
-// Empty input is allowed and returns "".
+// NIK returns the digits of a NIK and validates that it only contains digits and
+// separators ('-', ' ') and has 16 digits. Empty input is allowed and returns "".
 func NIK(s string) (string, error) {
-	d := Digits(s)
 	if strings.TrimSpace(s) == "" {
 		return "", nil
 	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && r != '-' && r != ' ' {
+			return "", apperrors.NewBadRequest("NIK hanya boleh berisi angka dan pemisah spasi/strip")
+		}
+	}
+	d := Digits(s)
 	if len(d) != 16 {
-		return "", apperrors.NewBadRequest("NIK must have 16 digits")
+		return "", apperrors.NewBadRequest("NIK harus terdiri dari 16 digit angka")
 	}
 	return d, nil
 }
 
-// NPWP16 pads a 15-digit NPWP with a leading 0 to the 16-digit form used by
-// Coretax; 16-digit input is returned as is.
+// NPWP16 strips formatting and pads a 15-digit NPWP with a leading 0 to the
+// 16-digit form used by Coretax; 16-digit input is returned as digits.
 func NPWP16(d string) string {
+	d = Digits(d)
 	if len(d) == 15 {
 		return "0" + d
 	}

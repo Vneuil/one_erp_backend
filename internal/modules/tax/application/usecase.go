@@ -98,7 +98,7 @@ func (uc *taxUseCase) UpdateSettings(ctx context.Context, in SettingsInput) (*do
 		return nil, err
 	}
 	if in.IsPKP && npwp == "" {
-		return nil, apperrors.NewBadRequest("A PKP needs an NPWP")
+		return nil, apperrors.NewBadRequest("Perusahaan PKP wajib memiliki NPWP")
 	}
 	s, err := uc.repo.GetSettings(ctx)
 	if err != nil {
@@ -280,10 +280,21 @@ func (uc *taxUseCase) CreateFromSalesInvoice(ctx context.Context, in FromSalesIn
 	}
 
 	party := domain.Party{Name: inv.CustomerName}
-	if customers, err := uc.src.CustomersByName(ctx); err != nil {
-		return nil, apperrors.NewInternal(err, "Failed to load customers")
-	} else if c, ok := customers[strings.ToLower(strings.TrimSpace(inv.CustomerName))]; ok {
-		party = c
+	foundCustomer := false
+	if inv.CustomerID != nil {
+		if c, err := uc.src.CustomerByID(ctx, *inv.CustomerID); err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to load customer")
+		} else if c != nil {
+			party = *c
+			foundCustomer = true
+		}
+	}
+	if !foundCustomer {
+		if customers, err := uc.src.CustomersByName(ctx); err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to load customers")
+		} else if c, ok := customers[strings.ToLower(strings.TrimSpace(inv.CustomerName))]; ok {
+			party = c
+		}
 	}
 	srcLines, err := uc.src.SalesInvoiceLines(ctx, inv.ID)
 	if err != nil {

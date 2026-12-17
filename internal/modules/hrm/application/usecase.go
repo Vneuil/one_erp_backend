@@ -9,6 +9,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/hrm/domain"
 	"github.com/divinecoid/one-backend/internal/shared/actor"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/divinecoid/one-backend/internal/shared/taxid"
 	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
 )
@@ -115,6 +116,19 @@ func (uc *hrmUseCase) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO)
 		return nil, apperrors.NewBadRequest("PTKP status must be one of TK/0-TK/3 or K/0-K/3")
 	}
 
+	normNPWP, err := taxid.NPWP(dto.NPWP)
+	if err != nil {
+		return nil, err
+	}
+	normNIK, err := taxid.NIK(dto.NIK)
+	if err != nil {
+		return nil, err
+	}
+	noNPWP := dto.HasNPWP != nil && !*dto.HasNPWP
+	if normNPWP != "" && dto.HasNPWP == nil {
+		noNPWP = false
+	}
+
 	email := strings.TrimSpace(dto.Email)
 	var provisioned *ProvisionedAccountDTO
 	var userID *uuid.UUID
@@ -158,8 +172,9 @@ func (uc *hrmUseCase) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO)
 		WeeklyDailyRate:             dto.WeeklyDailyRate,
 		LeaveQuotaDays:              12,
 		PTKPStatus:                  ptkp,
-		NoNPWP:                      dto.HasNPWP != nil && !*dto.HasNPWP,
-		NIK:                         strings.TrimSpace(dto.NIK),
+		NoNPWP:                      noNPWP,
+		NPWP:                        normNPWP,
+		NIK:                         normNIK,
 		BirthPlace:                  strings.TrimSpace(dto.BirthPlace),
 		BirthDate:                   strings.TrimSpace(dto.BirthDate),
 		Gender:                      strings.TrimSpace(dto.Gender),

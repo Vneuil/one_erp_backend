@@ -59,9 +59,10 @@ func CoretaxRows(sellerNPWP string, invoices []domain.TaxInvoice) [][]string {
 		if t.Revision > 0 {
 			kind = "Pengganti"
 		}
-		buyerID, idType, buyerTKU := t.CounterpartyNIK, "National ID", "000000"
+		buyerID, idType, buyerDocNo, buyerTKU := "0000000000000000", "National ID", t.CounterpartyNIK, "000000"
 		if t.CounterpartyNPWP != "" {
-			buyerID, idType, buyerTKU = taxid.NPWP16(t.CounterpartyNPWP), "TIN", taxid.NPWP16(t.CounterpartyNPWP)+"000000"
+			npwp16 := taxid.NPWP16(t.CounterpartyNPWP)
+			buyerID, idType, buyerDocNo, buyerTKU = npwp16, "TIN", "", npwp16+"000000"
 		}
 		for _, l := range t.Lines {
 			other := ""
@@ -70,7 +71,7 @@ func CoretaxRows(sellerNPWP string, invoices []domain.TaxInvoice) [][]string {
 			}
 			rows = append(rows, []string{
 				fmt.Sprint(i + 1), coretaxDate(t.Date), kind, t.TransactionCode, t.Notes, "", t.SourceReference, "",
-				sellerTKU, buyerID, idType, "IDN", "", t.CounterpartyName, t.CounterpartyAddress, t.CounterpartyEmail, buyerTKU,
+				sellerTKU, buyerID, idType, "IDN", buyerDocNo, t.CounterpartyName, t.CounterpartyAddress, t.CounterpartyEmail, buyerTKU,
 				"A", coretaxNoGoodsCode, l.Description, coretaxUnitPiece, money(l.UnitPrice), money(l.Quantity), "0.00",
 				money(l.TaxBase), other, money(t.VATRate), money(l.VATAmount), "0.00", "0.00",
 			})

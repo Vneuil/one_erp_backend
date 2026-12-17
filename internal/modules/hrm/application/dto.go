@@ -34,6 +34,7 @@ type CreateEmployeeDTO struct {
 	// PTKPStatus (TK/0..TK/3, K/0..K/3) defaults to TK/0; HasNPWP defaults to true.
 	PTKPStatus string `json:"ptkpStatus"`
 	HasNPWP    *bool  `json:"hasNpwp"`
+	NPWP       string `json:"npwp"`
 
 	// Sprint 3 fields
 	NIK                   string   `json:"nik"`
@@ -81,6 +82,7 @@ type EmployeeResponseDTO struct {
 	LeaveBalance   int        `json:"leaveBalance"`
 	PTKPStatus     string     `json:"ptkpStatus"`
 	HasNPWP        bool       `json:"hasNpwp"`
+	NPWP           string     `json:"npwp,omitempty"`
 	ManagerID      *uuid.UUID `json:"managerId,omitempty"`
 	CreatedAt      time.Time  `json:"createdAt"`
 
@@ -227,6 +229,7 @@ func ToEmployeeResponse(e *domain.Employee) *EmployeeResponseDTO {
 		LeaveBalance:          e.LeaveQuotaDays - e.LeaveUsedDays,
 		PTKPStatus:            e.PTKPStatus,
 		HasNPWP:               !e.NoNPWP,
+		NPWP:                  e.NPWP,
 		ManagerID:             e.ManagerID,
 		CreatedAt:             e.CreatedAt,
 		NIK:                   e.NIK,

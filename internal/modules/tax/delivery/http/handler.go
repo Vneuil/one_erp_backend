@@ -14,9 +14,15 @@ import (
 	"github.com/google/uuid"
 )
 
-type Handler struct{}
+type Handler struct {
+	onCompanyNPWPSync func(ctx context.Context, companyID uuid.UUID, npwp string)
+}
 
 func NewHandler() *Handler { return &Handler{} }
+
+func (h *Handler) SetCompanyNPWPSyncer(fn func(ctx context.Context, companyID uuid.UUID, npwp string)) {
+	h.onCompanyNPWPSync = fn
+}
 
 func parseID(c *fiber.Ctx) (uuid.UUID, error) {
 	id, err := uuid.Parse(c.Params("id"))
@@ -73,9 +79,20 @@ func (h *Handler) UpdateSettings(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	return call(h, c, "Tax settings saved", func(uc application.TaxUseCase, ctx context.Context) (*domain.TaxSettings, error) {
-		return uc.UpdateSettings(ctx, in)
-	})
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	s, err := uc.UpdateSettings(h.ctx(c), in)
+	if err != nil {
+		return err
+	}
+	if h.onCompanyNPWPSync != nil {
+		if claims := middleware.CurrentUser(c); claims != nil && claims.CompanyID != nil {
+			h.onCompanyNPWPSync(c.UserContext(), *claims.CompanyID, s.NPWP)
+		}
+	}
+	return response.OK(c, "Tax settings saved", s)
 }
 
 func (h *Handler) ListSerialRanges(c *fiber.Ctx) error {

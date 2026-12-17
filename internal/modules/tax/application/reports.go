@@ -122,14 +122,24 @@ func (uc *taxUseCase) SalesBook(ctx context.Context, from, to string) (*SalesBoo
 		base := invoiceTaxBase(inv)
 		row := SalesBookRow{InvoiceID: inv.ID, Date: inv.Date, InvoiceNumber: inv.Number, CustomerName: inv.CustomerName,
 			Gross: round2(base + inv.Discount - inv.AdditionalCost), Discount: inv.Discount, TaxBase: base, VATAmount: inv.VATAmt, Total: inv.Total}
-		if c, ok := customers[strings.ToLower(strings.TrimSpace(inv.CustomerName))]; ok {
-			row.CustomerNPWP, row.CustomerNIK = c.NPWP, c.NIK
+		if inv.CustomerID != nil {
+			if c, err := uc.src.CustomerByID(ctx, *inv.CustomerID); err == nil && c != nil {
+				row.CustomerNPWP, row.CustomerNIK = c.NPWP, c.NIK
+			}
+		}
+		if row.CustomerNPWP == "" && row.CustomerNIK == "" {
+			if c, ok := customers[strings.ToLower(strings.TrimSpace(inv.CustomerName))]; ok {
+				row.CustomerNPWP, row.CustomerNIK = c.NPWP, c.NIK
+			}
 		}
 		if f, ok := bySource[inv.ID]; ok {
 			id := f.ID
 			row.TaxInvoiceID, row.TaxInvoiceNo, row.TaxNumber, row.TaxInvoiceStat = &id, f.Number, f.TaxNumber, f.Status
 			if f.CounterpartyNPWP != "" {
 				row.CustomerNPWP = f.CounterpartyNPWP
+			}
+			if f.CounterpartyNIK != "" {
+				row.CustomerNIK = f.CounterpartyNIK
 			}
 		}
 		if inv.VATAmt > 0 && row.TaxInvoiceStat != domain.StatusIssued {

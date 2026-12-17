@@ -124,7 +124,7 @@ func (r *taxRepository) ListTaxInvoices(ctx context.Context, f domain.InvoiceFil
 	}
 	if s := strings.TrimSpace(f.Search); s != "" {
 		p := "%" + s + "%"
-		db = db.Where("number ILIKE ? OR tax_number ILIKE ? OR counterparty_name ILIKE ? OR source_reference ILIKE ?", p, p, p, p)
+		db = db.Where("number ILIKE ? OR tax_number ILIKE ? OR counterparty_name ILIKE ? OR counterparty_npwp ILIKE ? OR counterparty_nik ILIKE ? OR source_reference ILIKE ?", p, p, p, p, p, p)
 	}
 	err := db.Order("date desc, created_at desc").Find(&out).Error
 	return out, err

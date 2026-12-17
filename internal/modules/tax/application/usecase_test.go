@@ -119,6 +119,7 @@ type memSource struct {
 	purchases     map[uuid.UUID]domain.PurchaseInvoiceRef
 	lines         map[uuid.UUID][]domain.SourceLine
 	customers     map[string]domain.Party
+	customersByID map[uuid.UUID]domain.Party
 	retOut, retIn []domain.ReturnVATRef
 	pos           map[uuid.UUID]domain.POSSaleRef
 	suppliers     map[uuid.UUID]domain.Party
@@ -177,6 +178,12 @@ func (s *memSource) ReturnVATBetween(context.Context, string, string) (out, in [
 }
 func (s *memSource) CustomersByName(context.Context) (map[string]domain.Party, error) {
 	return s.customers, nil
+}
+func (s *memSource) CustomerByID(_ context.Context, id uuid.UUID) (*domain.Party, error) {
+	if v, ok := s.customersByID[id]; ok {
+		return &v, nil
+	}
+	return nil, nil
 }
 func (s *memSource) Supplier(_ context.Context, id uuid.UUID) (*domain.Party, error) {
 	if v, ok := s.suppliers[id]; ok {
@@ -504,5 +511,54 @@ func TestCoretaxXMLStructureAndRounding(t *testing.T) {
 	var parsed struct{}
 	if err := xml.Unmarshal(b, &parsed); err != nil {
 		t.Fatalf("not well-formed: %v", err)
+	}
+}
+
+func TestTaxCustomerByIDAndCoretaxNIKRows(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	custID := uuid.New()
+	f.src.customersByID = map[uuid.UUID]domain.Party{
+		custID: {Name: "PT Nama Baru", NPWP: "0111222233334444", NIK: "3171000011112222", Address: "Jl. Baru"},
+	}
+	invID := uuid.New()
+	f.src.sales[invID] = domain.SalesInvoiceRef{
+		ID: invID, CustomerID: &custID, Number: "INV-RENAME", CustomerName: "PT Nama Lama", Date: "2026-03-12",
+		Subtotal: 500_000, Total: 555_000, TaxBase: 500_000, VATRate: 11, VATAmt: 55_000,
+	}
+
+	d, err := f.uc.CreateFromSalesInvoice(ctx, FromSalesInput{SalesInvoiceID: invID})
+	if err != nil {
+		t.Fatalf("CreateFromSalesInvoice with CustomerID failed: %v", err)
+	}
+	if d.CounterpartyNPWP != "0111222233334444" || d.CounterpartyNIK != "3171000011112222" {
+		t.Fatalf("expected customer lookup by ID, got NPWP=%q NIK=%q", d.CounterpartyNPWP, d.CounterpartyNIK)
+	}
+
+	book, err := f.uc.SalesBook(ctx, "2026-03-01", "2026-03-31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, r := range book.Rows {
+		if r.InvoiceID == invID {
+			found = true
+			if r.CustomerNIK != "3171000011112222" || r.CustomerNPWP != "0111222233334444" {
+				t.Fatalf("SalesBook failed to carry NIK/NPWP: %+v", r)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("renamed invoice missing from SalesBook")
+	}
+
+	nikOnly := domain.TaxInvoice{
+		Date: "2026-03-10", TransactionCode: "04", VATRate: 11, SourceReference: "POS-1",
+		CounterpartyName: "Budi", CounterpartyNIK: "3171234567890001",
+		Lines: []domain.TaxInvoiceLine{{Description: "Barang", Quantity: 1, UnitPrice: 100, TaxBase: 100, VATAmount: 11}},
+	}
+	rows := CoretaxRows("0123456789012000", []domain.TaxInvoice{nikOnly})
+	if len(rows) != 1 || rows[0][9] != "0000000000000000" || rows[0][10] != "National ID" || rows[0][12] != "3171234567890001" {
+		t.Fatalf("unexpected NIK-only Coretax row: %+v", rows)
 	}
 }

@@ -58,7 +58,7 @@ func (r *supplierRepository) List(ctx context.Context, query types.PaginationQue
 
 	if query.Search != "" {
 		searchPattern := fmt.Sprintf("%%%s%%", query.Search)
-		db = db.Where("name ILIKE ? OR code ILIKE ? OR contact_person ILIKE ?", searchPattern, searchPattern, searchPattern)
+		db = db.Where("name ILIKE ? OR code ILIKE ? OR contact_person ILIKE ? OR npwp ILIKE ? OR nik ILIKE ?", searchPattern, searchPattern, searchPattern, searchPattern, searchPattern)
 	}
 
 	if err := db.Count(&total).Error; err != nil {

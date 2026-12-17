@@ -194,6 +194,9 @@ type CreateCertificationDTO struct {
 	Description    string `json:"description,omitempty"`
 	Attachment     string `json:"attachment,omitempty"`
 	AttachmentName string `json:"attachmentName,omitempty"`
+	IsActive       *bool  `json:"isActive,omitempty"`
+	ValidFrom      string `json:"validFrom,omitempty"`
+	ValidUntil     string `json:"validUntil,omitempty"`
 }
 
 type UpdateCertificationDTO struct {
@@ -202,28 +205,66 @@ type UpdateCertificationDTO struct {
 	Description    *string `json:"description,omitempty"`
 	Attachment     *string `json:"attachment,omitempty"`
 	AttachmentName *string `json:"attachmentName,omitempty"`
+	IsActive       *bool   `json:"isActive,omitempty"`
+	ValidFrom      *string `json:"validFrom,omitempty"`
+	ValidUntil     *string `json:"validUntil,omitempty"`
 }
 
 type CertificationResponseDTO struct {
-	ID             uuid.UUID `json:"id"`
-	Code           string    `json:"code"`
-	Name           string    `json:"name"`
-	Description    string    `json:"description,omitempty"`
-	Attachment     string    `json:"attachment,omitempty"`
-	AttachmentName string    `json:"attachmentName,omitempty"`
+	ID              uuid.UUID `json:"id"`
+	Code            string    `json:"code"`
+	Name            string    `json:"name"`
+	Description     string    `json:"description,omitempty"`
+	Attachment      string    `json:"attachment,omitempty"`
+	AttachmentName  string    `json:"attachmentName,omitempty"`
+	IsActive        bool      `json:"isActive"`
+	ValidFrom       string    `json:"validFrom,omitempty"`
+	ValidUntil      string    `json:"validUntil,omitempty"`
+	EffectiveStatus string    `json:"effectiveStatus"`
+}
+
+func ComputeCertificationEffectiveStatus(isActive bool, validFrom, validUntil string, now time.Time) string {
+	if !isActive {
+		return "inactive"
+	}
+	today := now.Format("2006-01-02")
+	if validUntil != "" && validUntil < today {
+		return "expired"
+	}
+	if validFrom != "" && validFrom > today {
+		return "not_yet_valid"
+	}
+	if validUntil != "" {
+		soonThreshold := now.AddDate(0, 0, 30).Format("2006-01-02")
+		if validUntil <= soonThreshold {
+			return "expiring_soon"
+		}
+	}
+	return "active"
+}
+
+func ToCertificationResponse(c *domain.Certification) CertificationResponseDTO {
+	if c == nil {
+		return CertificationResponseDTO{}
+	}
+	return CertificationResponseDTO{
+		ID:              c.ID,
+		Code:            c.Code,
+		Name:            c.Name,
+		Description:     c.Description,
+		Attachment:      c.Attachment,
+		AttachmentName:  c.AttachmentName,
+		IsActive:        c.IsActive,
+		ValidFrom:       c.ValidFrom,
+		ValidUntil:      c.ValidUntil,
+		EffectiveStatus: ComputeCertificationEffectiveStatus(c.IsActive, c.ValidFrom, c.ValidUntil, time.Now()),
+	}
 }
 
 func ToCertificationResponseList(items []domain.Certification) []CertificationResponseDTO {
 	result := make([]CertificationResponseDTO, len(items))
-	for i, c := range items {
-		result[i] = CertificationResponseDTO{
-			ID:             c.ID,
-			Code:           c.Code,
-			Name:           c.Name,
-			Description:    c.Description,
-			Attachment:     c.Attachment,
-			AttachmentName: c.AttachmentName,
-		}
+	for i := range items {
+		result[i] = ToCertificationResponse(&items[i])
 	}
 	return result
 }

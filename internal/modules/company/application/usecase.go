@@ -18,15 +18,21 @@ type CompanyUseCase interface {
 	Update(ctx context.Context, id uuid.UUID, dto UpdateCompanyDTO) (*domain.Company, error)
 	SetLogoKey(ctx context.Context, id uuid.UUID, key string) (*domain.Company, error)
 	SetSignatureKey(ctx context.Context, id uuid.UUID, key string) (*domain.Company, error)
+	SetProfileSyncer(fn func(ctx context.Context, c *domain.Company))
 	Delete(ctx context.Context, id uuid.UUID) error
 }
 
 type companyUseCase struct {
-	repo domain.CompanyRepository
+	repo   domain.CompanyRepository
+	onSync func(ctx context.Context, c *domain.Company)
 }
 
 func NewCompanyUseCase(repo domain.CompanyRepository) CompanyUseCase {
 	return &companyUseCase{repo: repo}
+}
+
+func (uc *companyUseCase) SetProfileSyncer(fn func(ctx context.Context, c *domain.Company)) {
+	uc.onSync = fn
 }
 
 func parseOptionalUUID(raw *string) (*uuid.UUID, error) {
@@ -55,9 +61,13 @@ func (uc *companyUseCase) Create(ctx context.Context, dto CreateCompanyDTO) (*do
 	if name == "" {
 		validationErrors["name"] = "Company name is required"
 	}
+	var normalizedTaxID string
 	if trimmedTax := strings.TrimSpace(dto.TaxID); trimmedTax != "" {
-		if _, err := taxid.NPWP(trimmedTax); err != nil {
-			validationErrors["taxId"] = "NPWP harus terdiri dari 15 atau 16 digit angka"
+		d, err := taxid.NPWP(trimmedTax)
+		if err != nil {
+			validationErrors["taxId"] = err.Error()
+		} else {
+			normalizedTaxID = d
 		}
 	}
 	if len(validationErrors) > 0 {
@@ -94,7 +104,7 @@ func (uc *companyUseCase) Create(ctx context.Context, dto CreateCompanyDTO) (*do
 		Province:             strings.TrimSpace(dto.Province),
 		Country:              strings.TrimSpace(dto.Country),
 		PostalCode:           strings.TrimSpace(dto.PostalCode),
-		TaxID:                strings.TrimSpace(dto.TaxID),
+		TaxID:                normalizedTaxID,
 		Currency:             currency,
 		SignerName:           strings.TrimSpace(dto.SignerName),
 		SignerTitle:          strings.TrimSpace(dto.SignerTitle),
@@ -174,13 +184,11 @@ func (uc *companyUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateCo
 		company.PostalCode = strings.TrimSpace(*dto.PostalCode)
 	}
 	if dto.TaxID != nil {
-		trimmedTax := strings.TrimSpace(*dto.TaxID)
-		if trimmedTax != "" {
-			if _, err := taxid.NPWP(trimmedTax); err != nil {
-				return nil, apperrors.NewBadRequest("NPWP harus terdiri dari 15 atau 16 digit angka")
-			}
+		d, err := taxid.NPWP(*dto.TaxID)
+		if err != nil {
+			return nil, err
 		}
-		company.TaxID = trimmedTax
+		company.TaxID = d
 	}
 	if dto.Currency != nil {
 		curr := strings.TrimSpace(strings.ToUpper(*dto.Currency))
@@ -210,6 +218,10 @@ func (uc *companyUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateCo
 
 	if err := uc.repo.Update(ctx, company); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update company")
+	}
+
+	if uc.onSync != nil {
+		uc.onSync(ctx, company)
 	}
 
 	return company, nil

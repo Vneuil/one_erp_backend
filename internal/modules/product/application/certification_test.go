@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/product/domain"
 	"github.com/google/uuid"
@@ -91,5 +92,86 @@ func TestCertificationAttachmentCreateAndUpdate(t *testing.T) {
 	}
 	if updated.Attachment != newAttachment || updated.AttachmentName != newName {
 		t.Fatalf("unexpected updated cert: %+v", updated)
+	}
+}
+
+func TestCertificationStatusAndValidityPeriod(t *testing.T) {
+	repo := newCertRepoStub()
+	uc := NewProductUseCase(repo)
+	ctx := context.Background()
+
+	// 1. Default IsActive = true when omitted
+	created, err := uc.CreateCertification(ctx, CreateCertificationDTO{
+		Code:       "HALAL",
+		Name:       "Halal BPJPH",
+		ValidFrom:  "2026-01-01",
+		ValidUntil: "2099-12-31",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !created.IsActive || created.EffectiveStatus != "active" {
+		t.Fatalf("expected active cert, got isActive=%v status=%s", created.IsActive, created.EffectiveStatus)
+	}
+
+	// 2. Reject invalid date order & invalid format
+	if _, err := uc.CreateCertification(ctx, CreateCertificationDTO{
+		Code:       "BAD1",
+		Name:       "Bad Date Order",
+		ValidFrom:  "2026-10-10",
+		ValidUntil: "2026-10-01",
+	}); err == nil {
+		t.Fatal("expected error when validUntil < validFrom")
+	}
+	if _, err := uc.CreateCertification(ctx, CreateCertificationDTO{
+		Code:      "BAD2",
+		Name:      "Bad Format",
+		ValidFrom: "10-10-2026",
+	}); err == nil {
+		t.Fatal("expected error for non-YYYY-MM-DD date")
+	}
+
+	// 3. Toggle inactive -> active, and clear dates
+	falseVal := false
+	deactivated, err := uc.UpdateCertification(ctx, created.ID, UpdateCertificationDTO{
+		IsActive: &falseVal,
+	})
+	if err != nil {
+		t.Fatalf("failed to deactivate: %v", err)
+	}
+	if deactivated.IsActive || deactivated.EffectiveStatus != "inactive" {
+		t.Fatalf("expected inactive status, got isActive=%v status=%s", deactivated.IsActive, deactivated.EffectiveStatus)
+	}
+
+	trueVal := true
+	empty := ""
+	reactivated, err := uc.UpdateCertification(ctx, created.ID, UpdateCertificationDTO{
+		IsActive:   &trueVal,
+		ValidFrom:  &empty,
+		ValidUntil: &empty,
+	})
+	if err != nil {
+		t.Fatalf("failed to reactivate: %v", err)
+	}
+	if !reactivated.IsActive || reactivated.ValidFrom != "" || reactivated.ValidUntil != "" || reactivated.EffectiveStatus != "active" {
+		t.Fatalf("unexpected reactivated state: %+v", reactivated)
+	}
+
+	// 4. Effective status computation across boundary dates
+	ref := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
+	if s := ComputeCertificationEffectiveStatus(false, "2026-01-01", "2027-01-01", ref); s != "inactive" {
+		t.Fatalf("expected inactive, got %s", s)
+	}
+	if s := ComputeCertificationEffectiveStatus(true, "2025-01-01", "2026-12-16", ref); s != "expired" {
+		t.Fatalf("expected expired, got %s", s)
+	}
+	if s := ComputeCertificationEffectiveStatus(true, "2027-01-01", "2028-01-01", ref); s != "not_yet_valid" {
+		t.Fatalf("expected not_yet_valid, got %s", s)
+	}
+	if s := ComputeCertificationEffectiveStatus(true, "2026-01-01", "2027-01-10", ref); s != "expiring_soon" {
+		t.Fatalf("expected expiring_soon, got %s", s)
+	}
+	if s := ComputeCertificationEffectiveStatus(true, "2026-01-01", "2027-06-01", ref); s != "active" {
+		t.Fatalf("expected active, got %s", s)
 	}
 }

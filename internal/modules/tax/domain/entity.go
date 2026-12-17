@@ -171,6 +171,7 @@ type SourceLine struct {
 // Pajak needs, decoupled from the sales and procurement modules' entities.
 type SalesInvoiceRef struct {
 	ID                                      uuid.UUID
+	CustomerID                              *uuid.UUID
 	Number, CustomerName, Date              string
 	Subtotal, Discount, AdditionalCost      float64
 	Rounding, Total                         float64
@@ -223,5 +224,6 @@ type SourceReader interface {
 	ReturnVATBetween(ctx context.Context, from, to string) (output, input []ReturnVATRef, err error)
 	// CustomersByName returns every customer keyed by lower-cased name.
 	CustomersByName(ctx context.Context) (map[string]Party, error)
+	CustomerByID(ctx context.Context, id uuid.UUID) (*Party, error)
 	Supplier(ctx context.Context, id uuid.UUID) (*Party, error)
 }

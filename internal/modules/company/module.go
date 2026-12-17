@@ -1,6 +1,7 @@
 package company
 
 import (
+	"context"
 	"log/slog"
 
 	"github.com/divinecoid/one-backend/internal/foundation/storage"
@@ -17,6 +18,11 @@ type Module struct {
 	Repo    domain.CompanyRepository
 	UseCase application.CompanyUseCase
 	Handler *http.Handler
+}
+
+// SetProfileSyncer attaches a post-update callback (e.g. syncing TaxID into the tenant's tax_settings).
+func (m *Module) SetProfileSyncer(fn func(ctx context.Context, c *domain.Company)) {
+	m.UseCase.SetProfileSyncer(fn)
 }
 
 // NewModule initializes the company module, auto-migrates domain entities, and registers routes

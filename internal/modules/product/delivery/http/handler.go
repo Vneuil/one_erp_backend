@@ -325,6 +325,15 @@ func (h *Handler) ListCertifications(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	if strings.EqualFold(c.Query("activeOnly"), "true") {
+		filtered := make([]application.CertificationResponseDTO, 0, len(certs))
+		for _, cert := range certs {
+			if cert.IsActive {
+				filtered = append(filtered, cert)
+			}
+		}
+		certs = filtered
+	}
 	return response.OK(c, "Certifications retrieved successfully", certs)
 }
 

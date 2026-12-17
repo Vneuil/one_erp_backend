@@ -34,6 +34,7 @@ type Employee struct {
 	// NoNPWP is stored inverted so the zero value means "has an NPWP", the common case.
 	PTKPStatus string `gorm:"type:varchar(10);not null;default:'TK/0'" json:"ptkpStatus"`
 	NoNPWP     bool   `gorm:"not null;default:false" json:"noNpwp"`
+	NPWP       string `gorm:"type:varchar(20)" json:"npwp,omitempty"`
 
 	// ManagerID is the employee's direct supervisor (the reporting line).
 	ManagerID *uuid.UUID `gorm:"type:uuid;index" json:"managerId,omitempty"`
