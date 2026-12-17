@@ -27,6 +27,8 @@ type CreateProductDTO struct {
 	DimensionHeight float64 `json:"dimensionHeight,omitempty"`
 	PackagingType   string  `json:"packagingType,omitempty"`
 	PackagingSpec   string  `json:"packagingSpec,omitempty"`
+	HSCode          string  `json:"hsCode,omitempty"`
+	CountryOfOrigin string  `json:"countryOfOrigin,omitempty"`
 	Remarks         string  `json:"remarks,omitempty"`
 	// VariantOf/VariantLabel make this product a variant of another.
 	VariantOf    *uuid.UUID `json:"variantOf,omitempty"`
@@ -53,6 +55,8 @@ type UpdateProductDTO struct {
 	DimensionHeight *float64 `json:"dimensionHeight,omitempty"`
 	PackagingType   *string  `json:"packagingType,omitempty"`
 	PackagingSpec   *string  `json:"packagingSpec,omitempty"`
+	HSCode          *string  `json:"hsCode,omitempty"`
+	CountryOfOrigin *string  `json:"countryOfOrigin,omitempty"`
 	Remarks         *string  `json:"remarks,omitempty"`
 	// VariantOf: send the base product id to make this a variant; send the nil
 	// uuid (all zeros) to turn a variant back into an ordinary product.
@@ -81,6 +85,8 @@ type ProductResponseDTO struct {
 	DimensionHeight      float64    `json:"dimensionHeight,omitempty"`
 	PackagingType        string     `json:"packagingType,omitempty"`
 	PackagingSpec        string     `json:"packagingSpec,omitempty"`
+	HSCode               string     `json:"hsCode,omitempty"`
+	CountryOfOrigin      string     `json:"countryOfOrigin,omitempty"`
 	Remarks              string     `json:"remarks,omitempty"`
 	IsBelowSafetyStock   bool       `json:"isBelowSafetyStock"`
 	VariantOf            *uuid.UUID `json:"variantOf,omitempty"`
@@ -116,6 +122,8 @@ func ToProductResponse(p *domain.Product) *ProductResponseDTO {
 		DimensionHeight:      p.DimensionHeight,
 		PackagingType:        p.PackagingType,
 		PackagingSpec:        p.PackagingSpec,
+		HSCode:               p.HSCode,
+		CountryOfOrigin:      p.CountryOfOrigin,
 		Remarks:              p.Remarks,
 		IsBelowSafetyStock:   p.SafetyStock > 0 && p.Stock < p.SafetyStock,
 		VariantOf:            p.VariantOf,

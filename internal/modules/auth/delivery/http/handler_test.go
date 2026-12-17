@@ -37,7 +37,7 @@ func setupAuthTestApp(t *testing.T) (*foundationHttp.Server, *config.Config) {
 	}
 
 	server := foundationHttp.NewServer(cfg, db)
-	companyMod := company.NewModule(db, server.V1)
+	companyMod := company.NewModule(db, server.V1, cfg.JWT.Secret, nil)
 	userMod := user.NewModule(db, server.V1, cfg.JWT.Secret)
 	rbacMod := rbac.NewModule(db, server.V1, cfg.JWT.Secret)
 	tenantRegistryRepo := tenantInfra.NewTenantDatabaseRepository(db)

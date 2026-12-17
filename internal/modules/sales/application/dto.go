@@ -479,7 +479,9 @@ type CreateInvoiceDTO struct {
 	// SalesOrderID is optional - when supplied it must reference a real
 	// Sales Order, but an invoice can still be created without one so
 	// existing callers/invoices keep working unchanged.
-	SalesOrderID *uuid.UUID `json:"salesOrderId,omitempty"`
+	SalesOrderID  *uuid.UUID `json:"salesOrderId,omitempty"`
+	BankAccountID *uuid.UUID `json:"bankAccountId,omitempty"`
+	Notes         string     `json:"notes,omitempty"`
 }
 
 type RecordSalesPaymentDTO struct {
@@ -543,6 +545,8 @@ type InvoiceResponseDTO struct {
 	Outstanding       float64    `json:"outstanding"`
 	Status            string     `json:"status"`
 	SalesOrderID      *uuid.UUID `json:"salesOrderId,omitempty"`
+	BankAccountID     *uuid.UUID `json:"bankAccountId,omitempty"`
+	Notes             string     `json:"notes,omitempty"`
 	CreatedAt         time.Time  `json:"createdAt"`
 }
 
@@ -570,7 +574,7 @@ func ToInvoiceResponse(inv *domain.Invoice) *InvoiceResponseDTO {
 		Subtotal: inv.Subtotal, DiscountAmount: inv.DiscountAmount, AdditionalCost: inv.AdditionalCost, RoundingAmount: inv.RoundingAmount,
 		TaxBase: inv.TaxBase, DPPOtherValue: inv.DPPOtherValue, VATRate: inv.VATRate, VATOtherValueBase: inv.VATOtherValueBase, VATAmount: inv.VATAmount,
 		PaidAmount: inv.PaidAmount, CreditedAmount: inv.CreditedAmount, Outstanding: inv.TotalAmount - inv.CreditedAmount - inv.PaidAmount,
-		Status: inv.Status, SalesOrderID: inv.SalesOrderID, CreatedAt: inv.CreatedAt,
+		Status: inv.Status, SalesOrderID: inv.SalesOrderID, BankAccountID: inv.BankAccountID, Notes: inv.Notes, CreatedAt: inv.CreatedAt,
 	}
 }
 

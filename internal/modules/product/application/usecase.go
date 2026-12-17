@@ -115,6 +115,8 @@ func (uc *productUseCase) Create(ctx context.Context, dto CreateProductDTO) (*Pr
 		DimensionHeight: dto.DimensionHeight,
 		PackagingType:   strings.TrimSpace(dto.PackagingType),
 		PackagingSpec:   strings.TrimSpace(dto.PackagingSpec),
+		HSCode:          strings.TrimSpace(dto.HSCode),
+		CountryOfOrigin: strings.TrimSpace(dto.CountryOfOrigin),
 		Remarks:         strings.TrimSpace(dto.Remarks),
 	}
 
@@ -241,6 +243,12 @@ func (uc *productUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdatePr
 	}
 	if dto.PackagingSpec != nil {
 		product.PackagingSpec = strings.TrimSpace(*dto.PackagingSpec)
+	}
+	if dto.HSCode != nil {
+		product.HSCode = strings.TrimSpace(*dto.HSCode)
+	}
+	if dto.CountryOfOrigin != nil {
+		product.CountryOfOrigin = strings.TrimSpace(*dto.CountryOfOrigin)
 	}
 	if dto.Remarks != nil {
 		product.Remarks = strings.TrimSpace(*dto.Remarks)

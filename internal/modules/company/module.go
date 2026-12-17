@@ -3,6 +3,7 @@ package company
 import (
 	"log/slog"
 
+	"github.com/divinecoid/one-backend/internal/foundation/storage"
 	"github.com/divinecoid/one-backend/internal/modules/company/application"
 	"github.com/divinecoid/one-backend/internal/modules/company/delivery/http"
 	"github.com/divinecoid/one-backend/internal/modules/company/domain"
@@ -19,7 +20,7 @@ type Module struct {
 }
 
 // NewModule initializes the company module, auto-migrates domain entities, and registers routes
-func NewModule(db *gorm.DB, router fiber.Router) *Module {
+func NewModule(db *gorm.DB, router fiber.Router, jwtSecret string, store storage.Storage) *Module {
 	// Auto-migrate company table
 	if err := db.AutoMigrate(&domain.Company{}); err != nil {
 		slog.Error("failed to migrate company schema", "error", err)
@@ -27,9 +28,9 @@ func NewModule(db *gorm.DB, router fiber.Router) *Module {
 
 	repo := infrastructure.NewCompanyRepository(db)
 	uc := application.NewCompanyUseCase(repo)
-	handler := http.NewHandler(uc)
+	handler := http.NewHandler(uc, store)
 
-	handler.RegisterRoutes(router)
+	handler.RegisterRoutes(router, jwtSecret)
 
 	slog.Info("company module initialized")
 

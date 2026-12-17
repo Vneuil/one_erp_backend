@@ -39,6 +39,21 @@ func (r *tradeInvoiceRepository) Update(ctx context.Context, t *domain.TradeInvo
 	return r.db.WithContext(ctx).Omit("Lines").Save(t).Error
 }
 
+func (r *tradeInvoiceRepository) ReplaceLines(ctx context.Context, tradeInvoiceID uuid.UUID, lines []domain.TradeInvoiceLine) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("trade_invoice_id = ?", tradeInvoiceID).Delete(&domain.TradeInvoiceLine{}).Error; err != nil {
+			return err
+		}
+		if len(lines) == 0 {
+			return nil
+		}
+		for i := range lines {
+			lines[i].TradeInvoiceID = tradeInvoiceID
+		}
+		return tx.Create(&lines).Error
+	})
+}
+
 func (r *tradeInvoiceRepository) List(ctx context.Context, kind string, query types.PaginationQuery) ([]domain.TradeInvoice, int64, error) {
 	var out []domain.TradeInvoice
 	var total int64

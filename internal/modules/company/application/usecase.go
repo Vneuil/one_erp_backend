@@ -6,6 +6,7 @@ import (
 
 	"github.com/divinecoid/one-backend/internal/modules/company/domain"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/divinecoid/one-backend/internal/shared/taxid"
 	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
 )
@@ -15,6 +16,8 @@ type CompanyUseCase interface {
 	GetByID(ctx context.Context, id uuid.UUID) (*domain.Company, error)
 	List(ctx context.Context, query types.PaginationQuery) ([]domain.Company, types.PaginationMeta, error)
 	Update(ctx context.Context, id uuid.UUID, dto UpdateCompanyDTO) (*domain.Company, error)
+	SetLogoKey(ctx context.Context, id uuid.UUID, key string) (*domain.Company, error)
+	SetSignatureKey(ctx context.Context, id uuid.UUID, key string) (*domain.Company, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 }
 
@@ -24,6 +27,21 @@ type companyUseCase struct {
 
 func NewCompanyUseCase(repo domain.CompanyRepository) CompanyUseCase {
 	return &companyUseCase{repo: repo}
+}
+
+func parseOptionalUUID(raw *string) (*uuid.UUID, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	trimmed := strings.TrimSpace(*raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	id, err := uuid.Parse(trimmed)
+	if err != nil {
+		return nil, apperrors.NewBadRequest("Format ID rekening bank tidak valid")
+	}
+	return &id, nil
 }
 
 func (uc *companyUseCase) Create(ctx context.Context, dto CreateCompanyDTO) (*domain.Company, error) {
@@ -37,8 +55,18 @@ func (uc *companyUseCase) Create(ctx context.Context, dto CreateCompanyDTO) (*do
 	if name == "" {
 		validationErrors["name"] = "Company name is required"
 	}
+	if trimmedTax := strings.TrimSpace(dto.TaxID); trimmedTax != "" {
+		if _, err := taxid.NPWP(trimmedTax); err != nil {
+			validationErrors["taxId"] = "NPWP harus terdiri dari 15 atau 16 digit angka"
+		}
+	}
 	if len(validationErrors) > 0 {
 		return nil, apperrors.NewValidation(validationErrors)
+	}
+
+	defaultBankID, err := parseOptionalUUID(dto.DefaultBankAccountID)
+	if err != nil {
+		return nil, err
 	}
 
 	// Check if company code already exists
@@ -56,14 +84,23 @@ func (uc *companyUseCase) Create(ctx context.Context, dto CreateCompanyDTO) (*do
 	}
 
 	company := &domain.Company{
-		Code:     code,
-		Name:     name,
-		Email:    strings.TrimSpace(dto.Email),
-		Phone:    strings.TrimSpace(dto.Phone),
-		Address:  strings.TrimSpace(dto.Address),
-		TaxID:    strings.TrimSpace(dto.TaxID),
-		Currency: currency,
-		IsActive: true,
+		Code:                 code,
+		Name:                 name,
+		Email:                strings.TrimSpace(dto.Email),
+		Phone:                strings.TrimSpace(dto.Phone),
+		Fax:                  strings.TrimSpace(dto.Fax),
+		Address:              strings.TrimSpace(dto.Address),
+		City:                 strings.TrimSpace(dto.City),
+		Province:             strings.TrimSpace(dto.Province),
+		Country:              strings.TrimSpace(dto.Country),
+		PostalCode:           strings.TrimSpace(dto.PostalCode),
+		TaxID:                strings.TrimSpace(dto.TaxID),
+		Currency:             currency,
+		SignerName:           strings.TrimSpace(dto.SignerName),
+		SignerTitle:          strings.TrimSpace(dto.SignerTitle),
+		DefaultBankAccountID: defaultBankID,
+		DefaultInvoiceNote:   strings.TrimSpace(dto.DefaultInvoiceNote),
+		IsActive:             true,
 	}
 
 	if err := uc.repo.Create(ctx, company); err != nil {
@@ -118,17 +155,54 @@ func (uc *companyUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateCo
 	if dto.Phone != nil {
 		company.Phone = strings.TrimSpace(*dto.Phone)
 	}
+	if dto.Fax != nil {
+		company.Fax = strings.TrimSpace(*dto.Fax)
+	}
 	if dto.Address != nil {
 		company.Address = strings.TrimSpace(*dto.Address)
 	}
+	if dto.City != nil {
+		company.City = strings.TrimSpace(*dto.City)
+	}
+	if dto.Province != nil {
+		company.Province = strings.TrimSpace(*dto.Province)
+	}
+	if dto.Country != nil {
+		company.Country = strings.TrimSpace(*dto.Country)
+	}
+	if dto.PostalCode != nil {
+		company.PostalCode = strings.TrimSpace(*dto.PostalCode)
+	}
 	if dto.TaxID != nil {
-		company.TaxID = strings.TrimSpace(*dto.TaxID)
+		trimmedTax := strings.TrimSpace(*dto.TaxID)
+		if trimmedTax != "" {
+			if _, err := taxid.NPWP(trimmedTax); err != nil {
+				return nil, apperrors.NewBadRequest("NPWP harus terdiri dari 15 atau 16 digit angka")
+			}
+		}
+		company.TaxID = trimmedTax
 	}
 	if dto.Currency != nil {
 		curr := strings.TrimSpace(strings.ToUpper(*dto.Currency))
 		if curr != "" {
 			company.Currency = curr
 		}
+	}
+	if dto.SignerName != nil {
+		company.SignerName = strings.TrimSpace(*dto.SignerName)
+	}
+	if dto.SignerTitle != nil {
+		company.SignerTitle = strings.TrimSpace(*dto.SignerTitle)
+	}
+	if dto.DefaultBankAccountID != nil {
+		bankID, err := parseOptionalUUID(dto.DefaultBankAccountID)
+		if err != nil {
+			return nil, err
+		}
+		company.DefaultBankAccountID = bankID
+	}
+	if dto.DefaultInvoiceNote != nil {
+		company.DefaultInvoiceNote = strings.TrimSpace(*dto.DefaultInvoiceNote)
 	}
 	if dto.IsActive != nil {
 		company.IsActive = *dto.IsActive
@@ -138,6 +212,36 @@ func (uc *companyUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateCo
 		return nil, apperrors.NewInternal(err, "Failed to update company")
 	}
 
+	return company, nil
+}
+
+func (uc *companyUseCase) SetLogoKey(ctx context.Context, id uuid.UUID, key string) (*domain.Company, error) {
+	company, err := uc.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to retrieve company")
+	}
+	if company == nil {
+		return nil, apperrors.NewNotFound("Company not found")
+	}
+	company.LogoKey = strings.TrimSpace(key)
+	if err := uc.repo.Update(ctx, company); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update company logo")
+	}
+	return company, nil
+}
+
+func (uc *companyUseCase) SetSignatureKey(ctx context.Context, id uuid.UUID, key string) (*domain.Company, error) {
+	company, err := uc.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to retrieve company")
+	}
+	if company == nil {
+		return nil, apperrors.NewNotFound("Company not found")
+	}
+	company.SignatureKey = strings.TrimSpace(key)
+	if err := uc.repo.Update(ctx, company); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update company signature")
+	}
 	return company, nil
 }
 

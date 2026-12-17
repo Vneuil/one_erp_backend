@@ -232,7 +232,9 @@ type Invoice struct {
 	// SalesOrderID optionally links this invoice back to the Sales Order it
 	// was billed against. Nil for invoices that predate this field or that
 	// were never tied to a specific order - both remain fully valid.
-	SalesOrderID *uuid.UUID `gorm:"type:uuid;index" json:"salesOrderId,omitempty"`
+	SalesOrderID  *uuid.UUID `gorm:"type:uuid;index" json:"salesOrderId,omitempty"`
+	BankAccountID *uuid.UUID `gorm:"type:uuid;index" json:"bankAccountId,omitempty"`
+	Notes         string     `gorm:"type:text" json:"notes,omitempty"`
 }
 
 func (Invoice) TableName() string {

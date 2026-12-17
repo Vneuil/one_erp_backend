@@ -34,6 +34,8 @@ type Product struct {
 	DimensionHeight float64 `gorm:"type:decimal(10,2);default:0" json:"dimensionHeight,omitempty"`
 	PackagingType   string  `gorm:"type:varchar(50)" json:"packagingType,omitempty"`
 	PackagingSpec   string  `gorm:"type:varchar(100)" json:"packagingSpec,omitempty"`
+	HSCode          string  `gorm:"type:varchar(50)" json:"hsCode,omitempty"`
+	CountryOfOrigin string  `gorm:"type:varchar(100)" json:"countryOfOrigin,omitempty"`
 	Remarks         string  `gorm:"type:text" json:"remarks,omitempty"`
 	// VariantOf points a variant (e.g. "Merah / L") at its base product; nil for
 	// ordinary products. Variants are one level deep and are sold, priced and

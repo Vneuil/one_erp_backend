@@ -20,11 +20,15 @@ import (
 const DefaultTradeVATRate = 11.0
 
 type TradeLineDTO struct {
-	ProductID   *uuid.UUID `json:"productId,omitempty"`
-	Description string     `json:"description"`
-	Unit        string     `json:"unit"`
-	Quantity    float64    `json:"quantity"`
-	UnitPrice   float64    `json:"unitPrice"`
+	ProductID       *uuid.UUID `json:"productId,omitempty"`
+	ItemCode        string     `json:"itemCode,omitempty"`
+	Description     string     `json:"description"`
+	CountryOfOrigin string     `json:"countryOfOrigin,omitempty"`
+	HSCode          string     `json:"hsCode,omitempty"`
+	NetWeightKg     float64    `json:"netWeightKg,omitempty"`
+	Unit            string     `json:"unit"`
+	Quantity        float64    `json:"quantity"`
+	UnitPrice       float64    `json:"unitPrice"`
 }
 
 func (l *TradeLineDTO) UnmarshalJSON(data []byte) error {
@@ -62,18 +66,29 @@ type CreateTradeInvoiceDTO struct {
 	QuotationNumber      string         `json:"quotationNumber,omitempty"`
 	CustomerPOID         *uuid.UUID     `json:"customerPoId,omitempty"`
 	ParentID             *uuid.UUID     `json:"parentId,omitempty"`
+	CustomerID           *uuid.UUID     `json:"customerId,omitempty"`
 	CustomerName         string         `json:"customerName,omitempty"`
+	ContactPerson        string         `json:"contactPerson,omitempty"`
+	ContactPhone         string         `json:"contactPhone,omitempty"`
+	BankAccountID        *uuid.UUID     `json:"bankAccountId,omitempty"`
 	CustomerPONumber     string         `json:"customerPoNumber,omitempty"`
 	CustomerPOAttachment string         `json:"customerPoAttachment,omitempty"`
 	DPPercent            float64        `json:"dpPercent,omitempty"`
 	BillingAddress       string         `json:"billingAddress,omitempty"`
 	ShippingAddress      string         `json:"shippingAddress,omitempty"`
 	Currency             string         `json:"currency,omitempty"`
+	IssueDate            string         `json:"issueDate,omitempty"`
 	PaymentTermID        *uuid.UUID     `json:"paymentTermId,omitempty"`
 	PaymentTerm          string         `json:"paymentTerm,omitempty"`
 	TaxRateID            *uuid.UUID     `json:"taxRateId,omitempty"`
 	VATRate              *float64       `json:"vatRate,omitempty"`
 	Incoterm             string         `json:"incoterm,omitempty"`
+	ShipmentSchedule     string         `json:"shipmentSchedule,omitempty"`
+	PortOfLoading        string         `json:"portOfLoading,omitempty"`
+	Destination          string         `json:"destination,omitempty"`
+	AdditionalCostLabel  string         `json:"additionalCostLabel,omitempty"`
+	AdditionalCost       float64        `json:"additionalCost,omitempty"`
+	GrossWeightKg        float64        `json:"grossWeightKg,omitempty"`
 	Notes                string         `json:"notes,omitempty"`
 	VATExempt            *bool          `json:"vatExempt,omitempty"`
 	Lines                []TradeLineDTO `json:"lines,omitempty"`
@@ -86,6 +101,8 @@ func (dto *CreateTradeInvoiceDTO) UnmarshalJSON(data []byte) error {
 		QuotationID   *string `json:"quotationId,omitempty"`
 		CustomerPOID  *string `json:"customerPoId,omitempty"`
 		ParentID      *string `json:"parentId,omitempty"`
+		CustomerID    *string `json:"customerId,omitempty"`
+		BankAccountID *string `json:"bankAccountId,omitempty"`
 		PaymentTermID *string `json:"paymentTermId,omitempty"`
 		TaxRateID     *string `json:"taxRateId,omitempty"`
 		*Alias
@@ -118,6 +135,12 @@ func (dto *CreateTradeInvoiceDTO) UnmarshalJSON(data []byte) error {
 	if dto.ParentID, err = parseOptionalUUID(aux.ParentID); err != nil {
 		return fmt.Errorf("invalid parentId: %w", err)
 	}
+	if dto.CustomerID, err = parseOptionalUUID(aux.CustomerID); err != nil {
+		return fmt.Errorf("invalid customerId: %w", err)
+	}
+	if dto.BankAccountID, err = parseOptionalUUID(aux.BankAccountID); err != nil {
+		return fmt.Errorf("invalid bankAccountId: %w", err)
+	}
 	if dto.PaymentTermID, err = parseOptionalUUID(aux.PaymentTermID); err != nil {
 		return fmt.Errorf("invalid paymentTermId: %w", err)
 	}
@@ -127,8 +150,86 @@ func (dto *CreateTradeInvoiceDTO) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+type UpdateTradeInvoiceDTO struct {
+	CustomerID          *uuid.UUID     `json:"customerId,omitempty"`
+	CustomerName        *string        `json:"customerName,omitempty"`
+	ContactPerson       *string        `json:"contactPerson,omitempty"`
+	ContactPhone        *string        `json:"contactPhone,omitempty"`
+	BankAccountID       *uuid.UUID     `json:"bankAccountId,omitempty"`
+	ClearBankAccount    bool           `json:"clearBankAccount,omitempty"`
+	CustomerPONumber    *string        `json:"customerPoNumber,omitempty"`
+	DPPercent           *float64       `json:"dpPercent,omitempty"`
+	BillingAddress      *string        `json:"billingAddress,omitempty"`
+	ShippingAddress     *string        `json:"shippingAddress,omitempty"`
+	Currency            *string        `json:"currency,omitempty"`
+	IssueDate           *string        `json:"issueDate,omitempty"`
+	PaymentTermID       *uuid.UUID     `json:"paymentTermId,omitempty"`
+	PaymentTerm         *string        `json:"paymentTerm,omitempty"`
+	TaxRateID           *uuid.UUID     `json:"taxRateId,omitempty"`
+	VATRate             *float64       `json:"vatRate,omitempty"`
+	VATExempt           *bool          `json:"vatExempt,omitempty"`
+	Incoterm            *string        `json:"incoterm,omitempty"`
+	ShipmentSchedule    *string        `json:"shipmentSchedule,omitempty"`
+	PortOfLoading       *string        `json:"portOfLoading,omitempty"`
+	Destination         *string        `json:"destination,omitempty"`
+	AdditionalCostLabel *string        `json:"additionalCostLabel,omitempty"`
+	AdditionalCost      *float64       `json:"additionalCost,omitempty"`
+	GrossWeightKg       *float64       `json:"grossWeightKg,omitempty"`
+	Notes               *string        `json:"notes,omitempty"`
+	Lines               []TradeLineDTO `json:"lines,omitempty"`
+}
+
+func (dto *UpdateTradeInvoiceDTO) UnmarshalJSON(data []byte) error {
+	type Alias UpdateTradeInvoiceDTO
+	aux := struct {
+		CustomerID    *string `json:"customerId,omitempty"`
+		BankAccountID *string `json:"bankAccountId,omitempty"`
+		PaymentTermID *string `json:"paymentTermId,omitempty"`
+		TaxRateID     *string `json:"taxRateId,omitempty"`
+		*Alias
+	}{
+		Alias: (*Alias)(dto),
+	}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	parseOpt := func(s *string) (*uuid.UUID, bool, error) {
+		if s == nil {
+			return nil, false, nil
+		}
+		trimmed := strings.TrimSpace(*s)
+		if trimmed == "" {
+			return nil, true, nil
+		}
+		id, err := uuid.Parse(trimmed)
+		if err != nil {
+			return nil, false, err
+		}
+		return &id, false, nil
+	}
+	var err error
+	if dto.CustomerID, _, err = parseOpt(aux.CustomerID); err != nil {
+		return fmt.Errorf("invalid customerId: %w", err)
+	}
+	var bankCleared bool
+	if dto.BankAccountID, bankCleared, err = parseOpt(aux.BankAccountID); err != nil {
+		return fmt.Errorf("invalid bankAccountId: %w", err)
+	}
+	if bankCleared {
+		dto.ClearBankAccount = true
+	}
+	if dto.PaymentTermID, _, err = parseOpt(aux.PaymentTermID); err != nil {
+		return fmt.Errorf("invalid paymentTermId: %w", err)
+	}
+	if dto.TaxRateID, _, err = parseOpt(aux.TaxRateID); err != nil {
+		return fmt.Errorf("invalid taxRateId: %w", err)
+	}
+	return nil
+}
+
 type TradeInvoiceUseCase interface {
 	Create(ctx context.Context, dto CreateTradeInvoiceDTO) (*domain.TradeInvoice, error)
+	Update(ctx context.Context, id uuid.UUID, dto UpdateTradeInvoiceDTO) (*domain.TradeInvoice, error)
 	Get(ctx context.Context, id uuid.UUID) (*domain.TradeInvoice, error)
 	List(ctx context.Context, kind string, q types.PaginationQuery) ([]domain.TradeInvoice, types.PaginationMeta, error)
 	Issue(ctx context.Context, id uuid.UUID) (*domain.TradeInvoice, error)
@@ -160,10 +261,16 @@ func OrderFromPI(pi *domain.TradeInvoice, dto OrderFromPIDTO) (CreateSalesOrderD
 	}
 	lines := make([]SalesOrderLineDTO, 0, len(pi.Lines))
 	for _, l := range pi.Lines {
+		if l.Quantity <= 0 {
+			continue
+		}
 		if l.ProductID == nil {
 			return CreateSalesOrderDTO{}, apperrors.NewBadRequest("Every PI line must reference a master product before a Sales Order can be created")
 		}
 		lines = append(lines, SalesOrderLineDTO{ProductID: *l.ProductID, Quantity: l.Quantity, UnitPrice: l.UnitPrice})
+	}
+	if len(lines) == 0 {
+		return CreateSalesOrderDTO{}, apperrors.NewBadRequest("At least one line with positive quantity is required to create a Sales Order")
 	}
 	// The PI itself is the outgoing document; keep its number as the reference when
 	// the customer sent no PO number.
@@ -215,11 +322,26 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 		vatRate = *dto.VATRate
 	}
 
+	issueDate := strings.TrimSpace(dto.IssueDate)
+	if issueDate == "" {
+		issueDate = time.Now().Format("2006-01-02")
+	}
+
 	t := &domain.TradeInvoice{
-		Kind: kind, Status: domain.TradeStatusDraft, IssueDate: time.Now().Format("2006-01-02"),
-		CustomerName: strings.TrimSpace(dto.CustomerName), BillingAddr: dto.BillingAddress, ShippingAddr: dto.ShippingAddress,
+		Kind: kind, Status: domain.TradeStatusDraft, IssueDate: issueDate,
+		CustomerID: dto.CustomerID, CustomerName: strings.TrimSpace(dto.CustomerName),
+		ContactPerson: strings.TrimSpace(dto.ContactPerson), ContactPhone: strings.TrimSpace(dto.ContactPhone),
+		BankAccountID: dto.BankAccountID,
+		BillingAddr:   dto.BillingAddress, ShippingAddr: dto.ShippingAddress,
 		Currency: dto.Currency, PaymentTermID: dto.PaymentTermID, PaymentTerm: dto.PaymentTerm,
-		TaxRateID: dto.TaxRateID, Incoterm: dto.Incoterm, Notes: dto.Notes,
+		TaxRateID: dto.TaxRateID, Incoterm: strings.TrimSpace(dto.Incoterm),
+		ShipmentSchedule: strings.TrimSpace(dto.ShipmentSchedule),
+		PortOfLoading:    strings.TrimSpace(dto.PortOfLoading),
+		Destination:      strings.TrimSpace(dto.Destination),
+		AdditionalCostLabel: strings.TrimSpace(dto.AdditionalCostLabel),
+		AdditionalCost:   round2(dto.AdditionalCost),
+		GrossWeightKg:    round2(dto.GrossWeightKg),
+		Notes:            dto.Notes,
 		VATRate:          vatRate,
 		CustomerPONumber: strings.TrimSpace(dto.CustomerPONumber), CustomerPOAttachment: strings.TrimSpace(dto.CustomerPOAttachment),
 		DPPercent:    dto.DPPercent,
@@ -232,6 +354,9 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 	// If direct CustomerPO reference is passed
 	if dto.CustomerPOID != nil {
 		if po, err := uc.sales.GetCustomerPOByID(ctx, *dto.CustomerPOID); err == nil && po != nil {
+			if t.CustomerID == nil {
+				t.CustomerID = po.CustomerID
+			}
 			if t.CustomerPONumber == "" {
 				t.CustomerPONumber = po.PoNumber
 			}
@@ -267,6 +392,9 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 		if o == nil {
 			return nil, apperrors.NewNotFound("Sales order not found")
 		}
+		if t.CustomerID == nil {
+			t.CustomerID = o.CustomerID
+		}
 		if t.CustomerName == "" {
 			t.CustomerName = o.CustomerName
 		}
@@ -294,8 +422,7 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 		}
 		for _, l := range o.Lines {
 			pid := l.ProductID
-			desc, unit := uc.describe(ctx, pid)
-			lines = append(lines, domain.TradeInvoiceLine{ProductID: &pid, Description: desc, Unit: unit, Quantity: l.Quantity, UnitPrice: l.UnitPrice})
+			lines = append(lines, domain.TradeInvoiceLine{ProductID: &pid, Quantity: l.Quantity, UnitPrice: l.UnitPrice})
 		}
 	case dto.QuotationID != nil:
 		q, err := uc.sales.GetQuotationByID(ctx, *dto.QuotationID)
@@ -307,6 +434,9 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 		}
 		t.QuotationID = dto.QuotationID
 		t.QuotationNumber = q.QuotationNumber
+		if t.CustomerID == nil {
+			t.CustomerID = q.CustomerID
+		}
 		if q.CustomerPOID != nil {
 			t.CustomerPOID = q.CustomerPOID
 			t.CustomerPONumber = q.CustomerPONumber
@@ -346,8 +476,21 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 			return nil, apperrors.NewConflict("Issue the proforma invoice before creating a commercial invoice from it")
 		}
 		t.SalesOrderID, t.QuotationID = p.SalesOrderID, p.QuotationID
+		t.ParentNumber = p.Number
+		if t.CustomerID == nil {
+			t.CustomerID = p.CustomerID
+		}
 		if t.CustomerName == "" {
 			t.CustomerName = p.CustomerName
+		}
+		if t.ContactPerson == "" {
+			t.ContactPerson = p.ContactPerson
+		}
+		if t.ContactPhone == "" {
+			t.ContactPhone = p.ContactPhone
+		}
+		if t.BankAccountID == nil {
+			t.BankAccountID = p.BankAccountID
 		}
 		if t.BillingAddr == "" {
 			t.BillingAddr = p.BillingAddr
@@ -361,8 +504,20 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 		if t.PaymentTerm == "" {
 			t.PaymentTerm = p.PaymentTerm
 		}
+		if t.PaymentTermID == nil {
+			t.PaymentTermID = p.PaymentTermID
+		}
 		if t.Incoterm == "" {
 			t.Incoterm = p.Incoterm
+		}
+		if t.ShipmentSchedule == "" {
+			t.ShipmentSchedule = p.ShipmentSchedule
+		}
+		if t.PortOfLoading == "" {
+			t.PortOfLoading = p.PortOfLoading
+		}
+		if t.Destination == "" {
+			t.Destination = p.Destination
 		}
 		t.VATExempt = p.VATExempt
 		if t.TaxRateID == nil {
@@ -381,7 +536,17 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 			t.DPPercent = p.DPPercent
 		}
 		for _, l := range p.Lines {
-			lines = append(lines, domain.TradeInvoiceLine{ProductID: l.ProductID, Description: l.Description, Unit: l.Unit, Quantity: l.Quantity, UnitPrice: l.UnitPrice})
+			lines = append(lines, domain.TradeInvoiceLine{
+				ProductID:       l.ProductID,
+				ItemCode:        l.ItemCode,
+				Description:     l.Description,
+				CountryOfOrigin: l.CountryOfOrigin,
+				HSCode:          l.HSCode,
+				NetWeightKg:     l.NetWeightKg,
+				Unit:            l.Unit,
+				Quantity:        l.Quantity,
+				UnitPrice:       l.UnitPrice,
+			})
 		}
 	}
 	if dto.VATExempt != nil {
@@ -390,7 +555,17 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 	if len(dto.Lines) > 0 {
 		lines = lines[:0]
 		for _, l := range dto.Lines {
-			lines = append(lines, domain.TradeInvoiceLine{ProductID: l.ProductID, Description: l.Description, Unit: l.Unit, Quantity: l.Quantity, UnitPrice: l.UnitPrice})
+			lines = append(lines, domain.TradeInvoiceLine{
+				ProductID:       l.ProductID,
+				ItemCode:        strings.TrimSpace(l.ItemCode),
+				Description:     l.Description,
+				CountryOfOrigin: strings.TrimSpace(l.CountryOfOrigin),
+				HSCode:          strings.TrimSpace(l.HSCode),
+				NetWeightKg:     round2(l.NetWeightKg),
+				Unit:            l.Unit,
+				Quantity:        l.Quantity,
+				UnitPrice:       l.UnitPrice,
+			})
 		}
 	}
 	if t.CustomerName == "" {
@@ -402,11 +577,19 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 	if len(lines) == 0 {
 		return nil, apperrors.NewBadRequest("At least one line item is required")
 	}
+	hasPositiveQty := false
 	for i := range lines {
-		if lines[i].Quantity <= 0 || lines[i].UnitPrice < 0 {
-			return nil, apperrors.NewBadRequest("Each line needs a positive quantity and a non-negative price")
+		uc.enrichLineFromProduct(ctx, &lines[i])
+		if lines[i].Quantity < 0 || lines[i].UnitPrice < 0 {
+			return nil, apperrors.NewBadRequest("Each line needs a non-negative quantity and price")
+		}
+		if lines[i].Quantity > 0 {
+			hasPositiveQty = true
 		}
 		lines[i].Subtotal = round2(lines[i].Quantity * lines[i].UnitPrice)
+	}
+	if !hasPositiveQty {
+		return nil, apperrors.NewBadRequest("At least one line item must have a positive quantity")
 	}
 	t.Lines = lines
 	computeTradeTotals(t)
@@ -456,15 +639,168 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 	return t, nil
 }
 
-func (uc *tradeInvoiceUseCase) describe(ctx context.Context, id uuid.UUID) (string, string) {
-	if uc.products == nil {
-		return "", ""
+func (uc *tradeInvoiceUseCase) enrichLineFromProduct(ctx context.Context, line *domain.TradeInvoiceLine) {
+	if uc.products == nil || line.ProductID == nil {
+		return
 	}
-	p, err := uc.products.GetByID(ctx, id)
+	p, err := uc.products.GetByID(ctx, *line.ProductID)
 	if err != nil || p == nil {
-		return "", ""
+		return
 	}
-	return p.Name, p.Unit
+	if line.ItemCode == "" {
+		line.ItemCode = p.SKU
+	}
+	if line.Description == "" {
+		line.Description = p.Name
+	}
+	if line.Unit == "" {
+		line.Unit = p.Unit
+	}
+	if line.HSCode == "" {
+		line.HSCode = p.HSCode
+	}
+	if line.CountryOfOrigin == "" {
+		line.CountryOfOrigin = p.CountryOfOrigin
+	}
+}
+
+func (uc *tradeInvoiceUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateTradeInvoiceDTO) (*domain.TradeInvoice, error) {
+	t, err := uc.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if t.Status != domain.TradeStatusDraft {
+		return nil, apperrors.NewConflict("Hanya dokumen berstatus draft yang dapat diubah")
+	}
+	if dto.CustomerID != nil {
+		t.CustomerID = dto.CustomerID
+	}
+	if dto.CustomerName != nil {
+		name := strings.TrimSpace(*dto.CustomerName)
+		if name == "" {
+			return nil, apperrors.NewBadRequest("Customer name is required")
+		}
+		t.CustomerName = name
+	}
+	if dto.ContactPerson != nil {
+		t.ContactPerson = strings.TrimSpace(*dto.ContactPerson)
+	}
+	if dto.ContactPhone != nil {
+		t.ContactPhone = strings.TrimSpace(*dto.ContactPhone)
+	}
+	if dto.ClearBankAccount {
+		t.BankAccountID = nil
+	} else if dto.BankAccountID != nil {
+		t.BankAccountID = dto.BankAccountID
+	}
+	if dto.CustomerPONumber != nil {
+		t.CustomerPONumber = strings.TrimSpace(*dto.CustomerPONumber)
+	}
+	if dto.DPPercent != nil {
+		if *dto.DPPercent < 0 || *dto.DPPercent > 100 {
+			return nil, apperrors.NewBadRequest("dpPercent must be between 0 and 100")
+		}
+		t.DPPercent = *dto.DPPercent
+	}
+	if dto.BillingAddress != nil {
+		t.BillingAddr = *dto.BillingAddress
+	}
+	if dto.ShippingAddress != nil {
+		t.ShippingAddr = *dto.ShippingAddress
+	}
+	if dto.Currency != nil {
+		if c := strings.TrimSpace(strings.ToUpper(*dto.Currency)); c != "" {
+			t.Currency = c
+		}
+	}
+	if dto.IssueDate != nil {
+		if d := strings.TrimSpace(*dto.IssueDate); d != "" {
+			t.IssueDate = d
+		}
+	}
+	if dto.PaymentTermID != nil {
+		t.PaymentTermID = dto.PaymentTermID
+	}
+	if dto.PaymentTerm != nil {
+		t.PaymentTerm = *dto.PaymentTerm
+	}
+	if dto.TaxRateID != nil {
+		t.TaxRateID = dto.TaxRateID
+	}
+	if dto.VATRate != nil && *dto.VATRate >= 0 {
+		t.VATRate = *dto.VATRate
+	}
+	if dto.VATExempt != nil {
+		t.VATExempt = *dto.VATExempt
+	}
+	if dto.Incoterm != nil {
+		t.Incoterm = strings.TrimSpace(*dto.Incoterm)
+	}
+	if dto.ShipmentSchedule != nil {
+		t.ShipmentSchedule = strings.TrimSpace(*dto.ShipmentSchedule)
+	}
+	if dto.PortOfLoading != nil {
+		t.PortOfLoading = strings.TrimSpace(*dto.PortOfLoading)
+	}
+	if dto.Destination != nil {
+		t.Destination = strings.TrimSpace(*dto.Destination)
+	}
+	if dto.AdditionalCostLabel != nil {
+		t.AdditionalCostLabel = strings.TrimSpace(*dto.AdditionalCostLabel)
+	}
+	if dto.AdditionalCost != nil {
+		t.AdditionalCost = round2(*dto.AdditionalCost)
+	}
+	if dto.GrossWeightKg != nil {
+		t.GrossWeightKg = round2(*dto.GrossWeightKg)
+	}
+	if dto.Notes != nil {
+		t.Notes = *dto.Notes
+	}
+	if dto.Lines != nil {
+		if len(dto.Lines) == 0 {
+			return nil, apperrors.NewBadRequest("At least one line item is required")
+		}
+		newLines := make([]domain.TradeInvoiceLine, 0, len(dto.Lines))
+		hasPositiveQty := false
+		for _, l := range dto.Lines {
+			line := domain.TradeInvoiceLine{
+				ProductID:       l.ProductID,
+				ItemCode:        strings.TrimSpace(l.ItemCode),
+				Description:     l.Description,
+				CountryOfOrigin: strings.TrimSpace(l.CountryOfOrigin),
+				HSCode:          strings.TrimSpace(l.HSCode),
+				NetWeightKg:     round2(l.NetWeightKg),
+				Unit:            l.Unit,
+				Quantity:        l.Quantity,
+				UnitPrice:       l.UnitPrice,
+			}
+			uc.enrichLineFromProduct(ctx, &line)
+			if line.Quantity < 0 || line.UnitPrice < 0 {
+				return nil, apperrors.NewBadRequest("Each line needs a non-negative quantity and price")
+			}
+			if line.Quantity > 0 {
+				hasPositiveQty = true
+			}
+			line.Subtotal = round2(line.Quantity * line.UnitPrice)
+			newLines = append(newLines, line)
+		}
+		if !hasPositiveQty {
+			return nil, apperrors.NewBadRequest("At least one line item must have a positive quantity")
+		}
+		if err := uc.repo.ReplaceLines(ctx, t.ID, newLines); err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to update invoice lines")
+		}
+		t.Lines = newLines
+	}
+
+	computeTradeTotals(t)
+	t.DPAmount = round2(t.Total * t.DPPercent / 100)
+
+	if err := uc.repo.Update(ctx, t); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update invoice")
+	}
+	return uc.Get(ctx, id)
 }
 
 // computeTradeTotals sets Subtotal, VATAmount and Total. PPN is zero when exempt.

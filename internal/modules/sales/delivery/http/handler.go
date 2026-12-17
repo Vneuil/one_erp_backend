@@ -394,6 +394,22 @@ func (h *Handler) ListInvoices(c *fiber.Ctx) error {
 	return response.SuccessWithMeta(c, fiber.StatusOK, "Invoices retrieved successfully", invoices, meta)
 }
 
+func (h *Handler) GetInvoiceByID(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid invoice ID format")
+	}
+	inv, err := uc.GetInvoiceByID(h.ctx(c), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Invoice retrieved successfully", inv)
+}
+
 func (h *Handler) RecordInvoicePayment(c *fiber.Ctx) error {
 	uc, err := h.resolve(c)
 	if err != nil {
@@ -776,6 +792,26 @@ func (h *Handler) GetTradeInvoice(c *fiber.Ctx) error {
 	return h.tradeAction(c, func(uc application.TradeInvoiceUseCase, ctx context.Context, id uuid.UUID) (any, error) {
 		return uc.Get(ctx, id)
 	}, "Invoice retrieved successfully")
+}
+
+func (h *Handler) UpdateTradeInvoice(c *fiber.Ctx) error {
+	uc, err := h.tradeUC(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid invoice ID format")
+	}
+	var dto application.UpdateTradeInvoiceDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.ParseBodyError(err)
+	}
+	inv, err := uc.Update(h.ctx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Invoice updated successfully", inv)
 }
 
 func (h *Handler) IssueTradeInvoice(c *fiber.Ctx) error {

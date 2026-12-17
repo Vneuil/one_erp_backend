@@ -143,7 +143,9 @@ func main() {
 	server.V1.Use(activitylog.Logger())
 
 	// 5. Initialize Modules (Modular Monolith Dependency Injection)
-	companyMod := company.NewModule(db, server.V1)
+	objectStore := storage.NewWithLocalFallback(cfg.R2, cfg.Storage.LocalDir)
+
+	companyMod := company.NewModule(db, server.V1, cfg.JWT.Secret, objectStore)
 	platform.NewModule(db, server.V1)
 	checkout.NewModule(db, server.V1, cfg.Xendit)
 	userMod := user.NewModule(db, server.V1, cfg.JWT.Secret)
@@ -167,8 +169,6 @@ func main() {
 		companyMod.Repo, userMod.Repo, tenantMod.MembershipRepo, tenantMod.UseCase,
 		cfg.JWT.Secret, cfg.JWT.ExpiresIn, cfg.Internal.ProvisioningToken,
 	)
-
-	objectStore := storage.NewWithLocalFallback(cfg.R2, cfg.Storage.LocalDir)
 
 	tenantMgr.RegisterSchema(tenantMgr.SchemaMigrator{
 		Name:     "docseq",

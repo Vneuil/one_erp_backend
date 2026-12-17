@@ -474,6 +474,11 @@ func (uc *bankingUseCase) enrichBankAccount(ctx context.Context, a *domain.BankA
 		return nil, apperrors.NewInternal(err, "Failed to count unreconciled statement lines")
 	}
 	dto := ToBankAccountResponse(a, count)
+	if a.BankID != nil && *a.BankID != uuid.Nil {
+		if bank, err := uc.repo.GetBankByID(ctx, *a.BankID); err == nil && bank != nil {
+			dto.SwiftCode = bank.SwiftCode
+		}
+	}
 	if a.LinkedGLAccountID != nil {
 		infos, _ := uc.repo.GetGLAccountsByIDs(ctx, []uuid.UUID{*a.LinkedGLAccountID})
 		if info, ok := infos[*a.LinkedGLAccountID]; ok {
@@ -522,6 +527,13 @@ func (uc *bankingUseCase) ListBankAccounts(ctx context.Context, query types.Pagi
 	}
 	infos, _ := uc.repo.GetGLAccountsByIDs(ctx, glIDs)
 	sums, _ := uc.repo.SumPostedByGLAccountIDs(ctx, glIDs, "", "")
+	banks, _ := uc.repo.ListBanks(ctx, "", false)
+	bankSwiftByID := make(map[uuid.UUID]string, len(banks))
+	for _, b := range banks {
+		if b.SwiftCode != "" {
+			bankSwiftByID[b.ID] = b.SwiftCode
+		}
+	}
 
 	result := make([]BankAccountResponseDTO, len(accounts))
 	for i, a := range accounts {
@@ -530,6 +542,9 @@ func (uc *bankingUseCase) ListBankAccounts(ctx context.Context, query types.Pagi
 			return nil, types.PaginationMeta{}, apperrors.NewInternal(err, "Failed to count unreconciled statement lines")
 		}
 		dto := ToBankAccountResponse(&a, count)
+		if a.BankID != nil {
+			dto.SwiftCode = bankSwiftByID[*a.BankID]
+		}
 		if a.LinkedGLAccountID != nil {
 			if info, ok := infos[*a.LinkedGLAccountID]; ok {
 				dto.GLAccountCode = info.Code

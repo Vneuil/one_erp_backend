@@ -74,6 +74,7 @@ type BankAccountResponseDTO struct {
 	Type              string     `json:"type"`
 	BankID            *uuid.UUID `json:"bankId,omitempty"`
 	BankName          string     `json:"bankName"`
+	SwiftCode         string     `json:"swiftCode,omitempty"`
 	Code              string     `json:"code"`
 	Name              string     `json:"name"`
 	AccountNumber     string     `json:"accountNumber"`

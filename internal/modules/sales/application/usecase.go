@@ -67,6 +67,7 @@ type SalesUseCase interface {
 	ConvertQuotationToOrder(ctx context.Context, id uuid.UUID) (*SalesOrderResponseDTO, error)
 
 	CreateInvoice(ctx context.Context, dto CreateInvoiceDTO) (*InvoiceResponseDTO, error)
+	GetInvoiceByID(ctx context.Context, id uuid.UUID) (*InvoiceResponseDTO, error)
 	SetBillingSchedule(ctx context.Context, orderID uuid.UUID, terms []BillingTermInput) ([]domain.BillingTerm, error)
 	ListBillingSchedule(ctx context.Context, orderID uuid.UUID) ([]domain.BillingTerm, error)
 	InvoiceBillingTerm(ctx context.Context, termID uuid.UUID) (*InvoiceResponseDTO, error)
@@ -1382,6 +1383,8 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 		PaidAmount:        0,
 		Status:            "pending",
 		SalesOrderID:      dto.SalesOrderID,
+		BankAccountID:     dto.BankAccountID,
+		Notes:             strings.TrimSpace(dto.Notes),
 	}
 
 	if err := uc.repo.CreateInvoice(ctx, inv); err != nil {
@@ -1408,6 +1411,17 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 	}
 	uc.syncReceivable(ctx, inv)
 
+	return ToInvoiceResponse(inv), nil
+}
+
+func (uc *salesUseCase) GetInvoiceByID(ctx context.Context, id uuid.UUID) (*InvoiceResponseDTO, error) {
+	inv, err := uc.repo.GetInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to retrieve invoice")
+	}
+	if inv == nil {
+		return nil, apperrors.NewNotFound("Invoice not found")
+	}
 	return ToInvoiceResponse(inv), nil
 }
 

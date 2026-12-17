@@ -40,32 +40,43 @@ const (
 // may also be created from its PI) and is managed by superadmin only.
 type TradeInvoice struct {
 	types.BaseEntity
-	CompanyID    *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
-	TenantID     *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
-	Kind         string     `gorm:"type:varchar(2);not null;index" json:"kind"`
-	Number       string     `gorm:"type:varchar(50);not null;index" json:"number"`
-	SalesOrderID *uuid.UUID `gorm:"type:uuid;index" json:"salesOrderId,omitempty"`
-	QuotationID  *uuid.UUID `gorm:"type:uuid;index" json:"quotationId,omitempty"`
-	QuotationNumber string  `gorm:"type:varchar(100)" json:"quotationNumber,omitempty"`
-	CustomerPOID *uuid.UUID `gorm:"type:uuid;index" json:"customerPoId,omitempty"`
-	ParentID     *uuid.UUID `gorm:"type:uuid;index" json:"parentId,omitempty"` // PI this CI was made from
-	CustomerName string     `gorm:"type:varchar(255);not null" json:"customerName"`
+	CompanyID           *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
+	TenantID            *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	Kind                string     `gorm:"type:varchar(2);not null;index" json:"kind"`
+	Number              string     `gorm:"type:varchar(50);not null;index" json:"number"`
+	SalesOrderID        *uuid.UUID `gorm:"type:uuid;index" json:"salesOrderId,omitempty"`
+	QuotationID         *uuid.UUID `gorm:"type:uuid;index" json:"quotationId,omitempty"`
+	QuotationNumber     string     `gorm:"type:varchar(100)" json:"quotationNumber,omitempty"`
+	CustomerPOID        *uuid.UUID `gorm:"type:uuid;index" json:"customerPoId,omitempty"`
+	ParentID            *uuid.UUID `gorm:"type:uuid;index" json:"parentId,omitempty"` // PI this CI was made from
+	ParentNumber        string     `gorm:"type:varchar(50)" json:"parentNumber,omitempty"`
+	CustomerID          *uuid.UUID `gorm:"type:uuid;index" json:"customerId,omitempty"`
+	CustomerName        string     `gorm:"type:varchar(255);not null" json:"customerName"`
+	ContactPerson       string     `gorm:"type:varchar(150)" json:"contactPerson,omitempty"`
+	ContactPhone        string     `gorm:"type:varchar(50)" json:"contactPhone,omitempty"`
+	BankAccountID       *uuid.UUID `gorm:"type:uuid;index" json:"bankAccountId,omitempty"`
 	// CustomerPO* reference the incoming PO (PO Masuk) the customer issued to us;
 	// a PI is normally raised straight from it, before any Sales Order exists.
 	CustomerPONumber     string `gorm:"type:varchar(100)" json:"customerPoNumber,omitempty"`
 	CustomerPOAttachment string `gorm:"type:text" json:"customerPoAttachment,omitempty"`
 	// DPPercent/DPAmount: the down payment this PI asks for (e.g. 50%).
-	DPPercent    float64 `gorm:"type:decimal(5,2);default:0" json:"dpPercent"`
-	DPAmount     float64 `gorm:"type:decimal(15,2);default:0" json:"dpAmount"`
-	BillingAddr  string  `gorm:"type:text" json:"billingAddress,omitempty"`
-	ShippingAddr string  `gorm:"type:text" json:"shippingAddress,omitempty"`
-	Currency     string  `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
-	IssueDate    string  `gorm:"type:varchar(10)" json:"issueDate"`
-	PaymentTermID *uuid.UUID `gorm:"type:uuid;index" json:"paymentTermId,omitempty"`
-	PaymentTerm   string     `gorm:"type:varchar(100)" json:"paymentTerm,omitempty"`
-	TaxRateID     *uuid.UUID `gorm:"type:uuid;index" json:"taxRateId,omitempty"`
-	Incoterm     string  `gorm:"type:varchar(20)" json:"incoterm,omitempty"`
-	Notes        string  `gorm:"type:text" json:"notes,omitempty"`
+	DPPercent           float64    `gorm:"type:decimal(5,2);default:0" json:"dpPercent"`
+	DPAmount            float64    `gorm:"type:decimal(15,2);default:0" json:"dpAmount"`
+	BillingAddr         string     `gorm:"type:text" json:"billingAddress,omitempty"`
+	ShippingAddr        string     `gorm:"type:text" json:"shippingAddress,omitempty"`
+	Currency            string     `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
+	IssueDate           string     `gorm:"type:varchar(10)" json:"issueDate"`
+	PaymentTermID       *uuid.UUID `gorm:"type:uuid;index" json:"paymentTermId,omitempty"`
+	PaymentTerm         string     `gorm:"type:varchar(100)" json:"paymentTerm,omitempty"`
+	TaxRateID           *uuid.UUID `gorm:"type:uuid;index" json:"taxRateId,omitempty"`
+	Incoterm            string     `gorm:"type:varchar(100)" json:"incoterm,omitempty"`
+	ShipmentSchedule    string     `gorm:"type:varchar(150)" json:"shipmentSchedule,omitempty"`
+	PortOfLoading       string     `gorm:"type:varchar(150)" json:"portOfLoading,omitempty"`
+	Destination         string     `gorm:"type:varchar(150)" json:"destination,omitempty"`
+	AdditionalCostLabel string     `gorm:"type:varchar(100)" json:"additionalCostLabel,omitempty"`
+	AdditionalCost      float64    `gorm:"type:decimal(15,2);default:0" json:"additionalCost"`
+	GrossWeightKg       float64    `gorm:"type:decimal(15,2);default:0" json:"grossWeightKg"`
+	Notes               string     `gorm:"type:text" json:"notes,omitempty"`
 	// VATExempt turns PPN off (export). When false, VATRate (default 11) applies.
 	VATExempt bool               `gorm:"default:false" json:"vatExempt"`
 	VATRate   float64            `gorm:"type:decimal(5,2);default:11" json:"vatRate"`
@@ -82,13 +93,17 @@ func (TradeInvoice) TableName() string { return "sales_trade_invoices" }
 
 type TradeInvoiceLine struct {
 	types.BaseEntity
-	TradeInvoiceID uuid.UUID  `gorm:"type:uuid;not null;index" json:"tradeInvoiceId"`
-	ProductID      *uuid.UUID `gorm:"type:uuid;index" json:"productId,omitempty"`
-	Description    string     `gorm:"type:text" json:"description"`
-	Unit           string     `gorm:"type:varchar(50)" json:"unit"`
-	Quantity       float64    `gorm:"type:decimal(15,2);not null" json:"quantity"`
-	UnitPrice      float64    `gorm:"type:decimal(15,2);not null" json:"unitPrice"`
-	Subtotal       float64    `gorm:"type:decimal(15,2);not null" json:"subtotal"`
+	TradeInvoiceID  uuid.UUID  `gorm:"type:uuid;not null;index" json:"tradeInvoiceId"`
+	ProductID       *uuid.UUID `gorm:"type:uuid;index" json:"productId,omitempty"`
+	ItemCode        string     `gorm:"type:varchar(100)" json:"itemCode,omitempty"`
+	Description     string     `gorm:"type:text" json:"description"`
+	CountryOfOrigin string     `gorm:"type:varchar(100)" json:"countryOfOrigin,omitempty"`
+	HSCode          string     `gorm:"type:varchar(50)" json:"hsCode,omitempty"`
+	NetWeightKg     float64    `gorm:"type:decimal(15,2);default:0" json:"netWeightKg"`
+	Unit            string     `gorm:"type:varchar(50)" json:"unit"`
+	Quantity        float64    `gorm:"type:decimal(15,2);not null" json:"quantity"`
+	UnitPrice       float64    `gorm:"type:decimal(15,2);not null" json:"unitPrice"`
+	Subtotal        float64    `gorm:"type:decimal(15,2);not null" json:"subtotal"`
 }
 
 func (TradeInvoiceLine) TableName() string { return "sales_trade_invoice_lines" }
@@ -97,6 +112,7 @@ type TradeInvoiceRepository interface {
 	Create(ctx context.Context, t *TradeInvoice) error
 	GetByID(ctx context.Context, id uuid.UUID) (*TradeInvoice, error)
 	Update(ctx context.Context, t *TradeInvoice) error
+	ReplaceLines(ctx context.Context, tradeInvoiceID uuid.UUID, lines []TradeInvoiceLine) error
 	List(ctx context.Context, kind string, query types.PaginationQuery) ([]TradeInvoice, int64, error)
 	CountByKind(ctx context.Context, kind string) (int64, error)
 }

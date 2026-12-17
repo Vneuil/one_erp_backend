@@ -15,11 +15,13 @@ import (
 	"github.com/divinecoid/one-backend/internal/foundation/response"
 	"github.com/divinecoid/one-backend/internal/modules/company"
 	"github.com/divinecoid/one-backend/internal/modules/company/application"
+	"github.com/divinecoid/one-backend/internal/shared/utils"
+	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
-func setupTestApp(t *testing.T) (*foundationHttp.Server, *gorm.DB) {
+func setupTestApp(t *testing.T) (*foundationHttp.Server, *gorm.DB, string) {
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatalf("failed to load config: %v", err)
@@ -31,13 +33,18 @@ func setupTestApp(t *testing.T) (*foundationHttp.Server, *gorm.DB) {
 	}
 
 	server := foundationHttp.NewServer(cfg, db)
-	company.NewModule(db, server.V1)
+	company.NewModule(db, server.V1, cfg.JWT.Secret, nil)
 
-	return server, db
+	token, err := utils.GenerateJWTWithType(uuid.New(), nil, "consultant@test.local", "admin", utils.TokenTypeConsultant, cfg.JWT.Secret, time.Hour)
+	if err != nil {
+		t.Fatalf("failed to generate test token: %v", err)
+	}
+
+	return server, db, token
 }
 
 func TestCompanyCRUD(t *testing.T) {
-	server, _ := setupTestApp(t)
+	server, _, token := setupTestApp(t)
 
 	code := fmt.Sprintf("CMP_%d", time.Now().UnixNano()%1000000)
 
@@ -55,6 +62,7 @@ func TestCompanyCRUD(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/companies", bytes.NewReader(bodyBytes))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
 
 	resp, err := server.App.Test(req, 3000)
 	if err != nil {
@@ -81,6 +89,7 @@ func TestCompanyCRUD(t *testing.T) {
 
 	// 2. Get Company by ID
 	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/companies/"+companyID, nil)
+	getReq.Header.Set("Authorization", "Bearer "+token)
 	getResp, err := server.App.Test(getReq, 3000)
 	if err != nil || getResp.StatusCode != http.StatusOK {
 		t.Fatalf("get by id failed, status: %d", getResp.StatusCode)
@@ -88,6 +97,7 @@ func TestCompanyCRUD(t *testing.T) {
 
 	// 3. List Companies
 	listReq := httptest.NewRequest(http.MethodGet, "/api/v1/companies?page=1&perPage=10&search="+code, nil)
+	listReq.Header.Set("Authorization", "Bearer "+token)
 	listResp, err := server.App.Test(listReq, 3000)
 	if err != nil || listResp.StatusCode != http.StatusOK {
 		t.Fatalf("list companies failed, status: %d", listResp.StatusCode)
@@ -108,6 +118,7 @@ func TestCompanyCRUD(t *testing.T) {
 
 	updateReq := httptest.NewRequest(http.MethodPut, "/api/v1/companies/"+companyID, bytes.NewReader(updateBytes))
 	updateReq.Header.Set("Content-Type", "application/json")
+	updateReq.Header.Set("Authorization", "Bearer "+token)
 	updateResp, err := server.App.Test(updateReq, 3000)
 	if err != nil || updateResp.StatusCode != http.StatusOK {
 		t.Fatalf("update company failed, status: %d", updateResp.StatusCode)
@@ -115,6 +126,7 @@ func TestCompanyCRUD(t *testing.T) {
 
 	// 5. Delete Company
 	delReq := httptest.NewRequest(http.MethodDelete, "/api/v1/companies/"+companyID, nil)
+	delReq.Header.Set("Authorization", "Bearer "+token)
 	delResp, err := server.App.Test(delReq, 3000)
 	if err != nil || delResp.StatusCode != http.StatusOK {
 		t.Fatalf("delete company failed, status: %d", delResp.StatusCode)
@@ -122,6 +134,7 @@ func TestCompanyCRUD(t *testing.T) {
 
 	// 6. Verify Delete (Should return 404)
 	verifyReq := httptest.NewRequest(http.MethodGet, "/api/v1/companies/"+companyID, nil)
+	verifyReq.Header.Set("Authorization", "Bearer "+token)
 	verifyResp, err := server.App.Test(verifyReq, 3000)
 	if err != nil || verifyResp.StatusCode != http.StatusNotFound {
 		t.Fatalf("expected 404 after deletion, got status: %d", verifyResp.StatusCode)
