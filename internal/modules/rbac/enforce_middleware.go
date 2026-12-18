@@ -24,6 +24,7 @@ var pathsExemptFromEnforcement = []string{
 	"/api/v1/platform",
 	"/api/v1/tenant",
 	"/api/v1/companies",
+	"/api/v1/backups",
 	// Self-service HR (own corrections, overtime, notifications...): every
 	// handler only touches the caller's own records.
 	"/api/v1/hr-self",

@@ -17,6 +17,7 @@ type Config struct {
 	JWT        JWTConfig
 	R2         R2Config
 	Storage    StorageConfig
+	Backup     BackupConfig
 	OpenAI     OpenAIConfig
 	WhatsApp   WhatsAppConfig
 	Email      EmailConfig
@@ -117,6 +118,20 @@ func (r *R2Config) Enabled() bool {
 
 func (r *R2Config) Endpoint() string {
 	return fmt.Sprintf("https://%s.r2.cloudflarestorage.com", r.AccountID)
+}
+
+// BackupConfig configures automated and manual PostgreSQL backups stored on R2.
+type BackupConfig struct {
+	Enabled             bool   `env:"BACKUP_ENABLED" envDefault:"true"`
+	R2BucketName        string `env:"BACKUP_R2_BUCKET_NAME"`
+	R2Prefix            string `env:"BACKUP_R2_PREFIX" envDefault:"backups"`
+	ScheduleTime        string `env:"BACKUP_SCHEDULE_TIME" envDefault:"02:00"`
+	Timezone            string `env:"BACKUP_TIMEZONE" envDefault:"Asia/Jakarta"`
+	RetentionDays       int    `env:"BACKUP_RETENTION_DAYS" envDefault:"90"`
+	IncludeControlPlane bool   `env:"BACKUP_INCLUDE_CONTROL_PLANE" envDefault:"true"`
+	PGDumpPath          string `env:"BACKUP_PG_DUMP_PATH" envDefault:"pg_dump"`
+	PSQLPath            string `env:"BACKUP_PSQL_PATH" envDefault:"psql"`
+	MaxRestoreMB        int64  `env:"BACKUP_MAX_RESTORE_MB" envDefault:"256"`
 }
 
 // OpenAIConfig holds OpenAI API credentials for transcription and AI summaries.

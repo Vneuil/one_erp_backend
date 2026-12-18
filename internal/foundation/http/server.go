@@ -30,8 +30,11 @@ func NewServer(cfg *config.Config, db *gorm.DB) *Server {
 	app := fiber.New(fiber.Config{
 		AppName:      cfg.App.Name,
 		ErrorHandler: middleware.ErrorHandler,
-		// Uploads are capped at 10 MB of file (see shared/attachment); the rest is multipart overhead.
-		BodyLimit: 12 << 20,
+		// StreamRequestBody allows large restore uploads (.sql.gz up to 256 MB) to stream
+		// straight to disk in 32 KB chunks without buffering in RAM. Regular attachment
+		// routes enforce their own 10 MB limits.
+		StreamRequestBody: true,
+		BodyLimit:         256 << 20,
 	})
 
 	// Global middlewares

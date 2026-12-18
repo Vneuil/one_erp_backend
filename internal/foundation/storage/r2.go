@@ -22,6 +22,16 @@ type Storage interface {
 	Enabled() bool
 }
 
+// StreamStorage extends Storage with streaming upload/download so large database
+// backup archives can be transferred without loading the whole file into memory.
+type StreamStorage interface {
+	Storage
+	UploadStream(ctx context.Context, key string, r io.ReadSeeker, size int64, contentType string) (string, error)
+	DownloadStream(ctx context.Context, key string) (io.ReadCloser, int64, error)
+	ProviderName() string
+	BucketName() string
+}
+
 // NewStorage returns a real R2-backed Storage when cfg is fully configured,
 // or a no-op fallback otherwise.
 func NewStorage(cfg config.R2Config) Storage {
@@ -52,6 +62,41 @@ type r2Storage struct {
 
 func (s *r2Storage) Enabled() bool {
 	return true
+}
+
+func (s *r2Storage) ProviderName() string {
+	return "r2"
+}
+
+func (s *r2Storage) BucketName() string {
+	return s.cfg.BucketName
+}
+
+func (s *r2Storage) UploadStream(ctx context.Context, key string, r io.ReadSeeker, size int64, contentType string) (string, error) {
+	input := &s3.PutObjectInput{
+		Bucket:      aws.String(s.cfg.BucketName),
+		Key:         aws.String(key),
+		Body:        r,
+		ContentType: aws.String(contentType),
+	}
+	if size >= 0 {
+		input.ContentLength = aws.Int64(size)
+	}
+	if _, err := s.client.PutObject(ctx, input); err != nil {
+		return "", fmt.Errorf("failed to stream upload object to R2: %w", err)
+	}
+	return key, nil
+}
+
+func (s *r2Storage) DownloadStream(ctx context.Context, key string) (io.ReadCloser, int64, error) {
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.cfg.BucketName),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to stream download object from R2: %w", err)
+	}
+	return out.Body, aws.ToInt64(out.ContentLength), nil
 }
 
 func (s *r2Storage) Upload(ctx context.Context, key string, content []byte, contentType string) (string, error) {
@@ -118,4 +163,20 @@ func (s *noopStorage) Download(ctx context.Context, key string) ([]byte, error) 
 
 func (s *noopStorage) Delete(ctx context.Context, key string) error {
 	return fmt.Errorf("object storage is not configured")
+}
+
+func (s *noopStorage) ProviderName() string {
+	return "none"
+}
+
+func (s *noopStorage) BucketName() string {
+	return ""
+}
+
+func (s *noopStorage) UploadStream(ctx context.Context, key string, r io.ReadSeeker, size int64, contentType string) (string, error) {
+	return "", fmt.Errorf("object storage is not configured")
+}
+
+func (s *noopStorage) DownloadStream(ctx context.Context, key string) (io.ReadCloser, int64, error) {
+	return nil, 0, fmt.Errorf("object storage is not configured")
 }

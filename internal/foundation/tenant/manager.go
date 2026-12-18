@@ -9,6 +9,7 @@ import (
 
 	"github.com/divinecoid/one-backend/internal/foundation/config"
 	tenantDomain "github.com/divinecoid/one-backend/internal/modules/tenant/domain"
+	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -32,27 +33,67 @@ type Manager struct {
 	dbCfg *config.DatabaseConfig
 	repo  tenantDomain.TenantDatabaseRepository
 
-	mu    sync.Mutex
-	pools map[uuid.UUID]*pooledConn
+	mu        sync.Mutex
+	pools     map[uuid.UUID]*pooledConn
+	restoring map[uuid.UUID]bool
 
 	stopCh chan struct{}
 }
 
 func NewManager(dbCfg *config.DatabaseConfig, repo tenantDomain.TenantDatabaseRepository) *Manager {
 	m := &Manager{
-		dbCfg:  dbCfg,
-		repo:   repo,
-		pools:  make(map[uuid.UUID]*pooledConn),
-		stopCh: make(chan struct{}),
+		dbCfg:     dbCfg,
+		repo:      repo,
+		pools:     make(map[uuid.UUID]*pooledConn),
+		restoring: make(map[uuid.UUID]bool),
+		stopCh:    make(chan struct{}),
 	}
 	go m.evictLoop()
 	return m
+}
+
+// SetRestoring toggles maintenance mode for a tenant database while a restore
+// operation is actively swapping its schema/data.
+func (m *Manager) SetRestoring(companyID uuid.UUID, active bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if active {
+		m.restoring[companyID] = true
+	} else {
+		delete(m.restoring, companyID)
+	}
+}
+
+// IsRestoring reports whether a tenant database is currently locked for restore.
+func (m *Manager) IsRestoring(companyID uuid.UUID) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.restoring[companyID]
+}
+
+// Evict closes and removes any active connection pool for companyID.
+func (m *Manager) Evict(companyID uuid.UUID) {
+	m.mu.Lock()
+	pc, ok := m.pools[companyID]
+	if ok {
+		delete(m.pools, companyID)
+	}
+	m.mu.Unlock()
+	if ok && pc != nil {
+		if sqlDB, err := pc.db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	}
 }
 
 // GetDB returns (lazily creating if needed) the connection pool for the
 // given company's tenant database.
 func (m *Manager) GetDB(ctx context.Context, companyID uuid.UUID) (*gorm.DB, error) {
 	m.mu.Lock()
+	if m.restoring[companyID] {
+		m.mu.Unlock()
+		return nil, apperrors.NewServiceUnavailable("Database perusahaan sedang dalam proses restore. Mohon tunggu beberapa saat.")
+	}
 	if pc, ok := m.pools[companyID]; ok {
 		pc.lastUsed = time.Now()
 		m.mu.Unlock()

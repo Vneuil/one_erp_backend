@@ -33,6 +33,15 @@ func (r *tenantDatabaseRepository) GetByCompanyID(ctx context.Context, companyID
 	return &td, nil
 }
 
+func (r *tenantDatabaseRepository) ListReady(ctx context.Context) ([]domain.TenantDatabase, error) {
+	var tds []domain.TenantDatabase
+	err := r.db.WithContext(ctx).
+		Where("status = ?", domain.TenantDBStatusReady).
+		Order("created_at asc").
+		Find(&tds).Error
+	return tds, err
+}
+
 func (r *tenantDatabaseRepository) Update(ctx context.Context, td *domain.TenantDatabase) error {
 	return r.db.WithContext(ctx).Save(td).Error
 }

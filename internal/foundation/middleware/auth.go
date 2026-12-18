@@ -156,6 +156,9 @@ func TenantContext(manager *tenant.Manager) fiber.Handler {
 		if claims == nil || claims.CompanyID == nil {
 			return c.Next()
 		}
+		if manager.IsRestoring(*claims.CompanyID) {
+			return errors.NewServiceUnavailable("Database perusahaan sedang dalam proses restore. Mohon tunggu hingga proses selesai.")
+		}
 
 		db, err := manager.GetDB(c.UserContext(), *claims.CompanyID)
 		if err != nil {

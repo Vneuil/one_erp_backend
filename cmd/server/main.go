@@ -21,6 +21,8 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/approval"
 	"github.com/divinecoid/one-backend/internal/modules/assets"
 	"github.com/divinecoid/one-backend/internal/modules/auth"
+	"github.com/divinecoid/one-backend/internal/modules/backup"
+	backupDomain "github.com/divinecoid/one-backend/internal/modules/backup/domain"
 	"github.com/divinecoid/one-backend/internal/modules/banking"
 	"github.com/divinecoid/one-backend/internal/modules/checkout"
 	"github.com/divinecoid/one-backend/internal/modules/collaboration"
@@ -81,7 +83,34 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/warehouse"
 	"github.com/divinecoid/one-backend/internal/modules/workspace"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
+	"gorm.io/gorm"
 )
+
+type tenantRestoreLifecycle struct {
+	manager   *tenantMgr.Manager
+	controlDB *gorm.DB
+}
+
+func (l *tenantRestoreLifecycle) SetRestoring(companyID uuid.UUID, active bool) {
+	l.manager.SetRestoring(companyID, active)
+}
+
+func (l *tenantRestoreLifecycle) IsRestoring(companyID uuid.UUID) bool {
+	return l.manager.IsRestoring(companyID)
+}
+
+func (l *tenantRestoreLifecycle) Evict(companyID uuid.UUID) {
+	l.manager.Evict(companyID)
+}
+
+func (l *tenantRestoreLifecycle) TerminateConnections(ctx context.Context, dbName string) error {
+	return l.controlDB.WithContext(ctx).Exec(
+		"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ? AND pid <> pg_backend_pid()",
+		dbName,
+	).Error
+}
+
+var _ backupDomain.TenantLifecycleController = (*tenantRestoreLifecycle)(nil)
 
 func main() {
 	// 1. Load Configuration
@@ -279,9 +308,44 @@ func main() {
 	aiClient := ai.NewClient(cfg.OpenAI)
 	docflow.NewModule(db, server.V1, aiClient, objectStore, cfg.JWT.Secret)
 
+	backupStore := storage.NewStreamStorage(cfg.R2, cfg.Backup.R2BucketName, cfg.Storage.LocalDir)
+	backupMod := backup.NewModule(
+		db,
+		server.V1,
+		cfg.JWT.Secret,
+		cfg.Database,
+		cfg.Backup,
+		backupStore,
+		tenantRegistryRepo,
+		&tenantRestoreLifecycle{manager: tenantManager, controlDB: db},
+		func(ctx context.Context, compID uuid.UUID) (string, string) {
+			comp, err := companyMod.Repo.GetByID(ctx, compID)
+			if err != nil || comp == nil {
+				return "", ""
+			}
+			return comp.Code, comp.Name
+		},
+		func(userID uuid.UUID) (string, string) {
+			var row struct {
+				Role     string
+				RoleName string
+			}
+			err := db.Table("users").
+				Select("users.role AS role, COALESCE(roles.name, '') AS role_name").
+				Joins("LEFT JOIN roles ON roles.id = users.role_id").
+				Where("users.id = ?", userID).
+				Scan(&row).Error
+			if err != nil {
+				return "", ""
+			}
+			return row.Role, row.RoleName
+		},
+	)
+
 	// 6. Start HTTP Server with Graceful Shutdown
 	if err := server.Start(); err != nil {
 		slog.Error("server stopped with error", "error", err)
 	}
+	backupMod.Stop()
 	tenantManager.Close()
 }

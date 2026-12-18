@@ -75,6 +75,7 @@ func (TenantDemoPing) TableName() string {
 type TenantDatabaseRepository interface {
 	Create(ctx context.Context, td *TenantDatabase) error
 	GetByCompanyID(ctx context.Context, companyID uuid.UUID) (*TenantDatabase, error)
+	ListReady(ctx context.Context) ([]TenantDatabase, error)
 	Update(ctx context.Context, td *TenantDatabase) error
 }
 

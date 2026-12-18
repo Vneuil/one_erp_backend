@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+	"io"
+	"strings"
 	"testing"
 )
 
@@ -28,5 +30,30 @@ func TestLocalStorageRoundTripAndTraversal(t *testing.T) {
 		if _, err := s.Upload(ctx, bad, []byte("x"), ""); err == nil {
 			t.Errorf("key %q must be refused", bad)
 		}
+	}
+}
+
+func TestLocalStreamStorageRoundTrip(t *testing.T) {
+	ss := NewLocalStream(t.TempDir())
+	ctx := context.Background()
+	payload := "CREATE TABLE test (id int);\n"
+	key := "backups/tenants/cmp_1/2026/12/test.sql.gz"
+	if ss.ProviderName() != "local" {
+		t.Fatalf("expected local provider, got %q", ss.ProviderName())
+	}
+	if _, err := ss.UploadStream(ctx, key, strings.NewReader(payload), int64(len(payload)), "application/gzip"); err != nil {
+		t.Fatal(err)
+	}
+	rc, size, err := ss.DownloadStream(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	if size != int64(len(payload)) {
+		t.Fatalf("expected size %d, got %d", len(payload), size)
+	}
+	raw, err := io.ReadAll(rc)
+	if err != nil || string(raw) != payload {
+		t.Fatalf("got %q %v", raw, err)
 	}
 }
