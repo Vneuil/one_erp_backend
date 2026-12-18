@@ -14,20 +14,22 @@ type Supplier struct {
 	// (see modules/workspace). Nil means it belongs to no specific tenant -
 	// the default state for companies that never created more than their
 	// seeded default Tenant.
-	TenantID      *uuid.UUID     `gorm:"type:uuid;index" json:"tenantId,omitempty"`
-	Code          string         `gorm:"type:varchar(50);index" json:"code"`
-	BatchCode     string         `gorm:"type:varchar(10);index" json:"batchCode,omitempty"`
-	Name          string         `gorm:"type:varchar(255);not null" json:"name"`
-	ContactPerson string         `gorm:"type:varchar(100)" json:"contactPerson"`
-	Email         string         `gorm:"type:varchar(255)" json:"email"`
-	Phone         string         `gorm:"type:varchar(50)" json:"phone"`
-	Address       string         `gorm:"type:text" json:"address"`
+	TenantID      *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	Code          string     `gorm:"type:varchar(50);index" json:"code"`
+	BatchCode     string     `gorm:"type:varchar(10);index" json:"batchCode,omitempty"`
+	Name          string     `gorm:"type:varchar(255);not null" json:"name"`
+	ContactPerson string     `gorm:"type:varchar(100)" json:"contactPerson"`
+	Email         string     `gorm:"type:varchar(255)" json:"email"`
+	Phone         string     `gorm:"type:varchar(50)" json:"phone"`
+	Address       string     `gorm:"type:text" json:"address"`
 	// VendorType is the 3-letter family the code is built from: PRD (product /
 	// raw material), PCK (packaging), ATK (office supplies). Code = VD-<type>-<seq>.
 	VendorType string `gorm:"type:varchar(10);index" json:"vendorType,omitempty"`
 	City       string `gorm:"type:varchar(100);default:'Semarang'" json:"city"`
 	Province   string `gorm:"type:varchar(100)" json:"province,omitempty"`
 	PostalCode string `gorm:"type:varchar(10)" json:"postalCode,omitempty"`
+	// Country is the vendor's country name (Master Negara); foreign vendors (e.g. Tiongkok) skip Indonesian province/city.
+	Country string `gorm:"type:varchar(100);default:'Indonesia'" json:"country"`
 	// PaymentTerm is the name of a master Payment Term (e.g. "Net 30").
 	PaymentTerm string `gorm:"type:varchar(100)" json:"paymentTerm,omitempty"`
 	// NPWP (15/16 digits) and NIK (16 digits) identify the seller on Faktur Pajak Masukan.

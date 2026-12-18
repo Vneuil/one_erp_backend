@@ -112,6 +112,7 @@ func (r *supplierRepository) HasReferences(ctx context.Context, id uuid.UUID) (b
 		"procurement_purchase_returns",
 		"procurement_invoice_receipts",
 		"qc_certificates",
+		"certifications",
 	}
 	for _, t := range tables {
 		var count int64

@@ -127,8 +127,8 @@ func executeTestCase(tc RawTestCase) TestResult {
 		// Test Safety Stock evaluation logic
 		stockLow := 450
 		stockAdequate := 600
-		isBelow1 := p.SafetyStock > 0 && stockLow <= p.SafetyStock
-		isBelow2 := p.SafetyStock > 0 && stockAdequate <= p.SafetyStock
+		isBelow1 := p.SafetyStock > 0 && float64(stockLow) <= p.SafetyStock
+		isBelow2 := p.SafetyStock > 0 && float64(stockAdequate) <= p.SafetyStock
 
 		if p.SKU != "GS-ORG-001" || p.Grade != "EU" || p.OrganicType != "EU" || p.SafetyStock != 500 {
 			res.Status = "FAIL"

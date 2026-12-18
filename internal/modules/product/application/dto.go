@@ -19,7 +19,7 @@ type CreateProductDTO struct {
 	Currency        string  `json:"currency,omitempty"`
 	Status          string  `json:"status"`
 	Grade           string  `json:"grade,omitempty"`
-	SafetyStock     int     `json:"safetyStock"`
+	SafetyStock     float64 `json:"safetyStock"`
 	OrganicType     string  `json:"organicType,omitempty"`
 	Certifications  string  `json:"certifications,omitempty"`
 	DimensionLength float64 `json:"dimensionLength,omitempty"`
@@ -47,7 +47,7 @@ type UpdateProductDTO struct {
 	Currency        *string  `json:"currency,omitempty"`
 	Status          *string  `json:"status,omitempty"`
 	Grade           *string  `json:"grade,omitempty"`
-	SafetyStock     *int     `json:"safetyStock,omitempty"`
+	SafetyStock     *float64 `json:"safetyStock,omitempty"`
 	OrganicType     *string  `json:"organicType,omitempty"`
 	Certifications  *string  `json:"certifications,omitempty"`
 	DimensionLength *float64 `json:"dimensionLength,omitempty"`
@@ -77,7 +77,7 @@ type ProductResponseDTO struct {
 	Currency             string     `json:"currency,omitempty"`
 	Status               string     `json:"status"`
 	Grade                string     `json:"grade,omitempty"`
-	SafetyStock          int        `json:"safetyStock"`
+	SafetyStock          float64    `json:"safetyStock"`
 	OrganicType          string     `json:"organicType,omitempty"`
 	Certifications       string     `json:"certifications,omitempty"`
 	DimensionLength      float64    `json:"dimensionLength,omitempty"`
@@ -125,7 +125,7 @@ func ToProductResponse(p *domain.Product) *ProductResponseDTO {
 		HSCode:               p.HSCode,
 		CountryOfOrigin:      p.CountryOfOrigin,
 		Remarks:              p.Remarks,
-		IsBelowSafetyStock:   p.SafetyStock > 0 && p.Stock < p.SafetyStock,
+		IsBelowSafetyStock:   p.SafetyStock > 0 && float64(p.Stock) < p.SafetyStock,
 		VariantOf:            p.VariantOf,
 		VariantLabel:         p.VariantLabel,
 		MarketplacePlatform:  p.MarketplacePlatform,

@@ -28,4 +28,12 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	supplierCodes.Put("/:id", h.UpdateCode)
 	supplierCodes.Patch("/:id/status", middleware.RequireRoles("admin", "manager"), h.SetCodeStatus)
 	supplierCodes.Delete("/:id", middleware.RequireRoles("admin", "manager"), h.DeleteCode)
+
+	// Vendor certificates. Anyone can read/register; suspend/revoke/delete are Manager/Admin only.
+	certs := router.Group("/supplier-certificates", protected, tenantCtx)
+	certs.Get("/", h.ListCertificates)
+	certs.Post("/", h.CreateCertificate)
+	certs.Put("/:id", h.UpdateCertificate)
+	certs.Patch("/:id/status", middleware.RequireRoles("admin", "manager"), h.SetCertificateStatus)
+	certs.Delete("/:id", middleware.RequireRoles("admin", "manager"), h.DeleteCertificate)
 }
