@@ -62,7 +62,34 @@ var defaultPaymentTerms = []CreatePaymentTermDTO{
 	{Name: "TT in Advance", Days: 0},
 }
 
+// defaultTaxRates are seeded when a tenant has none, so the Tarif Pajak
+// dropdown on PO/Invoice is never empty. PPN is 12% (client request); "Non-PPN"
+// covers export and exempt transactions.
+var defaultTaxRates = []CreateTaxRateDTO{
+	{Name: "PPN 12%", Rate: 12, IsDefault: true},
+	{Name: "Non-PPN (0%)", Rate: 0},
+}
+
+func (uc *pricingUseCase) seedTaxRates(ctx context.Context) error {
+	items, err := uc.repo.ListTaxRates(ctx)
+	if err != nil {
+		return err
+	}
+	if len(items) > 0 {
+		return nil
+	}
+	for _, dt := range defaultTaxRates {
+		if _, err := uc.CreateTaxRate(ctx, dt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (uc *pricingUseCase) SeedReferenceData(ctx context.Context) error {
+	if err := uc.seedTaxRates(ctx); err != nil {
+		return err
+	}
 	items, err := uc.repo.ListPaymentTerms(ctx)
 	if err != nil {
 		return err
@@ -211,6 +238,29 @@ func (uc *pricingUseCase) ListTaxRates(ctx context.Context) ([]TaxRateResponseDT
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to list tax rates")
 	}
+	if len(items) == 0 {
+		// Existing tenants were created before tax rates were seeded.
+		if err := uc.seedTaxRates(ctx); err == nil {
+			if seeded, err := uc.repo.ListTaxRates(ctx); err == nil {
+				items = seeded
+			}
+		}
+	} else if !hasTaxRate(items, 12) {
+		// Tenants that only had "PPN 11%" get the current 12% rate as a choice.
+		// It is added as a non-default so existing documents/defaults don't shift;
+		// admins can mark it default in Master Tarif Pajak.
+		makeDefault := true
+		for _, it := range items {
+			if it.IsDefault {
+				makeDefault = false
+			}
+		}
+		if _, err := uc.CreateTaxRate(ctx, CreateTaxRateDTO{Name: "PPN 12%", Rate: 12, IsDefault: makeDefault}); err == nil {
+			if refreshed, err := uc.repo.ListTaxRates(ctx); err == nil {
+				items = refreshed
+			}
+		}
+	}
 	return ToTaxRateResponseList(items), nil
 }
 
@@ -243,4 +293,13 @@ func (uc *pricingUseCase) DeleteTaxRate(ctx context.Context, id uuid.UUID) error
 		return apperrors.NewInternal(err, "Failed to delete tax rate")
 	}
 	return nil
+}
+
+func hasTaxRate(items []domain.TaxRate, rate float64) bool {
+	for _, it := range items {
+		if it.Rate == rate {
+			return true
+		}
+	}
+	return false
 }

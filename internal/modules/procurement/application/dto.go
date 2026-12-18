@@ -17,6 +17,8 @@ type PurchaseRequestLineDTO struct {
 
 type CreatePurchaseRequestDTO struct {
 	Department   string                   `json:"department"`
+	RequestDate  string                   `json:"requestDate,omitempty"`
+	SupplierID   *uuid.UUID               `json:"supplierId,omitempty"`
 	NeededByDate string                   `json:"neededByDate"`
 	Category     string                   `json:"category"` // inventory | non_inventory | fixed_asset
 	SalesOrderID *uuid.UUID               `json:"salesOrderId,omitempty"`
@@ -29,7 +31,10 @@ type CreatePurchaseRequestDTO struct {
 }
 
 type UpdatePurchaseRequestDTO struct {
-	Department   string                   `json:"department"`
+	Department  string `json:"department"`
+	RequestDate string `json:"requestDate,omitempty"`
+	// SupplierID: nil keeps the current vendor, uuid.Nil clears it.
+	SupplierID   *uuid.UUID               `json:"supplierId,omitempty"`
 	NeededByDate string                   `json:"neededByDate"`
 	Category     string                   `json:"category"`
 	SalesOrderID *uuid.UUID               `json:"salesOrderId,omitempty"`
@@ -49,6 +54,9 @@ type PurchaseRequestResponseDTO struct {
 	RequestNo            string                           `json:"requestNo"`
 	RequestedBy          string                           `json:"requestedBy"`
 	Department           string                           `json:"department"`
+	RequestDate          string                           `json:"requestDate"`
+	SupplierID           *uuid.UUID                       `json:"supplierId,omitempty"`
+	SupplierName         string                           `json:"supplierName,omitempty"`
 	NeededByDate         string                           `json:"neededByDate"`
 	Status               string                           `json:"status"`
 	Category             string                           `json:"category"`
@@ -73,7 +81,7 @@ func ToPurchaseRequestResponse(pr *domain.PurchaseRequest) *PurchaseRequestRespo
 	}
 	return &PurchaseRequestResponseDTO{
 		ID: pr.ID, RequestNo: pr.RequestNo, RequestedBy: pr.RequestedBy, Department: pr.Department,
-		NeededByDate: pr.NeededByDate, Status: pr.Status, Category: pr.Category,
+		SupplierID: pr.SupplierID, SupplierName: pr.SupplierName, RequestDate: requestDateOf(pr), NeededByDate: pr.NeededByDate, Status: pr.Status, Category: pr.Category,
 		SalesOrderID: pr.SalesOrderID, SalesOrderNo: pr.SalesOrderNo,
 		SupervisorApprovedBy: pr.SupervisorApprovedBy, SupervisorApprovedAt: pr.SupervisorApprovedAt,
 		OwnerApprovedBy: pr.OwnerApprovedBy, OwnerApprovedAt: pr.OwnerApprovedAt,
@@ -355,15 +363,15 @@ func ToGoodsReceiptResponseList(items []domain.GoodsReceipt) []GoodsReceiptRespo
 // Purchase invoices
 
 type CreatePurchaseInvoiceDTO struct {
-	SupplierID        uuid.UUID  `json:"supplierId"`
-	SupplierName      string     `json:"supplierName"`
-	PaymentTermID     *uuid.UUID `json:"paymentTermId,omitempty"`
-	PaymentTerm       string     `json:"paymentTerm,omitempty"`
-	TaxRateID         *uuid.UUID `json:"taxRateId,omitempty"`
-	PurchaseOrderID   *uuid.UUID `json:"purchaseOrderId,omitempty"`
-	InvoiceNumber     string     `json:"invoiceNumber"`
-	InvoiceDate       string     `json:"invoiceDate"`
-	DueDate           string     `json:"dueDate"`
+	SupplierID      uuid.UUID  `json:"supplierId"`
+	SupplierName    string     `json:"supplierName"`
+	PaymentTermID   *uuid.UUID `json:"paymentTermId,omitempty"`
+	PaymentTerm     string     `json:"paymentTerm,omitempty"`
+	TaxRateID       *uuid.UUID `json:"taxRateId,omitempty"`
+	PurchaseOrderID *uuid.UUID `json:"purchaseOrderId,omitempty"`
+	InvoiceNumber   string     `json:"invoiceNumber"`
+	InvoiceDate     string     `json:"invoiceDate"`
+	DueDate         string     `json:"dueDate"`
 	// TotalAmount is the amount before adjustments; with none of the fields
 	// below it is also the final total (the original behaviour).
 	TotalAmount     float64 `json:"totalAmount"`

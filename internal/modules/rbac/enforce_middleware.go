@@ -250,6 +250,8 @@ var moduleAliases = map[string]string{
 	"customer-countries": "customers",
 	"customer-cities":    "customers",
 	"tax-rates":      "pricing",
+	// Vendor certificates are managed alongside the vendor master.
+	"supplier-certificates": "suppliers",
 	// Lot tracing belongs to the quality function.
 	"traceability":   "qc",
 }

@@ -13,10 +13,15 @@ type PurchaseRequest struct {
 	types.BaseEntity
 	CompanyID *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	// TenantID scopes this request to one business unit within the company
-	TenantID             *uuid.UUID            `gorm:"type:uuid;index" json:"tenantId,omitempty"`
-	RequestNo            string                `gorm:"type:varchar(50);not null;index" json:"requestNo"`
-	RequestedBy          string                `gorm:"type:varchar(150);not null" json:"requestedBy"`
-	Department           string                `gorm:"type:varchar(150)" json:"department"`
+	TenantID    *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	RequestNo   string     `gorm:"type:varchar(50);not null;index" json:"requestNo"`
+	RequestedBy string     `gorm:"type:varchar(150);not null" json:"requestedBy"`
+	Department  string     `gorm:"type:varchar(150)" json:"department"`
+	// RequestDate is when the request was made (YYYY-MM-DD, defaults to the day it is entered); NeededByDate is the required date.
+	// SupplierID is the suggested vendor (optional); SupplierName is a snapshot so it still shows if the vendor is later deactivated.
+	SupplierID           *uuid.UUID            `gorm:"type:uuid;index" json:"supplierId,omitempty"`
+	SupplierName         string                `gorm:"type:varchar(255)" json:"supplierName,omitempty"`
+	RequestDate          string                `gorm:"type:varchar(20)" json:"requestDate"`
 	NeededByDate         string                `gorm:"type:varchar(50)" json:"neededByDate"`
 	Status               string                `gorm:"type:varchar(50);default:'draft'" json:"status"`
 	Category             string                `gorm:"type:varchar(50);default:'inventory'" json:"category"` // inventory | non_inventory | fixed_asset
@@ -226,12 +231,12 @@ func (PurchaseInvoice) TableName() string {
 // the response DTO, not stored.
 type PurchaseDownPayment struct {
 	types.BaseEntity
-	CompanyID       *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
-	TenantID        *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
-	DPNumber        string     `gorm:"type:varchar(50);not null;index" json:"dpNumber"`
-	PurchaseOrderID uuid.UUID  `gorm:"type:uuid;not null;index" json:"purchaseOrderId"`
-	SupplierID      uuid.UUID  `gorm:"type:uuid;not null;index" json:"supplierId"`
-	SupplierName    string     `gorm:"type:varchar(255)" json:"supplierName"`
+	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
+	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	DPNumber          string     `gorm:"type:varchar(50);not null;index" json:"dpNumber"`
+	PurchaseOrderID   uuid.UUID  `gorm:"type:uuid;not null;index" json:"purchaseOrderId"`
+	SupplierID        uuid.UUID  `gorm:"type:uuid;not null;index" json:"supplierId"`
+	SupplierName      string     `gorm:"type:varchar(255)" json:"supplierName"`
 	Amount            float64    `gorm:"type:decimal(15,2);not null" json:"amount"`
 	AppliedAmount     float64    `gorm:"type:decimal(15,2);default:0" json:"appliedAmount"`
 	Currency          string     `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
@@ -239,9 +244,9 @@ type PurchaseDownPayment struct {
 	BaseAmount        float64    `gorm:"type:decimal(18,2);default:0" json:"baseAmount"`
 	CashBankAccountID *uuid.UUID `gorm:"type:uuid;index" json:"cashBankAccountId,omitempty"`
 	PaymentDate       string     `gorm:"type:varchar(50)" json:"paymentDate"`
-	PaymentMethod   string     `gorm:"type:varchar(50)" json:"paymentMethod"`
-	Status          string     `gorm:"type:varchar(50);default:'unapplied'" json:"status"` // unapplied | partially_applied | applied
-	Notes           string     `gorm:"type:varchar(255)" json:"notes,omitempty"`
+	PaymentMethod     string     `gorm:"type:varchar(50)" json:"paymentMethod"`
+	Status            string     `gorm:"type:varchar(50);default:'unapplied'" json:"status"` // unapplied | partially_applied | applied
+	Notes             string     `gorm:"type:varchar(255)" json:"notes,omitempty"`
 }
 
 func (PurchaseDownPayment) TableName() string {

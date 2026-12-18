@@ -19,6 +19,7 @@ type CreateSupplierDTO struct {
 	City          string `json:"city,omitempty"`
 	Province      string `json:"province,omitempty"`
 	PostalCode    string `json:"postalCode,omitempty"`
+	Country       string `json:"country,omitempty"`
 	PaymentTerm   string `json:"paymentTerm,omitempty"`
 	NPWP          string `json:"npwp"`
 	NIK           string `json:"nik"`
@@ -33,6 +34,7 @@ type UpdateSupplierDTO struct {
 	City          *string `json:"city,omitempty"`
 	Province      *string `json:"province,omitempty"`
 	PostalCode    *string `json:"postalCode,omitempty"`
+	Country       *string `json:"country,omitempty"`
 	PaymentTerm   *string `json:"paymentTerm,omitempty"`
 	BatchCode     *string `json:"batchCode,omitempty"`
 	ContactPerson *string `json:"contactPerson,omitempty"`
@@ -58,6 +60,7 @@ type SupplierResponseDTO struct {
 	City          string                    `json:"city"`
 	Province      string                    `json:"province,omitempty"`
 	PostalCode    string                    `json:"postalCode,omitempty"`
+	Country       string                    `json:"country"`
 	PaymentTerm   string                    `json:"paymentTerm,omitempty"`
 	NPWP          string                    `json:"npwp"`
 	NIK           string                    `json:"nik"`
@@ -160,6 +163,7 @@ func ToSupplierResponse(s *domain.Supplier) *SupplierResponseDTO {
 		City:          s.City,
 		Province:      s.Province,
 		PostalCode:    s.PostalCode,
+		Country:       defaultCountry(s.Country),
 		PaymentTerm:   s.PaymentTerm,
 		NPWP:          s.NPWP,
 		NIK:           s.NIK,

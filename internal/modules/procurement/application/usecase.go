@@ -194,10 +194,21 @@ func (uc *procurementUseCase) CreatePurchaseRequest(ctx context.Context, dto Cre
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to generate purchase request number")
 	}
+	requestDate, err := normalizeRequestDate(dto.RequestDate)
+	if err != nil {
+		return nil, err
+	}
+	supplierID, supplierName, err := uc.resolvePRSupplier(ctx, dto.SupplierID)
+	if err != nil {
+		return nil, err
+	}
 	pr := &domain.PurchaseRequest{
 		RequestNo:    reqNo,
 		RequestedBy:  dto.RequestedBy,
 		Department:   dto.Department,
+		RequestDate:  requestDate,
+		SupplierID:   supplierID,
+		SupplierName: supplierName,
 		NeededByDate: dto.NeededByDate,
 		Category:     category,
 		SalesOrderID: dto.SalesOrderID,
@@ -309,6 +320,20 @@ func (uc *procurementUseCase) UpdatePurchaseRequest(ctx context.Context, id uuid
 	}
 	if dto.Department != "" {
 		pr.Department = dto.Department
+	}
+	if dto.SupplierID != nil {
+		sid, sname, serr := uc.resolvePRSupplier(ctx, dto.SupplierID)
+		if serr != nil {
+			return nil, serr
+		}
+		pr.SupplierID, pr.SupplierName = sid, sname
+	}
+	if dto.RequestDate != "" {
+		d, derr := normalizeRequestDate(dto.RequestDate)
+		if derr != nil {
+			return nil, derr
+		}
+		pr.RequestDate = d
 	}
 	if dto.NeededByDate != "" {
 		pr.NeededByDate = dto.NeededByDate
@@ -590,6 +615,28 @@ func parseDaysFromTerm(term string) int {
 		return d
 	}
 	return 30
+}
+
+// resolvePRSupplier validates the optional vendor on a purchase request and
+// returns the ID plus a name snapshot. nil or uuid.Nil means "no vendor".
+func (uc *procurementUseCase) resolvePRSupplier(ctx context.Context, id *uuid.UUID) (*uuid.UUID, string, error) {
+	if id == nil || *id == uuid.Nil {
+		return nil, "", nil
+	}
+	if uc.supplierRepo == nil {
+		return id, "", nil
+	}
+	sup, err := uc.supplierRepo.GetByID(ctx, *id)
+	if err != nil {
+		return nil, "", apperrors.NewInternal(err, "Failed to verify supplier")
+	}
+	if sup == nil {
+		return nil, "", apperrors.NewNotFound("Vendor not found")
+	}
+	if err := uc.ensureSupplierActive(ctx, *id); err != nil {
+		return nil, "", err
+	}
+	return id, sup.Name, nil
 }
 
 func (uc *procurementUseCase) ensureSupplierActive(ctx context.Context, supplierID uuid.UUID) error {

@@ -104,9 +104,10 @@ func (uc *supplierUseCase) Create(ctx context.Context, dto CreateSupplierDTO) (*
 		Phone:         dto.Phone,
 		Address:       dto.Address,
 		VendorType:    vendorType,
-		City:          defaultCity(dto.City),
+		City:          defaultCityFor(defaultCountry(dto.Country), dto.City),
 		Province:      dto.Province,
 		PostalCode:    dto.PostalCode,
+		Country:       defaultCountry(dto.Country),
 		PaymentTerm:   strings.TrimSpace(dto.PaymentTerm),
 		NPWP:          npwp,
 		NIK:           nik,
@@ -196,8 +197,11 @@ func (uc *supplierUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateS
 			}
 		}
 	}
+	if dto.Country != nil {
+		supplier.Country = defaultCountry(*dto.Country)
+	}
 	if dto.City != nil {
-		supplier.City = defaultCity(*dto.City)
+		supplier.City = defaultCityFor(defaultCountry(supplier.Country), *dto.City)
 	}
 	if dto.Province != nil {
 		supplier.Province = *dto.Province
@@ -355,6 +359,23 @@ func normalizeStatus(s string) (string, error) {
 		return "Inactive", nil
 	}
 	return "", apperrors.NewBadRequest("Status must be Active or Inactive")
+}
+
+// defaultCountry falls back to Indonesia when no country is given.
+func defaultCountry(c string) string {
+	if c = strings.TrimSpace(c); c != "" {
+		return c
+	}
+	return "Indonesia"
+}
+
+// defaultCityFor applies the Semarang default only to Indonesian vendors; a
+// foreign vendor (e.g. Tiongkok) keeps whatever city was typed, or none.
+func defaultCityFor(country, city string) string {
+	if strings.EqualFold(strings.TrimSpace(country), "Indonesia") {
+		return defaultCity(city)
+	}
+	return strings.TrimSpace(city)
 }
 
 // defaultCity falls back to Semarang, Manna's home base, when no city is given.

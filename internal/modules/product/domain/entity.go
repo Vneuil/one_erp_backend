@@ -24,7 +24,7 @@ type Product struct {
 	Currency     string     `gorm:"type:varchar(10);default:'IDR'" json:"currency,omitempty"`
 	Status       string     `gorm:"type:varchar(50);default:'in_stock'" json:"status"`
 	Grade        string     `gorm:"type:varchar(50)" json:"grade,omitempty"`
-	SafetyStock  int        `gorm:"default:0" json:"safetyStock"`
+	SafetyStock  float64    `gorm:"type:decimal(15,3);default:0" json:"safetyStock"`
 	OrganicType  string     `gorm:"type:varchar(50);default:'Natural'" json:"organicType,omitempty"`
 	// Certifications holds comma-separated certification codes or names (e.g. "EU, USDA, Halal, Kosher")
 	Certifications string `gorm:"type:text" json:"certifications,omitempty"`
