@@ -818,3 +818,54 @@ func (h *Handler) ListInvoiceReceipts(c *fiber.Ctx) error {
 	}
 	return response.SuccessWithMeta(c, fiber.StatusOK, "Invoice receipts retrieved successfully", items, meta)
 }
+
+func (h *Handler) ListSupplierUnitSizes(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	supplierID, err := uuid.Parse(c.Query("supplierId"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid supplierId")
+	}
+	items, err := uc.ListSupplierUnitSizes(h.ctx(c), supplierID)
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to list supplier unit sizes")
+	}
+	return response.OK(c, "Supplier unit sizes retrieved successfully", items)
+}
+
+func (h *Handler) SaveSupplierUnitSize(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	var dto application.SupplierUnitSizeDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	item, err := uc.SaveSupplierUnitSize(h.ctx(c), dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Supplier unit size saved successfully", item)
+}
+
+func (h *Handler) DeleteSupplierUnitSize(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	supplierID, err := uuid.Parse(c.Query("supplierId"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid supplierId")
+	}
+	productID, err := uuid.Parse(c.Query("productId"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid productId")
+	}
+	if err := uc.DeleteSupplierUnitSize(h.ctx(c), supplierID, productID); err != nil {
+		return err
+	}
+	return response.OK(c, "Supplier unit size deleted successfully", nil)
+}
