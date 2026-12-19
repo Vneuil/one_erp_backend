@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/product/domain"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
@@ -94,31 +95,40 @@ func (uc *productUseCase) Create(ctx context.Context, dto CreateProductDTO) (*Pr
 		}
 	}
 
+	if dto.Density != 0 {
+		if err := requireDensityAccess(ctx); err != nil {
+			return nil, err
+		}
+	}
+
 	product := &domain.Product{
-		VariantOf:       variantOf,
-		VariantLabel:    variantLabel,
-		SKU:             sku,
-		Barcode:         strings.TrimSpace(dto.Barcode),
-		Name:            name,
-		Category:        dto.Category,
-		Unit:            dto.Unit,
-		Stock:           dto.Stock,
-		CostPrice:       dto.CostPrice,
-		SellingPrice:    dto.SellingPrice,
-		Currency:        currency,
-		Status:          status,
-		Grade:           strings.TrimSpace(dto.Grade),
-		SafetyStock:     dto.SafetyStock,
-		OrganicType:     organicType,
-		Certifications:  certifications,
-		DimensionLength: dto.DimensionLength,
-		DimensionWidth:  dto.DimensionWidth,
-		DimensionHeight: dto.DimensionHeight,
-		PackagingType:   strings.TrimSpace(dto.PackagingType),
-		PackagingSpec:   strings.TrimSpace(dto.PackagingSpec),
-		HSCode:          strings.TrimSpace(dto.HSCode),
-		CountryOfOrigin: strings.TrimSpace(dto.CountryOfOrigin),
-		Remarks:         strings.TrimSpace(dto.Remarks),
+		VariantOf:        variantOf,
+		VariantLabel:     variantLabel,
+		SKU:              sku,
+		Barcode:          strings.TrimSpace(dto.Barcode),
+		Name:             name,
+		Category:         dto.Category,
+		Unit:             dto.Unit,
+		Stock:            dto.Stock,
+		CostPrice:        dto.CostPrice,
+		SellingPrice:     dto.SellingPrice,
+		Currency:         currency,
+		Status:           status,
+		Grade:            strings.TrimSpace(dto.Grade),
+		SafetyStock:      dto.SafetyStock,
+		Density:          dto.Density,
+		PurchaseUnit:     strings.TrimSpace(dto.PurchaseUnit),
+		PurchaseUnitSize: dto.PurchaseUnitSize,
+		OrganicType:      organicType,
+		Certifications:   certifications,
+		DimensionLength:  dto.DimensionLength,
+		DimensionWidth:   dto.DimensionWidth,
+		DimensionHeight:  dto.DimensionHeight,
+		PackagingType:    strings.TrimSpace(dto.PackagingType),
+		PackagingSpec:    strings.TrimSpace(dto.PackagingSpec),
+		HSCode:           strings.TrimSpace(dto.HSCode),
+		CountryOfOrigin:  strings.TrimSpace(dto.CountryOfOrigin),
+		Remarks:          strings.TrimSpace(dto.Remarks),
 	}
 
 	if err := uc.repo.Create(ctx, product); err != nil {
@@ -206,6 +216,18 @@ func (uc *productUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdatePr
 	}
 	if dto.SafetyStock != nil {
 		product.SafetyStock = *dto.SafetyStock
+	}
+	if dto.Density != nil && *dto.Density != product.Density {
+		if err := requireDensityAccess(ctx); err != nil {
+			return nil, err
+		}
+		product.Density = *dto.Density
+	}
+	if dto.PurchaseUnit != nil {
+		product.PurchaseUnit = strings.TrimSpace(*dto.PurchaseUnit)
+	}
+	if dto.PurchaseUnitSize != nil {
+		product.PurchaseUnitSize = *dto.PurchaseUnitSize
 	}
 	if dto.OrganicType != nil {
 		product.OrganicType = strings.TrimSpace(*dto.OrganicType)
@@ -711,4 +733,15 @@ func (uc *productUseCase) checkVariant(ctx context.Context, self uuid.UUID, of *
 		}
 	}
 	return of, label, nil
+}
+
+// densityRoles may set a product's density (kg per liter). Per PT Manna, the
+// value is constant (VCO 0.9) and only a few people may change it.
+var densityRoles = []string{"admin", "superadmin", "owner"}
+
+func requireDensityAccess(ctx context.Context) error {
+	if len(actor.RolesFrom(ctx)) == 0 || actor.HasAnyRole(ctx, densityRoles...) {
+		return nil
+	}
+	return apperrors.NewForbidden("Only an admin may set a product's density (kg per liter)")
 }

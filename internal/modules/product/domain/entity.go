@@ -26,6 +26,11 @@ type Product struct {
 	Grade        string     `gorm:"type:varchar(50)" json:"grade,omitempty"`
 	SafetyStock  float64    `gorm:"type:decimal(15,3);default:0" json:"safetyStock"`
 	OrganicType  string     `gorm:"type:varchar(50);default:'Natural'" json:"organicType,omitempty"`
+	// Density: kg per liter (VCO 0.9), untuk konversi Liter <-> Kg. 0 = tidak diatur.
+	Density float64 `gorm:"type:decimal(8,4);default:0" json:"density,omitempty"`
+	// PurchaseUnit/PurchaseUnitSize: satuan beli standar (mis. Jerigen) dan isinya dalam satuan dasar (mis. 20 Kg).
+	PurchaseUnit     string  `gorm:"type:varchar(20)" json:"purchaseUnit,omitempty"`
+	PurchaseUnitSize float64 `gorm:"type:decimal(15,3);default:0" json:"purchaseUnitSize,omitempty"`
 	// Certifications holds comma-separated certification codes or names (e.g. "EU, USDA, Halal, Kosher")
 	Certifications string `gorm:"type:text" json:"certifications,omitempty"`
 	// Packaging specific dimensions and specifications (Box: PxLxT, 1/2 gelombang; Sak: 2/3 layer)
