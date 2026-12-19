@@ -110,12 +110,16 @@ type PersonalHygieneCheck struct {
 	types.BaseEntity
 	types.DocumentLockFields
 	DocumentNo     string `gorm:"type:varchar(50);index" json:"documentNo"`
+	DocumentCode   string `gorm:"type:varchar(50);default:'QC-027-CPH'" json:"documentCode"`
+	RevisionCode   string `gorm:"type:varchar(20);default:'01'" json:"revisionCode"`
 	CheckDate      string `gorm:"type:varchar(10);not null;index" json:"checkDate"` // YYYY-MM-DD
 	Shift          string `gorm:"type:varchar(20);not null" json:"shift"`
 	Line           string `gorm:"type:varchar(100);not null" json:"line"`
 	EmployeeName   string `gorm:"type:varchar(150);not null;index" json:"employeeName"`
 	WorkWearClean  bool   `gorm:"not null;default:true" json:"workWearClean"`
 	HairNet        bool   `gorm:"not null;default:true" json:"hairNet"`
+	MaskClean      bool   `gorm:"not null;default:true" json:"maskClean"`
+	GlovesClean    bool   `gorm:"not null;default:true" json:"glovesClean"`
 	NailsClean     bool   `gorm:"not null;default:true" json:"nailsClean"`
 	NoJewelry      bool   `gorm:"not null;default:true" json:"noJewelry"`
 	WorkShoesClean bool   `gorm:"not null;default:true" json:"workShoesClean"`
@@ -124,6 +128,10 @@ type PersonalHygieneCheck struct {
 	IsPassed       bool   `gorm:"not null;default:true" json:"isPassed"`
 	ActionTaken    string `gorm:"type:varchar(255)" json:"actionTaken,omitempty"`
 	InspectorName  string `gorm:"type:varchar(150);not null" json:"inspectorName"`
+	PICResponsible string `gorm:"type:varchar(150)" json:"picResponsible,omitempty"`
+	MonitorName    string `gorm:"type:varchar(150)" json:"monitorName,omitempty"`
+	QAVerifiedBy   string `gorm:"type:varchar(150)" json:"qaVerifiedBy,omitempty"`
+	QAVerifiedDate string `gorm:"type:varchar(20)" json:"qaVerifiedDate,omitempty"`
 	Notes          string `gorm:"type:text" json:"notes,omitempty"`
 }
 
@@ -136,6 +144,9 @@ type PreOpSanitationCheck struct {
 	types.BaseEntity
 	types.DocumentLockFields
 	DocumentNo         string   `gorm:"type:varchar(50);index" json:"documentNo"`
+	DocumentCode       string   `gorm:"type:varchar(50);default:'PRO-006-SSO'" json:"documentCode"`
+	RevisionCode       string   `gorm:"type:varchar(20);default:'00'" json:"revisionCode"`
+	FairtradeStatus    string   `gorm:"type:varchar(30);default:'FAIRTRADE'" json:"fairtradeStatus"`
 	CheckDate          string   `gorm:"type:varchar(10);not null;index" json:"checkDate"` // YYYY-MM-DD
 	CheckTime          string   `gorm:"type:varchar(10);not null" json:"checkTime"`       // HH:mm
 	Shift              string   `gorm:"type:varchar(20);not null" json:"shift"`
@@ -146,12 +157,15 @@ type PreOpSanitationCheck struct {
 	TrashBinClosed     bool     `gorm:"not null;default:true" json:"trashBinClosed"`
 	LightingProtected  bool     `gorm:"not null;default:true" json:"lightingProtected"`
 	PestControlIntact  bool     `gorm:"not null;default:true" json:"pestControlIntact"`
+	ChecklistItems     string   `gorm:"type:text" json:"checklistItems,omitempty"`
 	GaussReading       *float64 `gorm:"type:decimal(10,2)" json:"gaussReading,omitempty"`
 	MetalTrapClean     *bool    `json:"metalTrapClean,omitempty"`
 	Status             string   `gorm:"type:varchar(30);not null;default:'approved'" json:"status"` // approved, hold, action_required
 	Notes              string   `gorm:"type:text" json:"notes,omitempty"`
 	InspectorName      string   `gorm:"type:varchar(150);not null" json:"inspectorName"`
 	SupervisorName     string   `gorm:"type:varchar(150)" json:"supervisorName,omitempty"`
+	QAVerifiedBy       string   `gorm:"type:varchar(150)" json:"qaVerifiedBy,omitempty"`
+	QAVerifiedDate     string   `gorm:"type:varchar(20)" json:"qaVerifiedDate,omitempty"`
 }
 
 func (PreOpSanitationCheck) TableName() string {
@@ -163,6 +177,8 @@ type PackagingQualityCheck struct {
 	types.BaseEntity
 	types.DocumentLockFields
 	DocumentNo      string     `gorm:"type:varchar(50);index" json:"documentNo"`
+	DocumentCode    string     `gorm:"type:varchar(30);default:'QC-003-PBK'" json:"documentCode"`
+	RevisionCode    string     `gorm:"type:varchar(20);default:'03'" json:"revisionCode"`
 	FairtradeStatus string     `gorm:"type:varchar(30);default:''" json:"fairtradeStatus,omitempty"` // FAIRTRADE, NON FAIRTRADE, or empty
 	CheckMonth      string     `gorm:"type:varchar(7);not null;index" json:"checkMonth"` // YYYY-MM
 	GoodsReceiptID  *uuid.UUID `gorm:"type:uuid;index" json:"goodsReceiptId,omitempty"`
@@ -199,9 +215,12 @@ type SupplierArmadaCheck struct {
 	types.BaseEntity
 	types.DocumentLockFields
 	DocumentNo        string     `gorm:"type:varchar(50);index" json:"documentNo"`
+	DocumentCode      string     `gorm:"type:varchar(30);default:'QC-007-CAS'" json:"documentCode"`
+	RevisionCode      string     `gorm:"type:varchar(20);default:'02'" json:"revisionCode"`
 	GoodsReceiptID    *uuid.UUID `gorm:"type:uuid;index" json:"goodsReceiptId,omitempty"`
 	LBMNo             string     `gorm:"type:varchar(50);index" json:"lbmNo,omitempty"`
 	CheckDate         string     `gorm:"type:varchar(10);not null;index" json:"checkDate"` // YYYY-MM-DD
+	IDType            string     `gorm:"type:varchar(20)" json:"idType,omitempty"`         // KTP, SIM
 	IDNumber          string     `gorm:"type:varchar(50)" json:"idNumber,omitempty"`
 	DriverName        string     `gorm:"type:varchar(150);not null" json:"driverName"`
 	BirthPlace        string     `gorm:"type:varchar(100)" json:"birthPlace,omitempty"`
@@ -312,7 +331,10 @@ type SievingMonitoringLog struct {
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
-	RevisionCode      string     `gorm:"type:varchar(20);default:'00'" json:"revisionCode"`
+	DocumentCode      string     `gorm:"type:varchar(30);default:'QC-009-MNA'" json:"documentCode"`
+	RevisionCode      string     `gorm:"type:varchar(20);default:'01'" json:"revisionCode"`
+	FairtradeStatus   string     `gorm:"type:varchar(30);default:''" json:"fairtradeStatus,omitempty"`
+	Certifications    string     `gorm:"type:varchar(100)" json:"certifications,omitempty"`
 	MachineNo         string     `gorm:"type:varchar(50);not null;index" json:"machineNo"`
 	CheckMonth        string     `gorm:"type:varchar(7);not null;index" json:"checkMonth"` // YYYY-MM
 	CheckDate         string     `gorm:"type:varchar(10);not null;index" json:"checkDate"` // YYYY-MM-DD
@@ -357,6 +379,8 @@ type MagnetTrapLog struct {
 	CompanyID          *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID           *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo         string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
+	DocumentCode       string     `gorm:"type:varchar(30);default:'QC-038-CMT'" json:"documentCode"`
+	RevisionCode       string     `gorm:"type:varchar(20);default:'00'" json:"revisionCode"`
 	CheckMonth         string     `gorm:"type:varchar(7);not null;index" json:"checkMonth"` // YYYY-MM
 	CheckDate          string     `gorm:"type:varchar(10);not null;index" json:"checkDate"` // YYYY-MM-DD
 	Room               string     `gorm:"type:varchar(50);not null;default:'Ayak Mentah'" json:"room"` // Ayak Mentah, Ayak Matang
@@ -440,14 +464,16 @@ func (MagnetTrapMonthlyVerification) TableName() string {
 	return "qc_magnet_trap_monthly_verifications"
 }
 
-// MeshBoltMonitoringLog records bolt & nut integrity on sieving mesh and processing equipment to prevent physical hazard (Form QC-011-MNM/MNB/MBB)
+// MeshBoltMonitoringLog records bolt & nut integrity on sieving mesh and processing equipment to prevent physical hazard (Form QC-049-MNM / QC-044-MNB / QC-054-MBB)
 type MeshBoltMonitoringLog struct {
 	types.BaseEntity
 	types.DocumentLockFields
 	CompanyID          *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID           *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo         string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
-	DocumentCode       string     `gorm:"type:varchar(30);default:'QC-011-MNM'" json:"documentCode"`
+	DocumentCode       string     `gorm:"type:varchar(30);default:'QC-049-MNM'" json:"documentCode"`
+	RevisionCode       string     `gorm:"type:varchar(20);default:'01'" json:"revisionCode"`
+	FairtradeStatus    string     `gorm:"type:varchar(30)" json:"fairtradeStatus,omitempty"`
 	FormType           string     `gorm:"type:varchar(20);default:'MNM';index" json:"formType"` // MNM, MNB, MBB
 	StageCategory      string     `gorm:"type:varchar(30);default:'mentah';index" json:"stageCategory"` // mentah, matang, gula_cair, brontol
 	CheckMonth         string     `gorm:"type:varchar(7);not null;index" json:"checkMonth"`
@@ -480,24 +506,27 @@ type MeshBoltMonitoringLog struct {
 	FinalPICName       string `gorm:"type:varchar(150);not null" json:"finalPicName"`
 	FinalQCName        string `gorm:"type:varchar(150)" json:"finalQcName,omitempty"`
 
-	QAVerifiedBy  string     `gorm:"type:varchar(150)" json:"qaVerifiedBy,omitempty"`
-	QAVerifiedAt  *time.Time `json:"qaVerifiedAt,omitempty"`
-	OverallStatus string     `gorm:"type:varchar(20);not null;default:'passed'" json:"overallStatus"` // passed, hazard_alert
-	Notes         string     `gorm:"type:text" json:"notes,omitempty"`
+	QAVerifiedBy      string     `gorm:"type:varchar(150)" json:"qaVerifiedBy,omitempty"`
+	QAVerifiedAt      *time.Time `json:"qaVerifiedAt,omitempty"`
+	BoltLocationNotes string     `gorm:"type:text" json:"boltLocationNotes,omitempty"` // Keterangan lokasi baut
+	OverallStatus     string     `gorm:"type:varchar(20);not null;default:'passed'" json:"overallStatus"` // passed, hazard_alert
+	Notes             string     `gorm:"type:text" json:"notes,omitempty"`
 }
 
 func (MeshBoltMonitoringLog) TableName() string {
 	return "qc_mesh_bolt_monitoring_logs"
 }
 
-// FilterMeshMonitoringLog records filter screen / mesh checks for liquid sugar & VCO lines (Form QC-011-MNP & QC-011-MMV)
+// FilterMeshMonitoringLog records filter screen / mesh checks for liquid sugar & VCO lines (Form QC-045-MNP & QC-045-MMV)
 type FilterMeshMonitoringLog struct {
 	types.BaseEntity
 	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
-	DocumentCode      string     `gorm:"type:varchar(30);not null;default:'QC-011-MNP'" json:"documentCode"` // QC-011-MNP, QC-011-MMV
+	DocumentCode      string     `gorm:"type:varchar(30);not null;default:'QC-045-MNP'" json:"documentCode"` // QC-045-MNP, QC-045-MMV
+	RevisionCode      string     `gorm:"type:varchar(20);default:'00'" json:"revisionCode"`
+	FairtradeStatus   string     `gorm:"type:varchar(30)" json:"fairtradeStatus,omitempty"`
 	Category          string     `gorm:"type:varchar(50);not null;default:'gula_cair'" json:"category"` // gula_cair, vco
 	Location          string     `gorm:"type:varchar(100);not null;default:'Ruang Gula Cair'" json:"location"` // Ruang Gula Cair, Ruang VCO
 	CheckMonth        string     `gorm:"type:varchar(7);not null;index" json:"checkMonth"` // YYYY-MM
@@ -534,19 +563,21 @@ func (FilterMeshMonitoringLog) TableName() string {
 	return "qc_filter_mesh_monitoring_logs"
 }
 
-// BrontolBladeMonitoringLog records knife/blade integrity checks on Brontol machines (Form QC-011-MPB.01)
+// BrontolBladeMonitoringLog records knife/blade integrity checks on Brontol machines (Form QC-055-MPB)
 type BrontolBladeMonitoringLog struct {
 	types.BaseEntity
 	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
-	DocumentCode      string     `gorm:"type:varchar(30);default:'QC-011-MPB'" json:"documentCode"`
+	DocumentCode      string     `gorm:"type:varchar(30);default:'QC-055-MPB'" json:"documentCode"`
+	RevisionCode      string     `gorm:"type:varchar(20);default:'00'" json:"revisionCode"`
+	FairtradeStatus   string     `gorm:"type:varchar(30)" json:"fairtradeStatus,omitempty"`
 	CheckMonth        string     `gorm:"type:varchar(7);not null;index" json:"checkMonth"` // YYYY-MM
 	CheckDate         string     `gorm:"type:varchar(10);not null;index" json:"checkDate"` // YYYY-MM-DD
 	DayOfWeek         string     `gorm:"type:varchar(20)" json:"dayOfWeek,omitempty"`
-	Location          string     `gorm:"type:varchar(100);not null;default:'Ruang ayak matang'" json:"location"`
-	PICResponsible    string     `gorm:"type:varchar(150);not null;default:'Sajiman'" json:"picResponsible"`
+	Location          string     `gorm:"type:varchar(100);not null;default:''" json:"location"`
+	PICResponsible    string     `gorm:"type:varchar(150);not null" json:"picResponsible"`
 	ProductName       string     `gorm:"type:varchar(255);not null" json:"productName"`
 	ProductCode       string     `gorm:"type:varchar(100)" json:"productCode,omitempty"`
 
@@ -580,6 +611,8 @@ type OvenMonitoringLog struct {
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
 	RevisionCode      string     `gorm:"type:varchar(20);default:'05'" json:"revisionCode"`
+	FairtradeStatus   string     `gorm:"type:varchar(30);default:'FAIRTRADE'" json:"fairtradeStatus,omitempty"`
+	Certifications    string     `gorm:"type:varchar(100)" json:"certifications,omitempty"`
 	CheckMonth        string     `gorm:"type:varchar(7);not null;index" json:"checkMonth"` // YYYY-MM
 	CheckDate         string     `gorm:"type:varchar(10);not null;index" json:"checkDate"` // YYYY-MM-DD
 	OvenNo            string     `gorm:"type:varchar(50);not null;index" json:"ovenNo"` // Oven 01, Oven 02
@@ -627,14 +660,16 @@ func (OvenMonitoringLog) TableName() string {
 // Kontrol Ruang Packing (MNJ, MNG), Metal Detector CCP (CPP, VMD), & Produk Jadi (PJD)
 // ─────────────────────────────────────────────────────────────────────────────
 
-// NeedleMonitoringLog records sewing machine needle status & stock to prevent needle fragments (Form QC-011-MNJ.01)
+// NeedleMonitoringLog records sewing machine needle status & stock to prevent needle fragments (Form QC-011-MNJ Revisi 01)
 type NeedleMonitoringLog struct {
 	types.BaseEntity
 	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
+	DocumentCode      string     `gorm:"type:varchar(50);default:'QC-011-MNJ'" json:"documentCode"`
 	RevisionCode      string     `gorm:"type:varchar(20);default:'01'" json:"revisionCode"`
+	FairtradeStatus   string     `gorm:"type:varchar(30)" json:"fairtradeStatus,omitempty"`
 	CheckMonth        string     `gorm:"type:varchar(7);not null;index" json:"checkMonth"` // YYYY-MM
 	CheckDate         string     `gorm:"type:varchar(10);not null;index" json:"checkDate"` // YYYY-MM-DD
 	SewingMachineNo   string     `gorm:"type:varchar(50);not null;index" json:"sewingMachineNo"` // Mesin Jahit 01, dll.
@@ -665,14 +700,16 @@ func (NeedleMonitoringLog) TableName() string {
 	return "qc_needle_monitoring_logs"
 }
 
-// ScissorMonitoringLog records scissor count & condition in packing room (Form QC-011-MNJ.01 Sheet MNG)
+// ScissorMonitoringLog records scissor count & condition in packing room (Form QC-039-MNG Revisi 00)
 type ScissorMonitoringLog struct {
 	types.BaseEntity
 	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
-	RevisionCode      string     `gorm:"type:varchar(20);default:'01'" json:"revisionCode"`
+	DocumentCode      string     `gorm:"type:varchar(50);default:'QC-039-MNG'" json:"documentCode"`
+	RevisionCode      string     `gorm:"type:varchar(20);default:'00'" json:"revisionCode"`
+	FairtradeStatus   string     `gorm:"type:varchar(30)" json:"fairtradeStatus,omitempty"`
 	CheckMonth        string     `gorm:"type:varchar(7);not null;index" json:"checkMonth"` // YYYY-MM
 	CheckDate         string     `gorm:"type:varchar(10);not null;index" json:"checkDate"` // YYYY-MM-DD
 	Location          string     `gorm:"type:varchar(100);not null;default:'Ruang Packing'" json:"location"`
@@ -712,8 +749,8 @@ type MetalDetectorCleaningLog struct {
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
 	CheckMonth        string     `gorm:"type:varchar(7);not null;index" json:"checkMonth"` // YYYY-MM
 	CheckDate         string     `gorm:"type:varchar(10);not null;index" json:"checkDate"` // YYYY-MM-DD
-	MachineNo         string     `gorm:"type:varchar(50);not null;default:'MD-01'" json:"machineNo"`
-	Location          string     `gorm:"type:varchar(100);not null;default:'Ruang Packing'" json:"location"`
+	MachineNo         string     `gorm:"type:varchar(50);not null" json:"machineNo"`
+	Location          string     `gorm:"type:varchar(100);not null" json:"location"`
 	CleaningType      string     `gorm:"type:varchar(50);not null;default:'pre_operational'" json:"cleaningType"` // pre_operational, batch_change, post_operational
 
 	SensorCleanliness    string  `gorm:"type:varchar(50);not null;default:'Bersih'" json:"sensorCleanliness"` // Bersih, Perlu Dibersihkan
@@ -734,7 +771,8 @@ type MetalDetectorCleaningLog struct {
 	// Sheet varian: "MD" (Metal Detector – R. Packing), "MD GC" (Metal Detector – R. Gula Cair), "X-Ray" (X-Ray – R. Packing).
 	DocumentCode      string `gorm:"type:varchar(30);default:'PRO-007-CPP'" json:"documentCode"`
 	RevisionCode      string `gorm:"type:varchar(10);default:'01'" json:"revisionCode"`
-	EquipmentName     string `gorm:"type:varchar(50);default:'Metal Detector'" json:"equipmentName"` // Nama Alat: Metal Detector, X-Ray
+	FairtradeStatus   string `gorm:"type:varchar(30)" json:"fairtradeStatus,omitempty"`
+	EquipmentName     string `gorm:"type:varchar(50)" json:"equipmentName"` // Nama Alat: Metal Detector, X-Ray
 	ProductName       string `gorm:"type:varchar(200)" json:"productName,omitempty"`                 // Nama Produk
 	BatchNo           string `gorm:"type:varchar(100)" json:"batchNo,omitempty"`                     // No. Batch
 	CustomerName      string `gorm:"type:varchar(200)" json:"customerName,omitempty"`                // Customer
@@ -744,6 +782,7 @@ type MetalDetectorCleaningLog struct {
 	CorrectiveAction  string `gorm:"type:text" json:"correctiveAction,omitempty"`                    // Pemakaian - Tindakan Perbaikan
 	CleaningStartTime string `gorm:"type:varchar(10)" json:"cleaningStartTime,omitempty"`            // Pembersihan - Jam Mulai (WIB)
 	CleaningEndTime   string `gorm:"type:varchar(10)" json:"cleaningEndTime,omitempty"`              // Pembersihan - Jam Selesai (WIB)
+	QAVerifiedBy      string `gorm:"type:varchar(150)" json:"qaVerifiedBy,omitempty"`                // Diketahui Oleh QA
 	QAVerifiedDate    string `gorm:"type:varchar(10)" json:"qaVerifiedDate,omitempty"`               // Diketahui Oleh QA - Tgl.
 }
 
@@ -758,30 +797,32 @@ type MetalDetectorVerificationLog struct {
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
+	DocumentCode      string     `gorm:"type:varchar(30);default:'QC-017-VMD'" json:"documentCode"`
 	RevisionCode      string     `gorm:"type:varchar(20);default:'03'" json:"revisionCode"`
+	FairtradeStatus   string     `gorm:"type:varchar(30)" json:"fairtradeStatus,omitempty"`
 	CheckMonth        string     `gorm:"type:varchar(7);not null;index" json:"checkMonth"` // YYYY-MM
 	CheckDate         string     `gorm:"type:varchar(10);not null;index" json:"checkDate"` // YYYY-MM-DD
 	ProductType       string     `gorm:"type:varchar(50);not null;default:'gula_semut'" json:"productType"` // gula_semut, gula_cair
-	Location          string     `gorm:"type:varchar(100);not null;default:'Ruang Packing'" json:"location"`
+	Location          string     `gorm:"type:varchar(100);not null" json:"location"`
 	BatchNo           string     `gorm:"type:varchar(100);index" json:"batchNo,omitempty"`
-	PackageCategory   string     `gorm:"type:varchar(30);not null;default:'<= 12.5 kg'" json:"packageCategory"` // <= 12.5 kg, > 12.5 kg
+	PackageCategory   string     `gorm:"type:varchar(30);not null" json:"packageCategory"` // <= 12.5 kg, > 12.5 kg
 	MonitoringRound   int        `gorm:"not null;default:1" json:"monitoringRound"` // 1, 2, 3...
 	CheckTime         string     `gorm:"type:varchar(10);not null" json:"checkTime"` // HH:mm
 
 	// Fe Test Piece (Ferrous)
-	FeTestPieceSize   string `gorm:"type:varchar(50);not null;default:'Fe >= 2.0mm'" json:"feTestPieceSize"`
+	FeTestPieceSize   string `gorm:"type:varchar(50);not null" json:"feTestPieceSize"`
 	FeAlarmTriggered  bool   `gorm:"not null;default:true" json:"feAlarmTriggered"` // Harus Bunyi
 	FeConveyorStopped bool   `gorm:"not null;default:true" json:"feConveyorStopped"` // Harus Berhenti
 	FePassed          bool   `gorm:"not null;default:true" json:"fePassed"`
 
 	// Non-Fe Test Piece (Non-Ferrous)
-	NonFeTestPieceSize   string `gorm:"type:varchar(50);not null;default:'Non-Fe >= 2.0mm'" json:"nonFeTestPieceSize"`
+	NonFeTestPieceSize   string `gorm:"type:varchar(50);not null" json:"nonFeTestPieceSize"`
 	NonFeAlarmTriggered  bool   `gorm:"not null;default:true" json:"nonFeAlarmTriggered"`
 	NonFeConveyorStopped bool   `gorm:"not null;default:true" json:"nonFeConveyorStopped"`
 	NonFePassed          bool   `gorm:"not null;default:true" json:"nonFePassed"`
 
 	// SS Test Piece (Stainless Steel)
-	SSTestPieceSize   string `gorm:"type:varchar(50);not null;default:'SS >= 3.5mm'" json:"ssTestPieceSize"`
+	SSTestPieceSize   string `gorm:"type:varchar(50);not null" json:"ssTestPieceSize"`
 	SSAlarmTriggered  bool   `gorm:"not null;default:true" json:"ssAlarmTriggered"`
 	SSConveyorStopped bool   `gorm:"not null;default:true" json:"ssConveyorStopped"`
 	SSPassed          bool   `gorm:"not null;default:true" json:"ssPassed"`
@@ -790,6 +831,8 @@ type MetalDetectorVerificationLog struct {
 	CorrectiveAction  string `gorm:"type:text" json:"correctiveAction,omitempty"`
 	PICName           string `gorm:"type:varchar(150);not null" json:"picName"`
 	QCVerifierName    string `gorm:"type:varchar(150)" json:"qcVerifierName,omitempty"`
+	QAVerifiedBy      string `gorm:"type:varchar(150)" json:"qaVerifiedBy,omitempty"`
+	QAVerifiedDate    string `gorm:"type:varchar(10)" json:"qaVerifiedDate,omitempty"`
 	OverallStatus     string `gorm:"type:varchar(20);not null;default:'passed'" json:"overallStatus"` // passed, failed
 	Notes             string `gorm:"type:text" json:"notes,omitempty"`
 }
@@ -798,14 +841,17 @@ func (MetalDetectorVerificationLog) TableName() string {
 	return "qc_metal_detector_verification_logs"
 }
 
-// FinishedGoodsInspectionLog records finished goods inspection (Form QC-004-PJD.05 Rev 05)
+// FinishedGoodsInspectionLog records finished goods inspection (Form QC-004-PJD Revisi 04)
 type FinishedGoodsInspectionLog struct {
 	types.BaseEntity
 	types.DocumentLockFields
 	CompanyID         *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
-	RevisionCode      string     `gorm:"type:varchar(20);default:'05'" json:"revisionCode"`
+	DocumentCode      string     `gorm:"type:varchar(30);default:'QC-004-PJD'" json:"documentCode"`
+	RevisionCode      string     `gorm:"type:varchar(20);default:'04'" json:"revisionCode"`
+	FairtradeStatus   string     `gorm:"type:varchar(30)" json:"fairtradeStatus,omitempty"`
+	Certifications    string     `gorm:"type:varchar(100)" json:"certifications,omitempty"`
 	CheckMonth        string     `gorm:"type:varchar(7);not null;index" json:"checkMonth"` // YYYY-MM
 	CheckDate         string     `gorm:"type:varchar(10);not null;index" json:"checkDate"` // YYYY-MM-DD
 	ProductName       string     `gorm:"type:varchar(255);not null" json:"productName"`
@@ -814,29 +860,30 @@ type FinishedGoodsInspectionLog struct {
 	ProductionOrderID *uuid.UUID `gorm:"type:uuid;index" json:"productionOrderId,omitempty"`
 
 	// Pemeriksaan Fisik & Kemasan
-	PrimaryPackaging   string  `gorm:"type:varchar(50);not null;default:'Baik'" json:"primaryPackaging"` // Baik, Bocor, Cacat
-	SecondaryPackaging string  `gorm:"type:varchar(50);not null;default:'Baik'" json:"secondaryPackaging"` // Baik, Rusak, Sobek
+	PrimaryPackaging   string  `gorm:"type:varchar(50);not null" json:"primaryPackaging"` // Baik, Bocor, Cacat
+	SecondaryPackaging string  `gorm:"type:varchar(50);not null" json:"secondaryPackaging"` // Baik, Rusak, Sobek
 	NetWeight          float64 `gorm:"type:decimal(10,2);not null;default:0" json:"netWeight"` // kg / gram
 	GrossWeight        float64 `gorm:"type:decimal(10,2);not null;default:0" json:"grossWeight"` // kg / gram (gula + kemasan primer + sekunder)
 
 	// Pemeriksaan Organoleptik
-	AppearanceShape    string  `gorm:"type:varchar(100);not null;default:'Serbuk/Butiran Kristal Homogen'" json:"appearanceShape"`
-	Aroma              string  `gorm:"type:varchar(100);not null;default:'Khas Nira Gula Kelapa'" json:"aroma"` // Khas Nira, Sangit, Asam
+	AppearanceShape    string  `gorm:"type:varchar(100);not null" json:"appearanceShape"`
+	Aroma              string  `gorm:"type:varchar(100);not null" json:"aroma"` // Khas Nira, Sangit, Asam
 	ColorScore         int     `gorm:"not null;default:2" json:"colorScore"` // 1: Light brown, 2: Normal, 3: Dark brown
-	ColorDescription   string  `gorm:"type:varchar(50);default:'Normal'" json:"colorDescription"`
-	Taste              string  `gorm:"type:varchar(100);not null;default:'Manis Khas Alami'" json:"taste"` // Manis Khas Alami, Asam, Pahit/Apek
+	ColorDescription   string  `gorm:"type:varchar(50)" json:"colorDescription"`
+	Taste              string  `gorm:"type:varchar(100);not null" json:"taste"` // Manis Khas Alami, Asam, Pahit/Apek
 
 	// Keamanan Pangan
 	IsFreeForeignMatter bool    `gorm:"not null;default:true" json:"isFreeForeignMatter"` // Bebas benda asing
 	ForeignMatterNotes  string  `gorm:"type:varchar(255)" json:"foreignMatterNotes,omitempty"`
-	MoistureContent     float64 `gorm:"type:decimal(5,2);not null;default:0" json:"moistureContent"` // % target <= 2.0%
-	IsMoistureStandard  bool    `gorm:"not null;default:true" json:"isMoistureStandard"` // true jika <= 2.0%
+	MoistureContent     float64 `gorm:"type:decimal(5,2);not null;default:0" json:"moistureContent"` // %
+	IsMoistureStandard  bool    `gorm:"not null;default:true" json:"isMoistureStandard"`
 
 	// Keputusan Mutu
 	InspectionDecision string  `gorm:"type:varchar(20);not null;default:'lolos'" json:"inspectionDecision"` // lolos, ditolak
 	Notes              string  `gorm:"type:text" json:"notes,omitempty"`
 	QCPersonnelName    string  `gorm:"type:varchar(150);not null" json:"qcPersonnelName"`
 	QAVerifiedBy       string  `gorm:"type:varchar(150)" json:"qaVerifiedBy,omitempty"`
+	QAVerifiedDate     string  `gorm:"type:varchar(10)" json:"qaVerifiedDate,omitempty"`
 }
 
 func (FinishedGoodsInspectionLog) TableName() string {

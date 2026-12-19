@@ -13,6 +13,7 @@ type CreateCompanyDTO struct {
 	Country              string  `json:"country"`
 	PostalCode           string  `json:"postalCode"`
 	TaxID                string  `json:"taxId"`
+	CertificationCodes   string  `json:"certificationCodes"`
 	Currency             string  `json:"currency"`
 	SignerName           string  `json:"signerName"`
 	SignerTitle          string  `json:"signerTitle"`
@@ -32,6 +33,7 @@ type UpdateCompanyDTO struct {
 	Country              *string `json:"country"`
 	PostalCode           *string `json:"postalCode"`
 	TaxID                *string `json:"taxId"`
+	CertificationCodes   *string `json:"certificationCodes"`
 	Currency             *string `json:"currency"`
 	SignerName           *string `json:"signerName"`
 	SignerTitle          *string `json:"signerTitle"`

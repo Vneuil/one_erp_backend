@@ -715,8 +715,8 @@ func TestFilterMeshMNP_LiquidSugar(t *testing.T) {
 	if err != nil {
 		t.Fatalf("error creating filter mesh log: %v", err)
 	}
-	if log.DocumentCode != "QC-011-MNP" {
-		t.Errorf("expected DocumentCode QC-011-MNP, got %s", log.DocumentCode)
+	if log.DocumentCode != "QC-045-MNP" {
+		t.Errorf("expected DocumentCode QC-045-MNP, got %s", log.DocumentCode)
 	}
 	if log.OverallStatus != "passed" {
 		t.Errorf("expected passed, got %s", log.OverallStatus)
@@ -741,8 +741,8 @@ func TestFilterMeshMMV_VCO(t *testing.T) {
 	if err != nil {
 		t.Fatalf("error creating filter mesh log: %v", err)
 	}
-	if log.DocumentCode != "QC-011-MMV" {
-		t.Errorf("expected DocumentCode QC-011-MMV, got %s", log.DocumentCode)
+	if log.DocumentCode != "QC-045-MMV" {
+		t.Errorf("expected DocumentCode QC-045-MMV, got %s", log.DocumentCode)
 	}
 	if log.Location != "Ruang VCO" {
 		t.Errorf("expected Location Ruang VCO, got %s", log.Location)
@@ -768,8 +768,8 @@ func TestFilterMeshMMV_WithoutProductName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MMV tanpa nama produk harus bisa disimpan: %v", err)
 	}
-	if log.Category != "vco" || log.ProductName != "Virgin Coconut Oil" {
-		t.Errorf("expected category vco / product VCO, got %s / %s", log.Category, log.ProductName)
+	if log.Category != "vco" || log.ProductName != "" || log.DocumentCode != "QC-045-MMV" {
+		t.Errorf("expected category vco / empty product / doc QC-045-MMV, got %s / %q / %s", log.Category, log.ProductName, log.DocumentCode)
 	}
 
 	// MNP (gula cair) tetap wajib nama produk.
@@ -803,8 +803,8 @@ func TestBrontolBladeMPB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("error creating blade log: %v", err)
 	}
-	if log1.DocumentCode != "QC-011-MPB" {
-		t.Errorf("expected QC-011-MPB, got %s", log1.DocumentCode)
+	if log1.DocumentCode != "QC-055-MPB" {
+		t.Errorf("expected QC-055-MPB, got %s", log1.DocumentCode)
 	}
 	if log1.OverallStatus != "passed" {
 		t.Errorf("expected passed, got %s", log1.OverallStatus)
@@ -844,8 +844,8 @@ func TestMeshBolt_MNB_and_MBB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("error creating MNB log: %v", err)
 	}
-	if mnbLog.FormType != "MNB" || mnbLog.DocumentCode != "QC-011-MNB" {
-		t.Errorf("expected MNB / QC-011-MNB, got %s / %s", mnbLog.FormType, mnbLog.DocumentCode)
+	if mnbLog.FormType != "MNB" || mnbLog.DocumentCode != "QC-044-MNB" {
+		t.Errorf("expected MNB / QC-044-MNB, got %s / %s", mnbLog.FormType, mnbLog.DocumentCode)
 	}
 
 	// MBB (Mesin Brontol)
@@ -859,7 +859,7 @@ func TestMeshBolt_MNB_and_MBB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("error creating MBB log: %v", err)
 	}
-	if mbbLog.FormType != "MBB" || mbbLog.DocumentCode != "QC-011-MBB" {
-		t.Errorf("expected MBB / QC-011-MBB, got %s / %s", mbbLog.FormType, mbbLog.DocumentCode)
+	if mbbLog.FormType != "MBB" || mbbLog.DocumentCode != "QC-054-MBB" {
+		t.Errorf("expected MBB / QC-054-MBB, got %s / %s", mbbLog.FormType, mbbLog.DocumentCode)
 	}
 }

@@ -1284,6 +1284,7 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 	paymentTerm := strings.TrimSpace(dto.PaymentTerm)
 	taxRateID := dto.TaxRateID
 	customerID := dto.CustomerID
+	shippingCourier := strings.TrimSpace(dto.ShippingCourier)
 	curr := strings.ToUpper(strings.TrimSpace(dto.Currency))
 
 	if dto.SalesOrderID != nil {
@@ -1312,6 +1313,9 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 		}
 		if curr == "" {
 			curr = order.Currency
+		}
+		if shippingCourier == "" {
+			shippingCourier = strings.TrimSpace(order.ShippingCourier)
 		}
 	}
 	if curr == "" {
@@ -1384,6 +1388,7 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 		Status:            "pending",
 		SalesOrderID:      dto.SalesOrderID,
 		BankAccountID:     dto.BankAccountID,
+		ShippingCourier:   shippingCourier,
 		Notes:             strings.TrimSpace(dto.Notes),
 	}
 
@@ -1422,7 +1427,15 @@ func (uc *salesUseCase) GetInvoiceByID(ctx context.Context, id uuid.UUID) (*Invo
 	if inv == nil {
 		return nil, apperrors.NewNotFound("Invoice not found")
 	}
-	return ToInvoiceResponse(inv), nil
+	resp := ToInvoiceResponse(inv)
+	if resp.ShippingCourier == "" && inv.SalesOrderID != nil {
+		if order, orderErr := uc.repo.GetOrderByID(ctx, *inv.SalesOrderID); orderErr == nil && order != nil {
+			if c := strings.TrimSpace(order.ShippingCourier); c != "" {
+				resp.ShippingCourier = c
+			}
+		}
+	}
+	return resp, nil
 }
 
 func (uc *salesUseCase) ListInvoices(ctx context.Context, query types.PaginationQuery) ([]InvoiceResponseDTO, types.PaginationMeta, error) {
@@ -1432,8 +1445,27 @@ func (uc *salesUseCase) ListInvoices(ctx context.Context, query types.Pagination
 		return nil, types.PaginationMeta{}, apperrors.NewInternal(err, "Failed to list invoices")
 	}
 
+	resp := ToInvoiceResponseList(invoices)
+	orderCouriers := make(map[uuid.UUID]string)
+	for i := range resp {
+		if resp[i].ShippingCourier != "" || resp[i].SalesOrderID == nil {
+			continue
+		}
+		oid := *resp[i].SalesOrderID
+		courier, cached := orderCouriers[oid]
+		if !cached {
+			if order, orderErr := uc.repo.GetOrderByID(ctx, oid); orderErr == nil && order != nil {
+				courier = strings.TrimSpace(order.ShippingCourier)
+			}
+			orderCouriers[oid] = courier
+		}
+		if courier != "" {
+			resp[i].ShippingCourier = courier
+		}
+	}
+
 	meta := types.NewPaginationMeta(total, query.Page, query.PerPage)
-	return ToInvoiceResponseList(invoices), meta, nil
+	return resp, meta, nil
 }
 
 func (uc *salesUseCase) RecordInvoicePayment(ctx context.Context, id uuid.UUID, dto RecordSalesPaymentDTO) (*InvoiceResponseDTO, error) {
@@ -1714,7 +1746,7 @@ func (uc *salesUseCase) CreateDelivery(ctx context.Context, dto CreateDeliveryDT
 			return nil, apperrors.NewBadRequest(fmt.Sprintf("Delivery quantity for product %s (%.2f) exceeds what's left to ship on this order (%.2f)", l.ProductID, l.Quantity, remaining))
 		}
 		shippedQty[l.ProductID] += l.Quantity
-		lines = append(lines, domain.DeliveryLine{ProductID: l.ProductID, Quantity: l.Quantity})
+		lines = append(lines, domain.DeliveryLine{ProductID: l.ProductID, BatchNo: strings.TrimSpace(l.BatchNo), Quantity: l.Quantity})
 	}
 
 	deliveryDate := dto.DeliveryDate

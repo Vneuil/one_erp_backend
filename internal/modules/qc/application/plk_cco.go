@@ -228,14 +228,8 @@ func (uc *qcUseCase) CreatePackagingLabelCheck(ctx context.Context, dto CreatePa
 		return nil, apperrors.NewInternal(err, "Gagal membuat nomor dokumen PLK")
 	}
 
-	fairtrade := dto.FairtradeStatus
-	if fairtrade == "" {
-		fairtrade = "NON FAIRTRADE"
-	}
-	cert := dto.Certification
-	if cert == "" {
-		cert = "NATURAL"
-	}
+	fairtrade := strings.TrimSpace(dto.FairtradeStatus)
+	cert := strings.TrimSpace(dto.Certification)
 
 	logID := uuid.New()
 	items, hasRejected := buildPLKItems(logID, dto.CheckDate, dto.QCInspectorName, dto.Items)

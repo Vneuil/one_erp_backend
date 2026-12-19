@@ -50,7 +50,8 @@ func (h *Handler) resolve(c *fiber.Ctx) (application.ManufacturingUseCase, error
 	finRepo := financeInfra.NewFinanceRepository(tenantDB)
 	return application.NewManufacturingUseCase(repo, inventoryRepo, productRepo,
 		application.WithLedger(financeApp.NewLedgerPoster(finRepo)),
-		application.WithWIPReader(infrastructure.LedgerWIPReader{Repo: finRepo})), nil
+		application.WithWIPReader(infrastructure.LedgerWIPReader{Repo: finRepo}),
+		application.WithQCGateReader(infrastructure.NewQCGateReader(tenantDB))), nil
 }
 
 // ctx returns the request context with the active Tenant ID (see
@@ -573,11 +574,8 @@ func (h *Handler) UpdateRequisitionStatus(c *fiber.Ctx) error {
 		return apperrors.NewBadRequest("Payload status tidak valid")
 	}
 	if dto.IssuedBy == "" {
-		claims := middleware.CurrentUser(c)
-		if claims != nil {
+		if claims := middleware.CurrentUser(c); claims != nil {
 			dto.IssuedBy = claims.Email
-		} else {
-			dto.IssuedBy = "Gudang (Abel)"
 		}
 	}
 	if err := uc.UpdateRequisitionStatus(h.ctx(c), id, dto); err != nil {

@@ -379,6 +379,48 @@ func (uc *qcUseCase) PostQCDocument(ctx context.Context, docType string, id uuid
 		}
 		return item, nil
 
+	case "mpn":
+		item, err := uc.repo.GetLiquidSugarCoolingLogByID(ctx, id)
+		if err != nil {
+			return nil, apperrors.NewNotFound("Data monitoring pendinginan MPN tidak ditemukan")
+		}
+		if item.IsPosted() {
+			return nil, alreadyPostedErr()
+		}
+		item.MarkPosted(actorName)
+		if err := uc.repo.UpdateLiquidSugarCoolingLog(ctx, item); err != nil {
+			return nil, apperrors.NewInternal(err)
+		}
+		return item, nil
+
+	case "drum_closure":
+		item, err := uc.repo.GetDrumClosureLogByID(ctx, id)
+		if err != nil {
+			return nil, apperrors.NewNotFound("Data monitoring penutupan drum tidak ditemukan")
+		}
+		if item.IsPosted() {
+			return nil, alreadyPostedErr()
+		}
+		item.MarkPosted(actorName)
+		if err := uc.repo.UpdateDrumClosureLog(ctx, item); err != nil {
+			return nil, apperrors.NewInternal(err)
+		}
+		return item, nil
+
+	case "cpa":
+		item, err := uc.repo.GetEquipmentCleaningLogByID(ctx, id)
+		if err != nil {
+			return nil, apperrors.NewNotFound("Catatan pembersihan alat CPA tidak ditemukan")
+		}
+		if item.IsPosted() {
+			return nil, alreadyPostedErr()
+		}
+		item.MarkPosted(actorName)
+		if err := uc.repo.UpdateEquipmentCleaningLog(ctx, item); err != nil {
+			return nil, apperrors.NewInternal(err)
+		}
+		return item, nil
+
 	default:
 		return nil, apperrors.NewBadRequest("Tipe dokumen QC tidak dikenal: " + docType)
 	}

@@ -11,6 +11,7 @@ import (
 
 type mockLiquidSugarRepo struct {
 	domain.QCRepository
+	params     []domain.QCParameter
 	mss        map[uuid.UUID]*domain.SterilizationTempLog
 	pvk        map[uuid.UUID]*domain.LiquidPackagingVisualCheck
 	vmd        map[uuid.UUID]*domain.MetalDetectorVerificationLog
@@ -35,6 +36,10 @@ func newMockLiquidSugarRepo() *mockLiquidSugarRepo {
 		pjc: make(map[uuid.UUID]*domain.LiquidSugarFinishedGoodsLog),
 		vhc: make(map[uuid.UUID]*domain.LiquidSugarWashVerification),
 	}
+}
+
+func (m *mockLiquidSugarRepo) ListParameters(_ context.Context, _ *uuid.UUID, _ string) ([]domain.QCParameter, error) {
+	return m.params, nil
 }
 
 func (m *mockLiquidSugarRepo) CreateSterilizationTempLog(_ context.Context, log *domain.SterilizationTempLog) error {
@@ -670,5 +675,49 @@ func TestLiquidSugarFlowStatus(t *testing.T) {
 	}
 	if len(stAll.BatchNumbers) != 1 || stAll.BatchNumbers[0] != batch {
 		t.Errorf("expected batchNumbers [%s], got %v", batch, stAll.BatchNumbers)
+	}
+}
+
+func TestLiquidSugarBrixGateAndPassStatusFlow(t *testing.T) {
+	repo := newMockLiquidSugarRepo()
+	minBx, maxBx := 68.0, 72.0
+	repo.params = []domain.QCParameter{
+		{ProcessCode: "MNC", Name: "Brix Gula Cair", MinValue: &minBx, MaxValue: &maxBx},
+	}
+	uc := NewQCUseCase(repo)
+	ctx := context.Background()
+
+	// Out-of-spec Brix in MNC -> ccp_alert
+	mncFail, err := uc.CreateLiquidSugarProcessingLog(ctx, CreateLiquidSugarProcessingLogDTO{
+		CheckDate: "2026-12-03", BatchNo: "GC-FAIL-BX", ProductCode: "GC-01",
+		InitialTime: "08:00", HeatingTime: "08:15", HeatingTemp: 92, FinalTime: "08:30",
+		FinalBrix: 60.0, PICName: "Sajiman",
+	})
+	if err != nil {
+		t.Fatalf("CreateLiquidSugarProcessingLog err: %v", err)
+	}
+	if mncFail.OverallStatus != "ccp_alert" || mncFail.IsCcpPassed {
+		t.Errorf("expected ccp_alert when Brix 60 outside 68..72, got %s passed=%v", mncFail.OverallStatus, mncFail.IsCcpPassed)
+	}
+
+	// Out-of-spec Brix in PJC -> auto DITOLAK
+	pjcFail, err := uc.CreateLiquidSugarFinishedGoodsLog(ctx, CreateLiquidSugarFinishedGoodsLogDTO{
+		CheckDate: "2026-12-03", ProductName: "Gula Cair", BatchNo: "GC-FAIL-BX",
+		MoistureContent: 23.0, PHValue: 6.2, BrixValue: 80.0, QCPersonnelName: "Adin",
+	})
+	if err != nil {
+		t.Fatalf("CreateLiquidSugarFinishedGoodsLog err: %v", err)
+	}
+	if pjcFail.InspectionDecision != "DITOLAK" {
+		t.Errorf("expected DITOLAK when Brix 80 outside 68..72, got %s", pjcFail.InspectionDecision)
+	}
+
+	// Flow status for failed batch must keep stage3Done=false & stage4Done=false
+	st, err := uc.GetLiquidSugarFlowStatus(ctx, "2026-12", "GC-FAIL-BX")
+	if err != nil {
+		t.Fatalf("GetLiquidSugarFlowStatus err: %v", err)
+	}
+	if st.Stage3Done || st.Stage4Done {
+		t.Errorf("expected stage3Done=false & stage4Done=false when records failed, got %+v", st)
 	}
 }

@@ -105,6 +105,7 @@ func (uc *companyUseCase) Create(ctx context.Context, dto CreateCompanyDTO) (*do
 		Country:              strings.TrimSpace(dto.Country),
 		PostalCode:           strings.TrimSpace(dto.PostalCode),
 		TaxID:                normalizedTaxID,
+		CertificationCodes:   strings.TrimSpace(dto.CertificationCodes),
 		Currency:             currency,
 		SignerName:           strings.TrimSpace(dto.SignerName),
 		SignerTitle:          strings.TrimSpace(dto.SignerTitle),
@@ -189,6 +190,9 @@ func (uc *companyUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateCo
 			return nil, err
 		}
 		company.TaxID = d
+	}
+	if dto.CertificationCodes != nil {
+		company.CertificationCodes = strings.TrimSpace(*dto.CertificationCodes)
 	}
 	if dto.Currency != nil {
 		curr := strings.TrimSpace(strings.ToUpper(*dto.Currency))

@@ -114,7 +114,8 @@ type GoodsReceipt struct {
 	// TenantID scopes this receipt to one business unit within the company
 	TenantID        *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	ReceiptNo       string     `gorm:"type:varchar(50);not null;index" json:"receiptNo"`
-	DocumentCode    string     `gorm:"type:varchar(50);default:'GD-007-LBM'" json:"documentCode"`
+	DocumentCode    string     `gorm:"type:varchar(50);default:'GDG-001-LBM'" json:"documentCode"`
+	RevisionCode    string     `gorm:"type:varchar(10);default:'00'" json:"revisionCode"`
 	PurchaseOrderID uuid.UUID  `gorm:"type:uuid;not null;index" json:"purchaseOrderId"`
 	ReceivedDate    string     `gorm:"type:varchar(50)" json:"receivedDate"`
 	WarehouseID     *uuid.UUID `gorm:"type:uuid;index" json:"warehouseId,omitempty"`
@@ -124,6 +125,8 @@ type GoodsReceipt struct {
 	ReceivedBy       string             `gorm:"type:varchar(255)" json:"receivedBy"`
 	Status           string             `gorm:"type:varchar(50);default:'draft'" json:"status"`
 	DeliveryNoteNo   string             `gorm:"type:varchar(100)" json:"deliveryNoteNo,omitempty"`
+	SuratJalanQty    float64            `gorm:"type:decimal(14,4);default:0" json:"suratJalanQty,omitempty"`
+	SuratJalanMatch  string             `gorm:"type:varchar(20)" json:"suratJalanMatch,omitempty"` // SESUAI, TIDAK SESUAI
 	SugarCondition   string             `gorm:"type:varchar(100)" json:"sugarCondition,omitempty"`
 	PackageCondition string             `gorm:"type:varchar(100)" json:"packageCondition,omitempty"`
 	PlasticTare      float64            `gorm:"type:decimal(10,3);default:0" json:"plasticTare,omitempty"`

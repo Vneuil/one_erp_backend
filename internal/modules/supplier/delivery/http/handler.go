@@ -2,9 +2,11 @@ package http
 
 import (
 	"context"
+	"strings"
 
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
+	"github.com/divinecoid/one-backend/internal/foundation/storage"
 	"github.com/divinecoid/one-backend/internal/foundation/tenantctx"
 	"github.com/divinecoid/one-backend/internal/modules/supplier/application"
 	"github.com/divinecoid/one-backend/internal/modules/supplier/infrastructure"
@@ -14,10 +16,16 @@ import (
 	"github.com/google/uuid"
 )
 
-type Handler struct{}
+type Handler struct {
+	store storage.Storage
+}
 
-func NewHandler() *Handler {
-	return &Handler{}
+func NewHandler(stores ...storage.Storage) *Handler {
+	var s storage.Storage
+	if len(stores) > 0 {
+		s = stores[0]
+	}
+	return &Handler{store: s}
 }
 
 // resolve builds a use-case bound to the caller's own tenant database. The
@@ -90,7 +98,16 @@ func (h *Handler) List(c *fiber.Ctx) error {
 		return apperrors.NewBadRequest("Invalid query parameters")
 	}
 
-	suppliers, meta, err := uc.List(h.ctx(c), query)
+	certScheme := strings.TrimSpace(c.Query("certScheme"))
+	var (
+		suppliers []application.SupplierResponseDTO
+		meta      types.PaginationMeta
+	)
+	if certScheme != "" {
+		suppliers, meta, err = uc.ListByCertScheme(h.ctx(c), query, certScheme)
+	} else {
+		suppliers, meta, err = uc.List(h.ctx(c), query)
+	}
 	if err != nil {
 		return err
 	}

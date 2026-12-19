@@ -1,10 +1,16 @@
 package http
 
 import (
+	"fmt"
+	"io"
+	"path/filepath"
+	"strings"
+
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
 	"github.com/divinecoid/one-backend/internal/modules/supplier/application"
 	"github.com/divinecoid/one-backend/internal/modules/supplier/infrastructure"
+	"github.com/divinecoid/one-backend/internal/shared/attachment"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
@@ -107,4 +113,112 @@ func (h *Handler) DeleteCertificate(c *fiber.Ctx) error {
 		return err
 	}
 	return response.OK(c, "Certificate deleted successfully", nil)
+}
+
+func certIDFromParams(c *fiber.Ctx) (uuid.UUID, error) {
+	raw := c.Params("certId")
+	if raw == "" {
+		raw = c.Params("id")
+	}
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		return uuid.Nil, apperrors.NewBadRequest("Invalid certificate ID format")
+	}
+	return id, nil
+}
+
+// UploadCertificateFile uploads a certificate proof file and binds its key to the supplier certificate.
+func (h *Handler) UploadCertificateFile(c *fiber.Ctx) error {
+	if h.store == nil || !h.store.Enabled() {
+		return apperrors.NewServiceUnavailable("File storage is not configured.")
+	}
+	id, err := certIDFromParams(c)
+	if err != nil {
+		return err
+	}
+	uc, err := h.resolveCerts(c)
+	if err != nil {
+		return err
+	}
+	if _, err := uc.GetByID(h.ctx(c), id); err != nil {
+		return err
+	}
+
+	fh, err := c.FormFile("file")
+	if err != nil {
+		return apperrors.NewBadRequest("File is required in multipart field 'file'")
+	}
+	f, err := fh.Open()
+	if err != nil {
+		return apperrors.NewBadRequest("Failed to open uploaded file")
+	}
+	defer f.Close()
+
+	content, err := io.ReadAll(io.LimitReader(f, attachment.MaxBytes+1))
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to read uploaded file")
+	}
+
+	prefix := "supplier-certificates"
+	if tenantID := middleware.CurrentTenantID(c); tenantID != nil {
+		prefix = fmt.Sprintf("tenants/%s/supplier-certificates", tenantID.String())
+	}
+
+	saved, err := attachment.Save(h.ctx(c), h.store, prefix, fh.Filename, content)
+	if err != nil {
+		return err
+	}
+
+	updated, err := uc.Update(h.ctx(c), id, application.UpdateCertificateDTO{
+		Attachment:     &saved.Key,
+		AttachmentName: &saved.Name,
+	})
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Certificate file uploaded successfully", updated)
+}
+
+// DownloadCertificateFile streams the stored attachment for a supplier certificate.
+func (h *Handler) DownloadCertificateFile(c *fiber.Ctx) error {
+	id, err := certIDFromParams(c)
+	if err != nil {
+		return err
+	}
+	uc, err := h.resolveCerts(c)
+	if err != nil {
+		return err
+	}
+	cert, err := uc.GetByID(h.ctx(c), id)
+	if err != nil {
+		return err
+	}
+	if cert.Attachment == "" {
+		return apperrors.NewNotFound("No file attachment on this certificate")
+	}
+	if strings.HasPrefix(cert.Attachment, "http://") || strings.HasPrefix(cert.Attachment, "https://") {
+		return c.Redirect(cert.Attachment, fiber.StatusTemporaryRedirect)
+	}
+	if h.store == nil || !h.store.Enabled() {
+		return apperrors.NewServiceUnavailable("File storage is not configured.")
+	}
+
+	data, err := attachment.Load(h.ctx(c), h.store, cert.Attachment)
+	if err != nil {
+		return err
+	}
+	filename := cert.AttachmentName
+	if filename == "" {
+		filename = filepath.Base(cert.Attachment)
+	}
+	f, _ := attachment.Check(filename, []byte{0})
+	contentType := f.ContentType
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+
+	c.Set("Content-Type", contentType)
+	c.Set("X-Content-Type-Options", "nosniff")
+	c.Set("Content-Disposition", fmt.Sprintf("inline; filename=\"%s\"", filename))
+	return c.Send(data)
 }

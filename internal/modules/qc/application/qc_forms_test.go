@@ -465,3 +465,167 @@ func TestPackagingCheckPBKRevisi03Lifecycle(t *testing.T) {
 		t.Errorf("expected partial status, got %s", updated.OverallStatus)
 	}
 }
+
+type mockHygienePreOpRepo struct {
+	domain.QCRepository
+	hygChecks   map[uuid.UUID]*domain.PersonalHygieneCheck
+	preOpChecks map[uuid.UUID]*domain.PreOpSanitationCheck
+}
+
+func newMockHygienePreOpRepo() *mockHygienePreOpRepo {
+	return &mockHygienePreOpRepo{
+		hygChecks:   make(map[uuid.UUID]*domain.PersonalHygieneCheck),
+		preOpChecks: make(map[uuid.UUID]*domain.PreOpSanitationCheck),
+	}
+}
+
+func (m *mockHygienePreOpRepo) CreateHygieneCheck(_ context.Context, check *domain.PersonalHygieneCheck) error {
+	if check.ID == uuid.Nil {
+		check.ID = uuid.New()
+	}
+	m.hygChecks[check.ID] = check
+	return nil
+}
+
+func (m *mockHygienePreOpRepo) GetHygieneCheckByID(_ context.Context, id uuid.UUID) (*domain.PersonalHygieneCheck, error) {
+	return m.hygChecks[id], nil
+}
+
+func (m *mockHygienePreOpRepo) UpdateHygieneCheck(_ context.Context, check *domain.PersonalHygieneCheck) error {
+	m.hygChecks[check.ID] = check
+	return nil
+}
+
+func (m *mockHygienePreOpRepo) CreatePreOpCheck(_ context.Context, check *domain.PreOpSanitationCheck) error {
+	if check.ID == uuid.Nil {
+		check.ID = uuid.New()
+	}
+	m.preOpChecks[check.ID] = check
+	return nil
+}
+
+func (m *mockHygienePreOpRepo) GetPreOpCheckByID(_ context.Context, id uuid.UUID) (*domain.PreOpSanitationCheck, error) {
+	return m.preOpChecks[id], nil
+}
+
+func (m *mockHygienePreOpRepo) UpdatePreOpCheck(_ context.Context, check *domain.PreOpSanitationCheck) error {
+	m.preOpChecks[check.ID] = check
+	return nil
+}
+
+func TestPersonalHygieneCPH_8Indicators(t *testing.T) {
+	repo := newMockHygienePreOpRepo()
+	uc := NewQCUseCase(repo)
+	ctx := context.Background()
+
+	bTrue := true
+	bFalse := false
+
+	passed, err := uc.CreateHygieneCheck(ctx, CreateHygieneCheckDTO{
+		CheckDate:      "2026-12-02",
+		Shift:          "Pagi",
+		Line:           "Packing",
+		EmployeeName:   "Siti",
+		HealthFit:      true,
+		WorkWearClean:  true,
+		WorkShoesClean: true,
+		HairNet:        true,
+		MaskClean:      &bTrue,
+		NailsClean:     true,
+		GlovesClean:    &bTrue,
+		NoJewelry:      true,
+		HandWashing:    true,
+		InspectorName:  "QC Rina",
+		PICResponsible: "Pak Budi",
+		MonitorName:    "QC Rina",
+		QAVerifiedBy:   "QA Mario",
+		QAVerifiedDate: "2026-12-02",
+	})
+	if err != nil {
+		t.Fatalf("CreateHygieneCheck failed: %v", err)
+	}
+	if passed.DocumentCode != "QC-027-CPH" || passed.RevisionCode != "01" {
+		t.Errorf("expected QC-027-CPH / 01, got %s / %s", passed.DocumentCode, passed.RevisionCode)
+	}
+	if !passed.IsPassed || !passed.MaskClean || !passed.GlovesClean {
+		t.Errorf("expected passed CPH with mask and gloves true, got %+v", passed)
+	}
+
+	// Failing mask should fail CPH even when older 7 indicators are true
+	failedMask, err := uc.CreateHygieneCheck(ctx, CreateHygieneCheckDTO{
+		CheckDate:      "2026-12-02",
+		Shift:          "Pagi",
+		Line:           "Packing",
+		EmployeeName:   "Bambang",
+		HealthFit:      true,
+		WorkWearClean:  true,
+		WorkShoesClean: true,
+		HairNet:        true,
+		MaskClean:      &bFalse,
+		NailsClean:     true,
+		GlovesClean:    &bTrue,
+		NoJewelry:      true,
+		HandWashing:    true,
+		InspectorName:  "QC Rina",
+	})
+	if err != nil {
+		t.Fatalf("CreateHygieneCheck failed mask test error: %v", err)
+	}
+	if failedMask.IsPassed {
+		t.Errorf("expected IsPassed=false when MaskClean=false")
+	}
+}
+
+func TestPreOpSanitationSSO_RoomChecklistAndGauss(t *testing.T) {
+	repo := newMockHygienePreOpRepo()
+	uc := NewQCUseCase(repo)
+	ctx := context.Background()
+
+	lowGauss := 6500.0
+	resLow, err := uc.CreatePreOpCheck(ctx, CreatePreOpCheckDTO{
+		CheckDate:          "2026-12-02",
+		CheckTime:          "07:00",
+		Shift:              "Pagi",
+		Room:               "Ayak Mentah",
+		FloorClean:         true,
+		WallCeilingClean:   true,
+		EquipmentSanitized: true,
+		TrashBinClosed:     true,
+		LightingProtected:  true,
+		PestControlIntact:  true,
+		GaussReading:       &lowGauss,
+		InspectorName:      "QC Adin",
+	})
+	if err != nil {
+		t.Fatalf("CreatePreOpCheck low gauss error: %v", err)
+	}
+	if resLow.DocumentCode != "PRO-006-SSO" || resLow.RevisionCode != "00" {
+		t.Errorf("expected PRO-006-SSO / 00, got %s / %s", resLow.DocumentCode, resLow.RevisionCode)
+	}
+	if resLow.Status != "action_required" {
+		t.Errorf("expected status action_required when Gauss < 7000, got %s", resLow.Status)
+	}
+
+	okGauss := 7200.0
+	resChecklistFail, err := uc.CreatePreOpCheck(ctx, CreatePreOpCheckDTO{
+		CheckDate:          "2026-12-02",
+		CheckTime:          "07:10",
+		Shift:              "Pagi",
+		Room:               "Ayak Matang",
+		FloorClean:         true,
+		WallCeilingClean:   true,
+		EquipmentSanitized: true,
+		TrashBinClosed:     true,
+		LightingProtected:  true,
+		PestControlIntact:  true,
+		GaussReading:       &okGauss,
+		ChecklistItems:     `[{"code":"magnet","label":"Magnet Trap >= 7000 Gauss","passed":true},{"code":"sieve","label":"Ayakan tidak sobek","passed":false}]`,
+		InspectorName:      "QC Adin",
+	})
+	if err != nil {
+		t.Fatalf("CreatePreOpCheck checklist error: %v", err)
+	}
+	if resChecklistFail.Status != "action_required" {
+		t.Errorf("expected status action_required when ChecklistItems has passed=false, got %s", resChecklistFail.Status)
+	}
+}

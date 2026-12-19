@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	"github.com/divinecoid/one-backend/internal/shared/doclock"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
@@ -78,7 +79,10 @@ func (uc *qcUseCase) CreateSterilizationTempLog(ctx context.Context, dto CreateS
 	stage := normalizeMSSStage(dto.Stage)
 	month := monthFromDate(dto.CheckMonth, dto.CheckDate)
 	duration := computeMinutesBetween(dto.HeatingTime, dto.FinalTime)
-	standardMet := dto.HeatingTemp >= 70.0 && duration >= 45
+	minTemp, _ := uc.getNumericParam(ctx, "MSS_TEMP", 70.0)
+	minDurFloat, _ := uc.getNumericParam(ctx, "MSS_DURATION", 45.0)
+	minDur := int(minDurFloat)
+	standardMet := dto.HeatingTemp >= minTemp && duration >= minDur
 	status := "passed"
 	if !standardMet || strings.TrimSpace(dto.Issues) != "" {
 		status = "action_required"
@@ -88,25 +92,37 @@ func (uc *qcUseCase) CreateSterilizationTempLog(ctx context.Context, dto CreateS
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal membuat nomor dokumen MSS")
 	}
+	docCode := strings.TrimSpace(dto.DocumentCode)
+	if docCode == "" {
+		docCode = "QC-057-MSS"
+	}
+	revCode := strings.TrimSpace(dto.RevisionCode)
+	if revCode == "" {
+		revCode = "00"
+	}
 
 	item := &domain.SterilizationTempLog{
-		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
-		DocumentNo:         docNo,
-		DocumentCode:      "QC-057-MSS",
-		Stage:             stage,
-		CheckMonth:        month,
-		CheckDate:         dto.CheckDate,
-		BatchNo:           strings.TrimSpace(dto.BatchNo),
-		ProductionOrderID: dto.ProductionOrderID,
-		PackagingType:     strings.TrimSpace(dto.PackagingType),
-		InitialTime:       strings.TrimSpace(dto.InitialTime),
-		InitialTemp:       dto.InitialTemp,
-		HeatingTime:       strings.TrimSpace(dto.HeatingTime),
-		HeatingTemp:       dto.HeatingTemp,
-		FinalTime:         strings.TrimSpace(dto.FinalTime),
-		FinalTemp:         dto.FinalTemp,
-		DurationMinutes:   duration,
-		IsStandardMet:     standardMet,
+		DocumentLockFields:   types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
+		DocumentNo:           docNo,
+		DocumentCode:         docCode,
+		RevisionCode:         revCode,
+		FairtradeStatus:      strings.TrimSpace(dto.FairtradeStatus),
+		Stage:                stage,
+		CheckMonth:           month,
+		CheckDate:            dto.CheckDate,
+		BatchNo:              strings.TrimSpace(dto.BatchNo),
+		ProductionOrderID:    dto.ProductionOrderID,
+		PackagingType:        strings.TrimSpace(dto.PackagingType),
+		InitialTime:          strings.TrimSpace(dto.InitialTime),
+		InitialTemp:          dto.InitialTemp,
+		HeatingTime:          strings.TrimSpace(dto.HeatingTime),
+		HeatingTemp:          dto.HeatingTemp,
+		FinalTime:            strings.TrimSpace(dto.FinalTime),
+		FinalTemp:            dto.FinalTemp,
+		DurationMinutes:      duration,
+		MinTempThreshold:     minTemp,
+		MinDurationThreshold: minDur,
+		IsStandardMet:        standardMet,
 		Issues:            strings.TrimSpace(dto.Issues),
 		ActionTaken:       strings.TrimSpace(dto.ActionTaken),
 		QCName:            strings.TrimSpace(dto.QCName),
@@ -150,6 +166,15 @@ func (uc *qcUseCase) UpdateSterilizationTempLog(ctx context.Context, id uuid.UUI
 		return nil, err
 	}
 
+	if dto.DocumentCode != "" {
+		item.DocumentCode = strings.TrimSpace(dto.DocumentCode)
+	}
+	if dto.RevisionCode != "" {
+		item.RevisionCode = strings.TrimSpace(dto.RevisionCode)
+	}
+	if dto.FairtradeStatus != nil {
+		item.FairtradeStatus = strings.TrimSpace(*dto.FairtradeStatus)
+	}
 	if dto.Stage != "" {
 		item.Stage = normalizeMSSStage(dto.Stage)
 	}
@@ -205,8 +230,13 @@ func (uc *qcUseCase) UpdateSterilizationTempLog(ctx context.Context, id uuid.UUI
 		item.Notes = strings.TrimSpace(*dto.Notes)
 	}
 
+	minTemp, _ := uc.getNumericParam(ctx, "MSS_TEMP", 70.0)
+	minDurFloat, _ := uc.getNumericParam(ctx, "MSS_DURATION", 45.0)
+	minDur := int(minDurFloat)
 	item.DurationMinutes = computeMinutesBetween(item.HeatingTime, item.FinalTime)
-	item.IsStandardMet = item.HeatingTemp >= 70.0 && item.DurationMinutes >= 45
+	item.MinTempThreshold = minTemp
+	item.MinDurationThreshold = minDur
+	item.IsStandardMet = item.HeatingTemp >= minTemp && item.DurationMinutes >= minDur
 	if dto.OverallStatus != nil && *dto.OverallStatus != "" {
 		item.OverallStatus = *dto.OverallStatus
 	} else if item.IsStandardMet && item.Issues == "" {
@@ -252,7 +282,10 @@ func (uc *qcUseCase) CreateLiquidPackagingVisualCheck(ctx context.Context, dto C
 	}
 	picResp := strings.TrimSpace(dto.PICResponsible)
 	if picResp == "" {
-		picResp = "Sajiman"
+		picResp = strings.TrimSpace(dto.PICName)
+	}
+	if picResp == "" {
+		picResp = strings.TrimSpace(actor.DisplayNameFrom(ctx))
 	}
 	status := "passed"
 	if cond != "B" || strings.TrimSpace(dto.Findings) != "" {
@@ -431,11 +464,23 @@ func (uc *qcUseCase) CreateLiquidSugarProcessingLog(ctx context.Context, dto Cre
 
 	month := monthFromDate(dto.CheckMonth, dto.CheckDate)
 	durMin := computeMinutesBetween(dto.HeatingTime, dto.FinalTime)
-	ccpPassed := dto.HeatingTemp >= 90.0 && dto.HeatingTemp <= 95.0 && durMin >= 10
+	brixOK, brixNote := true, ""
+	if dto.FinalBrix > 0 {
+		brixOK, brixNote = uc.checkBrixAgainstParameter(ctx, dto.FinalBrix)
+	}
+	ccpPassed := dto.HeatingTemp >= 90.0 && dto.HeatingTemp <= 95.0 && durMin >= 10 && brixOK
 	status := "passed"
+	issues := dto.Issues
 	if !ccpPassed {
 		status = "ccp_alert"
-	} else if strings.TrimSpace(dto.Issues) != "" {
+		if brixNote != "" {
+			if strings.TrimSpace(issues) == "" {
+				issues = brixNote
+			} else {
+				issues += "; " + brixNote
+			}
+		}
+	} else if strings.TrimSpace(issues) != "" {
 		status = "action_required"
 	}
 
@@ -469,7 +514,7 @@ func (uc *qcUseCase) CreateLiquidSugarProcessingLog(ctx context.Context, dto Cre
 		FinalMoisture:      dto.FinalMoisture,
 		FinalBrix:          dto.FinalBrix,
 		FinalPH:            dto.FinalPH,
-		Issues:             strings.TrimSpace(dto.Issues),
+		Issues:             strings.TrimSpace(issues),
 		ActionTaken:        strings.TrimSpace(dto.ActionTaken),
 		PICName:            strings.TrimSpace(dto.PICName),
 		QCName:             strings.TrimSpace(dto.QCName),
@@ -586,8 +631,12 @@ func (uc *qcUseCase) UpdateLiquidSugarProcessingLog(ctx context.Context, id uuid
 	}
 
 	item.HeatingDurationMin = computeMinutesBetween(item.HeatingTime, item.FinalTime)
-	item.IsCcpPassed = item.HeatingTemp >= 90.0 && item.HeatingTemp <= 95.0 && item.HeatingDurationMin >= 10
-	if dto.OverallStatus != nil && *dto.OverallStatus != "" {
+	brixOK, _ := true, ""
+	if item.FinalBrix > 0 {
+		brixOK, _ = uc.checkBrixAgainstParameter(ctx, item.FinalBrix)
+	}
+	item.IsCcpPassed = item.HeatingTemp >= 90.0 && item.HeatingTemp <= 95.0 && item.HeatingDurationMin >= 10 && brixOK
+	if dto.OverallStatus != nil && *dto.OverallStatus != "" && brixOK {
 		item.OverallStatus = *dto.OverallStatus
 	} else if !item.IsCcpPassed {
 		item.OverallStatus = "ccp_alert"
@@ -615,6 +664,32 @@ func (uc *qcUseCase) DeleteLiquidSugarProcessingLog(ctx context.Context, id uuid
 // ─────────────────────────────────────────────────────────────────────────────
 // PJC: Liquid Sugar Finished Goods Inspection (Form QC-015-PJC Rev. 02)
 // ─────────────────────────────────────────────────────────────────────────────
+
+func (uc *qcUseCase) checkBrixAgainstParameter(ctx context.Context, brix float64) (bool, string) {
+	if brix <= 0 {
+		return true, ""
+	}
+	minVal, maxVal := 68.0, 77.0
+	if params, err := uc.repo.ListParameters(ctx, nil, ""); err == nil {
+		for _, p := range params {
+			if strings.EqualFold(p.ProcessCode, "BRIX") || strings.Contains(strings.ToLower(p.Name), "brix") {
+				if p.MinValue != nil && p.MaxValue != nil {
+					minVal, maxVal = *p.MinValue, *p.MaxValue
+					break
+				}
+				if p.TargetValue != nil && p.Tolerance != nil {
+					minVal = *p.TargetValue - *p.Tolerance
+					maxVal = *p.TargetValue + *p.Tolerance
+					break
+				}
+			}
+		}
+	}
+	if brix < minVal || brix > maxVal {
+		return false, fmt.Sprintf("Kadar Brix %.2f di luar rentang standar (%.1f - %.1f °Bx)", brix, minVal, maxVal)
+	}
+	return true, ""
+}
 
 func pjcColorDesc(score int, explicit string) (int, string) {
 	if score < 1 || score > 3 {
@@ -651,12 +726,26 @@ func (uc *qcUseCase) CreateLiquidSugarFinishedGoodsLog(ctx context.Context, dto 
 	colorScore, colorDesc := pjcColorDesc(dto.ColorScore, dto.ColorDescription)
 	freeForeign := boolOrDefault(dto.CheckFreeForeignMatter, true)
 
+	brixOK, brixNote := true, ""
+	if dto.BrixValue > 0 {
+		brixOK, brixNote = uc.checkBrixAgainstParameter(ctx, dto.BrixValue)
+	}
 	decision := strings.ToUpper(strings.TrimSpace(dto.InspectionDecision))
-	if decision != "DITOLAK" && decision != "LOLOS" {
+	if !brixOK {
+		decision = "DITOLAK"
+	} else if decision != "DITOLAK" && decision != "LOLOS" {
 		if !freeForeign {
 			decision = "DITOLAK"
 		} else {
 			decision = "LOLOS"
+		}
+	}
+	notes := strings.TrimSpace(dto.Notes)
+	if brixNote != "" {
+		if notes == "" {
+			notes = brixNote
+		} else {
+			notes += "; " + brixNote
 		}
 	}
 
@@ -690,7 +779,7 @@ func (uc *qcUseCase) CreateLiquidSugarFinishedGoodsLog(ctx context.Context, dto 
 		PHValue:                dto.PHValue,
 		BrixValue:              dto.BrixValue,
 		InspectionDecision:     decision,
-		Notes:                  strings.TrimSpace(dto.Notes),
+		Notes:                  notes,
 		QCPersonnelName:        strings.TrimSpace(dto.QCPersonnelName),
 		QAVerifiedBy:           strings.TrimSpace(dto.QAVerifiedBy),
 		QAVerifiedDate:         strings.TrimSpace(dto.QAVerifiedDate),
@@ -816,7 +905,20 @@ func (uc *qcUseCase) UpdateLiquidSugarFinishedGoodsLog(ctx context.Context, id u
 	if dto.BrixValue != nil {
 		item.BrixValue = *dto.BrixValue
 	}
-	if dto.InspectionDecision != nil {
+	brixOK, brixNote := true, ""
+	if item.BrixValue > 0 {
+		brixOK, brixNote = uc.checkBrixAgainstParameter(ctx, item.BrixValue)
+	}
+	if !brixOK {
+		item.InspectionDecision = "DITOLAK"
+		if brixNote != "" && !strings.Contains(item.Notes, brixNote) {
+			if item.Notes == "" {
+				item.Notes = brixNote
+			} else {
+				item.Notes += "; " + brixNote
+			}
+		}
+	} else if dto.InspectionDecision != nil {
 		d := strings.ToUpper(strings.TrimSpace(*dto.InspectionDecision))
 		if d == "DITOLAK" || d == "LOLOS" {
 			item.InspectionDecision = d
@@ -908,7 +1010,7 @@ func (uc *qcUseCase) CreateLiquidSugarWashVerification(ctx context.Context, dto 
 	item := &domain.LiquidSugarWashVerification{
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
-		DocumentCode:             "QC-055-VHC",
+		DocumentCode:             "QC-055-VHC1",
 		RevisionCode:             "00",
 		CheckMonth:               month,
 		CheckDate:                dto.CheckDate,
@@ -1072,15 +1174,23 @@ func (uc *qcUseCase) GetLiquidSugarFlowStatus(ctx context.Context, month string,
 		return nil, apperrors.NewInternal(err, "Gagal mengambil status MSS")
 	}
 	mss1Count, mss2Count := 0, 0
+	mss1Pass, mss2Pass := 0, 0
 	for _, m := range mssAll {
 		addBatch(m.BatchNo)
 		if !matchBatch(m.BatchNo) {
 			continue
 		}
+		passed := strings.EqualFold(m.OverallStatus, "passed") || m.OverallStatus == ""
 		if normalizeMSSStage(m.Stage) == "tahap_2" {
 			mss2Count++
+			if passed {
+				mss2Pass++
+			}
 		} else {
 			mss1Count++
+			if passed {
+				mss1Pass++
+			}
 		}
 	}
 
@@ -1088,11 +1198,14 @@ func (uc *qcUseCase) GetLiquidSugarFlowStatus(ctx context.Context, month string,
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal mengambil status PVK")
 	}
-	pvkCount := 0
+	pvkCount, pvkPass := 0, 0
 	for _, p := range pvkAll {
 		addBatch(p.BatchNo)
 		if matchBatch(p.BatchNo) {
 			pvkCount++
+			if strings.EqualFold(p.OverallStatus, "passed") || p.OverallStatus == "" {
+				pvkPass++
+			}
 		}
 	}
 
@@ -1100,11 +1213,14 @@ func (uc *qcUseCase) GetLiquidSugarFlowStatus(ctx context.Context, month string,
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal mengambil status VMD")
 	}
-	vmdCount := 0
+	vmdCount, vmdPass := 0, 0
 	for _, v := range vmdAll {
 		addBatch(v.BatchNo)
 		if matchBatch(v.BatchNo) {
 			vmdCount++
+			if strings.EqualFold(v.OverallStatus, "passed") || v.OverallStatus == "" {
+				vmdPass++
+			}
 		}
 	}
 
@@ -1128,11 +1244,14 @@ func (uc *qcUseCase) GetLiquidSugarFlowStatus(ctx context.Context, month string,
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal mengambil status MNP")
 	}
-	mnpCount := 0
+	mnpCount, mnpPass := 0, 0
 	for _, f := range mnpAll {
 		addBatch(f.BatchNo)
 		if matchBatch(f.BatchNo) {
 			mnpCount++
+			if strings.EqualFold(f.OverallStatus, "passed") || f.OverallStatus == "" {
+				mnpPass++
+			}
 		}
 	}
 
@@ -1140,11 +1259,14 @@ func (uc *qcUseCase) GetLiquidSugarFlowStatus(ctx context.Context, month string,
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal mengambil status MNB")
 	}
-	mnbCount := 0
+	mnbCount, mnbPass := 0, 0
 	for _, b := range mnbAll {
 		addBatch(b.BatchNo)
 		if matchBatch(b.BatchNo) {
 			mnbCount++
+			if strings.EqualFold(b.OverallStatus, "passed") || b.OverallStatus == "" {
+				mnbPass++
+			}
 		}
 	}
 
@@ -1152,11 +1274,14 @@ func (uc *qcUseCase) GetLiquidSugarFlowStatus(ctx context.Context, month string,
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal mengambil status MNC")
 	}
-	mncCount := 0
+	mncCount, mncPass := 0, 0
 	for _, m := range mncAll {
 		addBatch(m.BatchNo)
 		if matchBatch(m.BatchNo) {
 			mncCount++
+			if strings.EqualFold(m.OverallStatus, "passed") {
+				mncPass++
+			}
 		}
 	}
 
@@ -1164,11 +1289,14 @@ func (uc *qcUseCase) GetLiquidSugarFlowStatus(ctx context.Context, month string,
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal mengambil status PJC")
 	}
-	pjcCount := 0
+	pjcCount, pjcPass := 0, 0
 	for _, p := range pjcAll {
 		addBatch(p.BatchNo)
 		if matchBatch(p.BatchNo) {
 			pjcCount++
+			if strings.EqualFold(p.InspectionDecision, "lolos") {
+				pjcPass++
+			}
 		}
 	}
 
@@ -1176,22 +1304,25 @@ func (uc *qcUseCase) GetLiquidSugarFlowStatus(ctx context.Context, month string,
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal mengambil status VHC")
 	}
-	vhcCount := 0
+	vhcCount, vhcPass := 0, 0
 	for _, v := range vhcAll {
 		addBatch(v.BatchNo)
 		if matchBatch(v.BatchNo) {
 			vhcCount++
+			if strings.EqualFold(v.OverallStatus, "passed") || v.OverallStatus == "" {
+				vhcPass++
+			}
 		}
 	}
 
-	stage1Done := mss1Count > 0 && pvkCount > 0 && vmdCount > 0 && cppCount > 0
-	mnpDone := mnpCount > 0
-	mnbDone := mnbCount > 0
+	stage1Done := mss1Pass > 0 && pvkPass > 0 && vmdPass > 0 && cppCount > 0
+	mnpDone := mnpPass > 0
+	mnbDone := mnbPass > 0
 	qc011Done := mnpDone || mnbDone
-	stage2Done := mss2Count > 0 && qc011Done
-	stage3Done := mncCount > 0
-	stage4Done := pjcCount > 0
-	stage5Done := vhcCount > 0
+	stage2Done := mss2Pass > 0 && qc011Done
+	stage3Done := mncPass > 0
+	stage4Done := pjcPass > 0
+	stage5Done := vhcPass > 0
 
 	completed := 0
 	for _, done := range []bool{stage1Done, stage2Done, stage3Done, stage4Done, stage5Done} {

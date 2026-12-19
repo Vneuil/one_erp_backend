@@ -64,6 +64,7 @@ func (h *Handler) resolve(c *fiber.Ctx) (application.ProcurementUseCase, error) 
 	cashBank := financeApp.NewCashBankService(finRepo, bankingInfra.NewCashBankAccountResolver(tenantDB), currencyInfra.NewExchangeRateProvider(tenantDB))
 	salesRepo := salesInfra.NewSalesRepository(tenantDB)
 	supplierRepo := supplierInfra.NewSupplierRepository(tenantDB)
+	certRepo := supplierInfra.NewCertificateRepository(tenantDB)
 	return application.NewProcurementUseCase(
 		repo,
 		approvalUC,
@@ -74,6 +75,7 @@ func (h *Handler) resolve(c *fiber.Ctx) (application.ProcurementUseCase, error) 
 		application.WithProductRepo(productRepo),
 		application.WithSalesRepo(salesRepo),
 		application.WithSupplierRepo(supplierRepo),
+		application.WithCertificateRepo(certRepo),
 	), nil
 }
 
@@ -466,6 +468,26 @@ func (h *Handler) GetGoodsReceiptByID(c *fiber.Ctx) error {
 		return err
 	}
 	return response.OK(c, "Goods receipt retrieved successfully", gr)
+}
+
+func (h *Handler) UpdateGoodsReceipt(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.UpdateGoodsReceiptDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	gr, err := uc.UpdateGoodsReceipt(h.ctx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Goods receipt updated successfully", gr)
 }
 
 func (h *Handler) GenerateBagEntries(c *fiber.Ctx) error {

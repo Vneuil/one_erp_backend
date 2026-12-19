@@ -218,7 +218,7 @@ func main() {
 	currency.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	aiassistant.NewModule(server.V1, cfg.JWT.Secret, tenantManager, db)
 	shipping.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
-	supplier.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
+	supplier.NewModule(server.V1, cfg.JWT.Secret, tenantManager, objectStore)
 	sales.NewModule(server.V1, cfg.JWT.Secret, tenantManager, objectStore)
 	marketplace.NewModule(server.V1, cfg.JWT.Secret, tenantManager, cfg.Frontend.BaseURL, cfg.TikTokShop, cfg.Shopee, cfg.Blibli, cfg.Lazada)
 	omnichannel.NewModule(server.V1, cfg.JWT.Secret, tenantManager, notifier, cfg.WhatsApp, db)

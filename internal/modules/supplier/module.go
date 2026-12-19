@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/divinecoid/one-backend/internal/foundation/storage"
 	tenantMgr "github.com/divinecoid/one-backend/internal/foundation/tenant"
 
 	"github.com/divinecoid/one-backend/internal/modules/supplier/application"
@@ -18,7 +19,7 @@ type Module struct {
 	Handler *http.Handler
 }
 
-func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager) *Module {
+func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager, stores ...storage.Storage) *Module {
 	tenantMgr.RegisterSchema(tenantMgr.SchemaMigrator{
 		Name: "supplier",
 		Migrate: func(tenantDB *gorm.DB) error {
@@ -31,7 +32,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 		},
 	})
 
-	handler := http.NewHandler()
+	handler := http.NewHandler(stores...)
 	handler.RegisterRoutes(router, jwtSecret, manager)
 
 	slog.Info("supplier module initialized (tenant-scoped)")

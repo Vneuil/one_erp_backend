@@ -56,3 +56,47 @@ func TestTraceLotFollowsForwardAndReportsGaps(t *testing.T) {
 		t.Fatal("empty lot is a bad request")
 	}
 }
+
+type fakeQA044Reader struct {
+	fakeTrace
+}
+
+func (f fakeQA044Reader) Deliveries(_ context.Context, batchNos []string) ([]TraceDelivery, error) {
+	return []TraceDelivery{{DeliveryNumber: "DO-001", BatchNo: batchNos[0], CustomerName: "Buyer EU", Quantity: 500}}, nil
+}
+
+func (f fakeQA044Reader) ReadQA044Sections(_ context.Context, _ string, _ string) (*QA044Sections, error) {
+	return &QA044Sections{
+		RelatedBatches:   []string{"LOT-1", "FG-9"},
+		C1Incoming:       []QA044TraceDoc{{DocumentCode: "QC-002-PBD", DocumentNo: "PBD-1", Status: "passed", Decision: "LOLOS"}},
+		C2Production:     []QA044TraceDoc{{DocumentCode: "PRO-002-LHP", DocumentNo: "LHP-1", Status: "posted"}},
+		C3PackagingMetal: []QA044TraceDoc{{DocumentCode: "QC-004-PJD", DocumentNo: "PJD-1", Decision: "ditolak"}},
+		C4Handover:       []QA044TraceDoc{{DocumentCode: "GDG-009-LST", DocumentNo: "LST-1", Status: "verified_qc"}},
+		C5Delivery:       []QA044TraceDoc{{DocumentCode: "DO / CCO", DocumentNo: "DO-001", Status: "shipped"}},
+		C6Deviations:     []QA044TraceDoc{{DocumentCode: "REP-013-KSB", DocumentNo: "BRT-1", Status: "recorded"}},
+	}, nil
+}
+
+type fakeReportReader struct{}
+
+func (fakeReportReader) ReadQCReportSummary(_ context.Context, from, to string) (*QCReportSummaryDTO, error) {
+	return &QCReportSummaryDTO{
+		PeriodFrom: from, PeriodTo: to, TotalRecords: 10, TotalPassed: 9, TotalFailed: 1, OverallPassRate: 90,
+		Forms: []QCFormSummaryRow{{FormCode: "QC-002-PBD", TotalCount: 10, PassedCount: 9, FailedCount: 1, PassRatePercent: 90}},
+	}, nil
+}
+
+func TestQA044LSTReport_and_Summary(t *testing.T) {
+	rep, err := GetQA044LSTReport(context.Background(), fakeQA044Reader{fakeTrace{withUsage: true}}, "lot-1", "both")
+	if err != nil {
+		t.Fatalf("GetQA044LSTReport failed: %v", err)
+	}
+	if rep.DocumentCode != "QA-044-LST" || len(rep.LotTrace.Deliveries) != 1 || rep.Summary.TotalRecords != 6 || rep.Summary.IssueCount != 1 {
+		t.Errorf("unexpected QA-044-LST report: %+v", rep)
+	}
+
+	sum, err := GetQCReportSummary(context.Background(), fakeReportReader{}, "2026-12-01", "2026-12-31")
+	if err != nil || sum.TotalRecords != 10 || sum.OverallPassRate != 90 {
+		t.Fatalf("unexpected QCReportSummary: %+v (err=%v)", sum, err)
+	}
+}

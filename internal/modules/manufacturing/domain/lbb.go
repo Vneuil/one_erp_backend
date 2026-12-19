@@ -7,13 +7,14 @@ import (
 	"github.com/google/uuid"
 )
 
-// RawMaterialRequestReport represents Laporan Permintaan Bahan Baku (LBB — GDG-013-LBB)
+// RawMaterialRequestReport represents Laporan Permintaan Bahan Baku (LBB — GDG-007-LBB)
 // matching the 6-column x 50-row (up to 300 bags/jerrycans) template for GSKN (kg) and VCO (L).
 type RawMaterialRequestReport struct {
 	types.BaseEntity
 	TenantID          *uuid.UUID                   `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	ReportNo          string                       `gorm:"type:varchar(50);uniqueIndex;not null" json:"reportNo"` // LBB-YYYYMM-NNNN
-	DocumentCode      string                       `gorm:"type:varchar(30);not null;default:'GDG-013-LBB'" json:"documentCode"`
+	DocumentCode      string                       `gorm:"type:varchar(30);not null;default:'GDG-007-LBB'" json:"documentCode"`
+	RevisionCode      string                       `gorm:"type:varchar(10);not null;default:'00'" json:"revisionCode"`
 	RequisitionID     *uuid.UUID                   `gorm:"type:uuid;index" json:"requisitionId,omitempty"`     // Link ke BPB
 	RequisitionLineID *uuid.UUID                   `gorm:"type:uuid;index" json:"requisitionLineId,omitempty"` // Link ke baris BPB
 	BPBNo             string                       `gorm:"type:varchar(50);index" json:"bpbNo,omitempty"`
@@ -31,7 +32,7 @@ type RawMaterialRequestReport struct {
 	CustomerName      string                       `gorm:"type:varchar(255)" json:"customerName,omitempty"`
 	MachineNo         string                       `gorm:"type:varchar(50)" json:"machineNo,omitempty"`
 	MeshSize          string                       `gorm:"type:varchar(50)" json:"meshSize,omitempty"`
-	UoM               string                       `gorm:"type:varchar(20);not null;default:'KG'" json:"uom"` // KG (GSKN) | L (VCO)
+	UoM               string                       `gorm:"type:varchar(20);not null;default:'kg'" json:"uom"` // kg (GSKN) | L (VCO)
 	PlasticTarePerBag float64                      `gorm:"type:decimal(10,3);default:0" json:"plasticTarePerBag"`
 	TotalBags         int                          `gorm:"not null;default:0" json:"totalBags"`
 	TotalGrossWeight  float64                      `gorm:"type:decimal(15,3);not null;default:0" json:"totalGrossWeight"`

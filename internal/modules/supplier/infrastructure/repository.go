@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/divinecoid/one-backend/internal/foundation/tenantctx"
 	"github.com/divinecoid/one-backend/internal/modules/supplier/domain"
@@ -55,6 +56,46 @@ func (r *supplierRepository) List(ctx context.Context, query types.PaginationQue
 	var total int64
 
 	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.Supplier{}))
+
+	if query.Search != "" {
+		searchPattern := fmt.Sprintf("%%%s%%", query.Search)
+		db = db.Where("name ILIKE ? OR code ILIKE ? OR contact_person ILIKE ? OR npwp ILIKE ? OR nik ILIKE ?", searchPattern, searchPattern, searchPattern, searchPattern, searchPattern)
+	}
+
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	sortField := "created_at"
+	sortDir := "desc"
+	if query.SortBy != "" {
+		sortField = query.SortBy
+	}
+	if query.SortDir != "" {
+		sortDir = query.SortDir
+	}
+
+	offset := (query.Page - 1) * query.PerPage
+	err := db.Order(fmt.Sprintf("%s %s", sortField, sortDir)).
+		Preload("Codes").
+		Offset(offset).
+		Limit(query.PerPage).
+		Find(&suppliers).Error
+
+	return suppliers, total, err
+}
+
+func (r *supplierRepository) ListByCertScheme(ctx context.Context, query types.PaginationQuery, certScheme string) ([]domain.Supplier, int64, error) {
+	scheme := strings.TrimSpace(certScheme)
+	if scheme == "" {
+		return r.List(ctx, query)
+	}
+	var suppliers []domain.Supplier
+	var total int64
+
+	today := time.Now().Format("2006-01-02")
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.Supplier{})).
+		Where(`EXISTS (SELECT 1 FROM certifications c WHERE c.supplier_id = suppliers.id AND c.deleted_at IS NULL AND LOWER(c.scheme) = LOWER(?) AND c.status = 'active' AND (c.valid_from = '' OR c.valid_from <= ?) AND (c.valid_until = '' OR c.valid_until >= ?))`, scheme, today, today)
 
 	if query.Search != "" {
 		searchPattern := fmt.Sprintf("%%%s%%", query.Search)

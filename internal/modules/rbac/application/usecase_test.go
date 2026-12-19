@@ -200,14 +200,14 @@ func TestListRolesSeedsAllEightSystemRolesIdempotently(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListRoles failed: %v", err)
 	}
-	if len(roles) != 8 {
-		t.Fatalf("expected 8 system roles, got %d", len(roles))
+	if len(roles) != 11 {
+		t.Fatalf("expected 11 system roles, got %d", len(roles))
 	}
 	names := map[string]uuid.UUID{}
 	for _, r := range roles {
 		names[r.Name] = r.ID
 	}
-	for _, want := range []string{"Admin", "Manager", "Staff", "Accounting", "Finance", "HRIS_GENERAL", "HRIS_PAYROLL", "EMPLOYEE"} {
+	for _, want := range []string{"Admin", "Manager", "Staff", "Accounting", "Finance", "HRIS_GENERAL", "HRIS_PAYROLL", "EMPLOYEE", "QC Inspector", "QA Supervisor", "Production Operator"} {
 		if _, ok := names[want]; !ok {
 			t.Fatalf("missing system role %q", want)
 		}
@@ -215,7 +215,7 @@ func TestListRolesSeedsAllEightSystemRolesIdempotently(t *testing.T) {
 
 	// Second call must not duplicate roles.
 	roles2, err := uc.ListRoles(ctx, companyID)
-	if err != nil || len(roles2) != 8 {
+	if err != nil || len(roles2) != 11 {
 		t.Fatalf("expected idempotent 8 roles, got %d, err=%v", len(roles2), err)
 	}
 
@@ -271,6 +271,16 @@ func TestBOMModuleAvailableAndParentFallback(t *testing.T) {
 	}
 	if !foundBom {
 		t.Fatalf("expected 'bom' in AvailableModules()")
+	}
+	foundQA := false
+	for _, m := range uc.AvailableModules() {
+		if m == "qa" {
+			foundQA = true
+			break
+		}
+	}
+	if !foundQA {
+		t.Fatalf("expected 'qa' in AvailableModules()")
 	}
 
 	role := &domain.Role{

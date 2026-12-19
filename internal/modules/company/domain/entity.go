@@ -19,6 +19,7 @@ type Company struct {
 	Country              string     `gorm:"type:varchar(100)" json:"country,omitempty"`
 	PostalCode           string     `gorm:"type:varchar(20)" json:"postalCode,omitempty"`
 	TaxID                string     `gorm:"type:varchar(50)" json:"taxId,omitempty"` // NPWP / Tax Registration
+	CertificationCodes   string     `gorm:"type:text" json:"certificationCodes,omitempty"` // Newline-separated header certification codes (e.g. CU, OC, FLO-ID)
 	Currency             string     `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
 	LogoKey              string     `gorm:"type:text" json:"logoKey,omitempty"`
 	SignatureKey         string     `gorm:"type:text" json:"signatureKey,omitempty"`

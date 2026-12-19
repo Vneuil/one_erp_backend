@@ -34,6 +34,11 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	certs.Get("/", h.ListCertificates)
 	certs.Post("/", h.CreateCertificate)
 	certs.Put("/:id", h.UpdateCertificate)
+	certs.Post("/:id/file", h.UploadCertificateFile)
+	certs.Get("/:id/file", h.DownloadCertificateFile)
 	certs.Patch("/:id/status", middleware.RequireRoles("admin", "manager"), h.SetCertificateStatus)
 	certs.Delete("/:id", middleware.RequireRoles("admin", "manager"), h.DeleteCertificate)
+
+	suppliers.Post("/:supplierId/certificates/:certId/file", h.UploadCertificateFile)
+	suppliers.Get("/:supplierId/certificates/:certId/file", h.DownloadCertificateFile)
 }

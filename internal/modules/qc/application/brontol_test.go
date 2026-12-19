@@ -1,11 +1,12 @@
 package application
 
 import (
-	"time"
 	"context"
 	"testing"
+	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	"github.com/google/uuid"
 )
 
@@ -427,6 +428,51 @@ func TestUpdateRejectReturnStatus(t *testing.T) {
 	}
 	if updated.DriverName != driver {
 		t.Errorf("expected driver %s, got %s", driver, updated.DriverName)
+	}
+}
+
+func TestRejectReturnPriceMasking(t *testing.T) {
+	repo := newMockBrontolRepo()
+	uc := NewQCUseCase(repo)
+	ctx := context.Background()
+
+	retID := uuid.New()
+	repo.rejectReturns[retID] = &domain.RejectReturnReport{
+		ReturnNo:       "RJT-001",
+		ReturnQuantity: 25,
+		UnitPrice:      18500,
+		EstimatedValue: 462500,
+	}
+	repo.rejectReturns[retID].ID = retID
+
+	unmasked, err := uc.GetRejectReturnByID(ctx, retID)
+	if err != nil {
+		t.Fatalf("GetRejectReturnByID failed: %v", err)
+	}
+	if unmasked.UnitPrice != 18500 || unmasked.EstimatedValue != 462500 {
+		t.Fatalf("expected unmasked prices by default, got %+v", unmasked)
+	}
+
+	restrictedCtx := actor.WithCanViewPrices(ctx, false)
+	masked, err := uc.GetRejectReturnByID(restrictedCtx, retID)
+	if err != nil {
+		t.Fatalf("restricted GetRejectReturnByID failed: %v", err)
+	}
+	if masked.UnitPrice != 0 || masked.EstimatedValue != 0 {
+		t.Fatalf("expected prices zeroed when restricted, got unit=%v est=%v", masked.UnitPrice, masked.EstimatedValue)
+	}
+
+	list, err := uc.ListRejectReturns(restrictedCtx, "", "", "")
+	if err != nil || len(list) != 1 {
+		t.Fatalf("restricted ListRejectReturns failed: len=%d err=%v", len(list), err)
+	}
+	if list[0].UnitPrice != 0 || list[0].EstimatedValue != 0 {
+		t.Fatalf("expected listed prices zeroed, got unit=%v est=%v", list[0].UnitPrice, list[0].EstimatedValue)
+	}
+
+	// Ensure stored entity was not mutated by masked read.
+	if repo.rejectReturns[retID].UnitPrice != 18500 || repo.rejectReturns[retID].EstimatedValue != 462500 {
+		t.Fatalf("stored entity prices were mutated: %+v", repo.rejectReturns[retID])
 	}
 }
 

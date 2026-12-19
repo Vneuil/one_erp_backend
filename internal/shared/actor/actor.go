@@ -17,6 +17,7 @@ type userIDKey struct{}
 type rolesKey struct{}
 type roleIDKey struct{}
 type payrollAccessKey struct{}
+type canViewPricesKey struct{}
 
 type payrollAccess struct {
 	canView bool
@@ -155,4 +156,22 @@ func CanEditPayroll(ctx context.Context) bool {
 		return true
 	}
 	return v.canEdit
+}
+
+// WithCanViewPrices stores whether the caller is permitted to view monetary/price fields.
+func WithCanViewPrices(ctx context.Context, canView bool) context.Context {
+	return context.WithValue(ctx, canViewPricesKey{}, canView)
+}
+
+// CanViewPricesFrom reports whether monetary/price fields should be visible to the caller.
+// Defaults to true for admins/owners and background/test contexts without an HTTP RBAC flag.
+func CanViewPricesFrom(ctx context.Context) bool {
+	if IsAdminOrOwner(ctx) {
+		return true
+	}
+	v, ok := ctx.Value(canViewPricesKey{}).(bool)
+	if !ok {
+		return true
+	}
+	return v
 }

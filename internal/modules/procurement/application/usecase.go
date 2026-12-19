@@ -69,6 +69,7 @@ type ProcurementUseCase interface {
 
 	// Goods receipts
 	CreateGoodsReceipt(ctx context.Context, dto CreateGoodsReceiptDTO) (*GoodsReceiptResponseDTO, error)
+	UpdateGoodsReceipt(ctx context.Context, id uuid.UUID, dto UpdateGoodsReceiptDTO) (*GoodsReceiptResponseDTO, error)
 	GetGoodsReceiptByID(ctx context.Context, id uuid.UUID) (*GoodsReceiptResponseDTO, error)
 	ListGoodsReceipts(ctx context.Context, query types.PaginationQuery) ([]GoodsReceiptResponseDTO, types.PaginationMeta, error)
 	GenerateBagEntries(ctx context.Context, goodsReceiptID uuid.UUID, dto GenerateBagEntriesDTO) ([]BagEntryResponseDTO, error)
@@ -108,6 +109,7 @@ type procurementUseCase struct {
 	productRepo  productDomain.ProductRepository
 	salesRepo    salesDomain.SalesRepository
 	supplierRepo supplierDomain.SupplierRepository
+	certRepo     supplierDomain.CertificateRepository
 	ledger       financeApp.LedgerPoster    // optional; nil disables auto-posting to the general ledger
 	cashBank     financeApp.CashBankService // optional; records payments via BKK/BBK vouchers
 }
@@ -138,6 +140,11 @@ func WithSalesRepo(sr salesDomain.SalesRepository) Option {
 // WithSupplierRepo provides access to supplier master data to block inactive vendors on new POs.
 func WithSupplierRepo(sr supplierDomain.SupplierRepository) Option {
 	return func(uc *procurementUseCase) { uc.supplierRepo = sr }
+}
+
+// WithCertificateRepo provides access to vendor certificates to enforce RequiredCertScheme on new POs.
+func WithCertificateRepo(cr supplierDomain.CertificateRepository) Option {
+	return func(uc *procurementUseCase) { uc.certRepo = cr }
 }
 
 func NewProcurementUseCase(repo domain.ProcurementRepository, approvalUC approvalApp.ApprovalUseCase, inventoryUC inventoryApp.InventoryUseCase, currencyUC currencyApp.CurrencyUseCase, opts ...Option) ProcurementUseCase {
@@ -653,11 +660,42 @@ func (uc *procurementUseCase) ensureSupplierActive(ctx context.Context, supplier
 	return nil
 }
 
+func (uc *procurementUseCase) ensureSupplierCertified(ctx context.Context, supplierID uuid.UUID, scheme string) error {
+	reqScheme := strings.TrimSpace(scheme)
+	if reqScheme == "" || uc.certRepo == nil || supplierID == uuid.Nil {
+		return nil
+	}
+	certs, err := uc.certRepo.List(ctx, &supplierID)
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to verify supplier certificates")
+	}
+	today := time.Now().Format("2006-01-02")
+	for _, c := range certs {
+		if !strings.EqualFold(strings.TrimSpace(c.Scheme), reqScheme) {
+			continue
+		}
+		if c.Status != supplierDomain.CertStatusActive {
+			continue
+		}
+		if c.ValidFrom != "" && c.ValidFrom > today {
+			continue
+		}
+		if c.ValidUntil != "" && c.ValidUntil < today {
+			continue
+		}
+		return nil
+	}
+	return apperrors.NewBadRequest(fmt.Sprintf("Vendor tidak memiliki sertifikat %s yang aktif dan masih berlaku untuk PO ini", reqScheme))
+}
+
 func (uc *procurementUseCase) CreatePurchaseOrder(ctx context.Context, dto CreatePurchaseOrderDTO) (*PurchaseOrderResponseDTO, error) {
 	if dto.SupplierID == uuid.Nil {
 		return nil, apperrors.NewBadRequest("supplierId is required")
 	}
 	if err := uc.ensureSupplierActive(ctx, dto.SupplierID); err != nil {
+		return nil, err
+	}
+	if err := uc.ensureSupplierCertified(ctx, dto.SupplierID, dto.RequiredCertScheme); err != nil {
 		return nil, err
 	}
 	if len(dto.Lines) == 0 {
@@ -784,7 +822,11 @@ func (uc *procurementUseCase) CreatePurchaseOrder(ctx context.Context, dto Creat
 		_ = uc.repo.UpdatePurchaseOrder(ctx, po)
 	}
 
-	return ToPurchaseOrderResponse(po), nil
+	resp := ToPurchaseOrderResponse(po)
+	if !actor.CanViewPricesFrom(ctx) {
+		MaskPurchaseOrderPrices(resp)
+	}
+	return resp, nil
 }
 
 func (uc *procurementUseCase) UpdatePurchaseOrder(ctx context.Context, id uuid.UUID, dto UpdatePurchaseOrderDTO) (*PurchaseOrderResponseDTO, error) {
@@ -858,7 +900,11 @@ func (uc *procurementUseCase) UpdatePurchaseOrder(ctx context.Context, id uuid.U
 	if err := uc.repo.UpdatePurchaseOrder(ctx, po); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update purchase order")
 	}
-	return ToPurchaseOrderResponse(po), nil
+	resp := ToPurchaseOrderResponse(po)
+	if !actor.CanViewPricesFrom(ctx) {
+		MaskPurchaseOrderPrices(resp)
+	}
+	return resp, nil
 }
 
 func (uc *procurementUseCase) SubmitPurchaseOrder(ctx context.Context, id uuid.UUID) (*PurchaseOrderResponseDTO, error) {
@@ -896,7 +942,11 @@ func (uc *procurementUseCase) SubmitPurchaseOrder(ctx context.Context, id uuid.U
 	if err := uc.repo.UpdatePurchaseOrder(ctx, po); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update purchase order")
 	}
-	return ToPurchaseOrderResponse(po), nil
+	resp := ToPurchaseOrderResponse(po)
+	if !actor.CanViewPricesFrom(ctx) {
+		MaskPurchaseOrderPrices(resp)
+	}
+	return resp, nil
 }
 
 func (uc *procurementUseCase) GetPurchaseOrderByID(ctx context.Context, id uuid.UUID) (*PurchaseOrderResponseDTO, error) {
@@ -907,7 +957,11 @@ func (uc *procurementUseCase) GetPurchaseOrderByID(ctx context.Context, id uuid.
 	if po == nil {
 		return nil, apperrors.NewNotFound("Purchase order not found")
 	}
-	return ToPurchaseOrderResponse(po), nil
+	resp := ToPurchaseOrderResponse(po)
+	if !actor.CanViewPricesFrom(ctx) {
+		MaskPurchaseOrderPrices(resp)
+	}
+	return resp, nil
 }
 
 func (uc *procurementUseCase) ListPurchaseOrders(ctx context.Context, query types.PaginationQuery) ([]PurchaseOrderResponseDTO, types.PaginationMeta, error) {
@@ -917,7 +971,13 @@ func (uc *procurementUseCase) ListPurchaseOrders(ctx context.Context, query type
 		return nil, types.PaginationMeta{}, apperrors.NewInternal(err, "Failed to list purchase orders")
 	}
 	meta := types.NewPaginationMeta(total, query.Page, query.PerPage)
-	return ToPurchaseOrderResponseList(items), meta, nil
+	out := ToPurchaseOrderResponseList(items)
+	if !actor.CanViewPricesFrom(ctx) {
+		for i := range out {
+			MaskPurchaseOrderPrices(&out[i])
+		}
+	}
+	return out, meta, nil
 }
 
 // ApprovePurchaseOrder is the module-specific approve endpoint. When the PO
@@ -1095,6 +1155,9 @@ func (uc *procurementUseCase) FinalizePurchaseOrderRejected(ctx context.Context,
 }
 
 func (uc *procurementUseCase) GetLastPOPrice(ctx context.Context, supplierID, productID uuid.UUID) (float64, error) {
+	if !actor.CanViewPricesFrom(ctx) {
+		return 0, nil
+	}
 	return uc.repo.GetLastPOPrice(ctx, supplierID, productID)
 }
 
@@ -1212,15 +1275,22 @@ func (uc *procurementUseCase) CreateGoodsReceipt(ctx context.Context, dto Create
 			lines[i].LotNumber = GenerateLotNumber(docseq.ParseDate(receivedDate), int(seq), i+1)
 		}
 	}
+	revCode := strings.TrimSpace(dto.RevisionCode)
+	if revCode == "" {
+		revCode = "00"
+	}
 	gr := &domain.GoodsReceipt{
 		ReceiptNo:        receiptNo,
-		DocumentCode:     "GD-007-LBM",
+		DocumentCode:     "GDG-001-LBM",
+		RevisionCode:     revCode,
 		PurchaseOrderID:  dto.PurchaseOrderID,
 		ReceivedDate:     receivedDate,
 		WarehouseID:      dto.WarehouseID,
 		ReceivedBy:       dto.ReceivedBy,
 		Status:           "draft",
 		DeliveryNoteNo:   dto.DeliveryNoteNo,
+		SuratJalanQty:    dto.SuratJalanQty,
+		SuratJalanMatch:  strings.ToUpper(strings.TrimSpace(dto.SuratJalanMatch)),
 		SugarCondition:   dto.SugarCondition,
 		PackageCondition: dto.PackageCondition,
 		PlasticTare:      dto.PlasticTare,
@@ -1231,7 +1301,7 @@ func (uc *procurementUseCase) CreateGoodsReceipt(ctx context.Context, dto Create
 		return nil, apperrors.NewInternal(err, "Failed to create goods receipt")
 	}
 
-	return ToGoodsReceiptResponse(gr), nil
+	return uc.enrichGoodsReceiptResponse(ctx, ToGoodsReceiptResponse(gr)), nil
 }
 
 func (uc *procurementUseCase) GenerateBagEntries(ctx context.Context, goodsReceiptID uuid.UUID, dto GenerateBagEntriesDTO) ([]BagEntryResponseDTO, error) {
@@ -1391,25 +1461,31 @@ func (uc *procurementUseCase) ConfirmGoodsReceipt(ctx context.Context, id uuid.U
 		return nil, apperrors.NewNotFound("Purchase order not found")
 	}
 
-	// Recalculate WeightNet & QuantityReceived from bag entries if present
+	// Recalculate WeightGross, WeightTare, WeightNet & QuantityReceived from weighed bag entries if present
 	for i := range gr.Lines {
 		l := &gr.Lines[i]
 		if len(l.BagEntries) > 0 {
-			var sumNet float64
-			hasAny := false
+			var sumGross float64
+			var weighedCount int
 			for _, be := range l.BagEntries {
-				if be.WeightActual != nil {
-					sumNet += *be.WeightActual
-					hasAny = true
+				if be.WeightActual != nil && *be.WeightActual > 0 {
+					sumGross += *be.WeightActual
+					weighedCount++
 				}
 			}
-			if hasAny {
+			if weighedCount > 0 {
+				tare := 0.0
 				if gr.PlasticTare > 0 {
-					sumNet = math.Max(0, sumNet-(gr.PlasticTare*float64(len(l.BagEntries))))
+					tare = gr.PlasticTare * float64(weighedCount)
 				}
-				sumNet += l.WeightAdjustment
-				l.WeightNet = &sumNet
-				l.QuantityReceived = sumNet
+				net := math.Max(0, sumGross-tare) + l.WeightAdjustment
+				if net < 0 {
+					net = 0
+				}
+				l.WeightGross = &sumGross
+				l.WeightTare = &tare
+				l.WeightNet = &net
+				l.QuantityReceived = net
 				_ = uc.repo.UpdateGoodsReceiptLine(ctx, l)
 			}
 		}
@@ -1463,7 +1539,67 @@ func (uc *procurementUseCase) ConfirmGoodsReceipt(ctx context.Context, id uuid.U
 		return nil, apperrors.NewInternal(err, "Failed to update goods receipt status")
 	}
 
-	return ToGoodsReceiptResponse(gr), nil
+	return uc.enrichGoodsReceiptResponse(ctx, ToGoodsReceiptResponse(gr)), nil
+}
+
+func (uc *procurementUseCase) UpdateGoodsReceipt(ctx context.Context, id uuid.UUID, dto UpdateGoodsReceiptDTO) (*GoodsReceiptResponseDTO, error) {
+	gr, err := uc.repo.GetGoodsReceiptByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get goods receipt")
+	}
+	if gr == nil {
+		return nil, apperrors.NewNotFound("Goods receipt not found")
+	}
+	if gr.Status == "completed" {
+		return nil, apperrors.NewConflict("Cannot modify a completed goods receipt")
+	}
+	if dto.ReceivedDate != nil && strings.TrimSpace(*dto.ReceivedDate) != "" {
+		gr.ReceivedDate = strings.TrimSpace(*dto.ReceivedDate)
+	}
+	if dto.DeliveryNoteNo != nil {
+		gr.DeliveryNoteNo = strings.TrimSpace(*dto.DeliveryNoteNo)
+	}
+	if dto.SuratJalanQty != nil {
+		gr.SuratJalanQty = *dto.SuratJalanQty
+	}
+	if dto.SuratJalanMatch != nil {
+		gr.SuratJalanMatch = strings.ToUpper(strings.TrimSpace(*dto.SuratJalanMatch))
+	}
+	if dto.SugarCondition != nil {
+		gr.SugarCondition = strings.TrimSpace(*dto.SugarCondition)
+	}
+	if dto.PackageCondition != nil {
+		gr.PackageCondition = strings.TrimSpace(*dto.PackageCondition)
+	}
+	if dto.PlasticTare != nil {
+		gr.PlasticTare = *dto.PlasticTare
+	}
+	if dto.Notes != nil {
+		gr.Notes = strings.TrimSpace(*dto.Notes)
+	}
+	if gr.DocumentCode == "" || gr.DocumentCode == "GD-007-LBM" {
+		gr.DocumentCode = "GDG-001-LBM"
+	}
+	if gr.RevisionCode == "" {
+		gr.RevisionCode = "00"
+	}
+	if err := uc.repo.UpdateGoodsReceipt(ctx, gr); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update goods receipt")
+	}
+	return uc.enrichGoodsReceiptResponse(ctx, ToGoodsReceiptResponse(gr)), nil
+}
+
+func (uc *procurementUseCase) enrichGoodsReceiptResponse(ctx context.Context, resp *GoodsReceiptResponseDTO) *GoodsReceiptResponseDTO {
+	if resp == nil || uc.productRepo == nil {
+		return resp
+	}
+	for i := range resp.Lines {
+		if prod, err := uc.productRepo.GetByID(ctx, resp.Lines[i].ProductID); err == nil && prod != nil {
+			resp.Lines[i].ProductCode = prod.SKU
+			resp.Lines[i].ProductName = prod.Name
+		}
+	}
+	return resp
 }
 
 func (uc *procurementUseCase) GetGoodsReceiptByID(ctx context.Context, id uuid.UUID) (*GoodsReceiptResponseDTO, error) {
@@ -1474,7 +1610,7 @@ func (uc *procurementUseCase) GetGoodsReceiptByID(ctx context.Context, id uuid.U
 	if gr == nil {
 		return nil, apperrors.NewNotFound("Goods receipt not found")
 	}
-	return ToGoodsReceiptResponse(gr), nil
+	return uc.enrichGoodsReceiptResponse(ctx, ToGoodsReceiptResponse(gr)), nil
 }
 
 func (uc *procurementUseCase) ListGoodsReceipts(ctx context.Context, query types.PaginationQuery) ([]GoodsReceiptResponseDTO, types.PaginationMeta, error) {
@@ -1484,7 +1620,11 @@ func (uc *procurementUseCase) ListGoodsReceipts(ctx context.Context, query types
 		return nil, types.PaginationMeta{}, apperrors.NewInternal(err, "Failed to list goods receipts")
 	}
 	meta := types.NewPaginationMeta(total, query.Page, query.PerPage)
-	return ToGoodsReceiptResponseList(items), meta, nil
+	list := ToGoodsReceiptResponseList(items)
+	for i := range list {
+		uc.enrichGoodsReceiptResponse(ctx, &list[i])
+	}
+	return list, meta, nil
 }
 
 // Purchase invoices

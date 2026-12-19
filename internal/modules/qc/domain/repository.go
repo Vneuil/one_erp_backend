@@ -109,14 +109,14 @@ type QCRepository interface {
 	UpdateMeshBoltLog(ctx context.Context, log *MeshBoltMonitoringLog) error
 	DeleteMeshBoltLog(ctx context.Context, id uuid.UUID) error
 
-	// Filter Mesh Monitoring (MNP - Gula Cair & MMV - VCO — Form QC-011-MNP / MMV)
+	// Filter Mesh Monitoring (MNP - Gula Cair & MMV - VCO — Form QC-045-MNP / QC-045-MMV)
 	CreateFilterMeshLog(ctx context.Context, log *FilterMeshMonitoringLog) error
 	GetFilterMeshLogByID(ctx context.Context, id uuid.UUID) (*FilterMeshMonitoringLog, error)
 	ListFilterMeshLogs(ctx context.Context, month string, category string, location string) ([]FilterMeshMonitoringLog, error)
 	UpdateFilterMeshLog(ctx context.Context, log *FilterMeshMonitoringLog) error
 	DeleteFilterMeshLog(ctx context.Context, id uuid.UUID) error
 
-	// Brontol Blade Monitoring (MPB — Form QC-011-MPB.01)
+	// Brontol Blade Monitoring (MPB — Form QC-055-MPB)
 	CreateBrontolBladeLog(ctx context.Context, log *BrontolBladeMonitoringLog) error
 	GetBrontolBladeLogByID(ctx context.Context, id uuid.UUID) (*BrontolBladeMonitoringLog, error)
 	ListBrontolBladeLogs(ctx context.Context, month string, productCode string) ([]BrontolBladeMonitoringLog, error)
@@ -226,6 +226,27 @@ type QCRepository interface {
 	ListLiquidSugarWashVerifications(ctx context.Context, month string, batchNo string) ([]LiquidSugarWashVerification, error)
 	UpdateLiquidSugarWashVerification(ctx context.Context, log *LiquidSugarWashVerification) error
 	DeleteLiquidSugarWashVerification(ctx context.Context, id uuid.UUID) error
+
+	// MPN: Liquid Sugar Cooling Log (QC-051-MPN)
+	CreateLiquidSugarCoolingLog(ctx context.Context, log *LiquidSugarCoolingLog) error
+	GetLiquidSugarCoolingLogByID(ctx context.Context, id uuid.UUID) (*LiquidSugarCoolingLog, error)
+	ListLiquidSugarCoolingLogs(ctx context.Context, month string, batchNo string) ([]LiquidSugarCoolingLog, error)
+	UpdateLiquidSugarCoolingLog(ctx context.Context, log *LiquidSugarCoolingLog) error
+	DeleteLiquidSugarCoolingLog(ctx context.Context, id uuid.UUID) error
+
+	// Drum Closure Monitoring (QC-052-MPD)
+	CreateDrumClosureLog(ctx context.Context, log *DrumClosureMonitoringLog) error
+	GetDrumClosureLogByID(ctx context.Context, id uuid.UUID) (*DrumClosureMonitoringLog, error)
+	ListDrumClosureLogs(ctx context.Context, month string, batchNo string) ([]DrumClosureMonitoringLog, error)
+	UpdateDrumClosureLog(ctx context.Context, log *DrumClosureMonitoringLog) error
+	DeleteDrumClosureLog(ctx context.Context, id uuid.UUID) error
+
+	// CPA: Equipment Cleaning Log (PRO-008-CPA)
+	CreateEquipmentCleaningLog(ctx context.Context, log *EquipmentCleaningLog) error
+	GetEquipmentCleaningLogByID(ctx context.Context, id uuid.UUID) (*EquipmentCleaningLog, error)
+	ListEquipmentCleaningLogs(ctx context.Context, month string, room string, equipmentName string) ([]EquipmentCleaningLog, error)
+	UpdateEquipmentCleaningLog(ctx context.Context, log *EquipmentCleaningLog) error
+	DeleteEquipmentCleaningLog(ctx context.Context, id uuid.UUID) error
 
 	// Document numbering helper
 	CountLogsByPrefix(ctx context.Context, tableName string, prefix string) (int64, error)

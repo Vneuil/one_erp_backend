@@ -61,6 +61,7 @@ func Enforce(db *gorm.DB) fiber.Handler {
 		if strings.EqualFold(claims.Role, "admin") {
 			ctx := actor.WithRoles(c.UserContext(), []string{claims.Role})
 			ctx = actor.WithPayrollAccess(ctx, true, true)
+			ctx = actor.WithCanViewPrices(ctx, true)
 			c.SetUserContext(ctx)
 			return c.Next()
 		}
@@ -73,6 +74,7 @@ func Enforce(db *gorm.DB) fiber.Handler {
 			ctx := actor.WithRoles(c.UserContext(), []string{claims.Role})
 			canLegacy := strings.EqualFold(claims.Role, "manager") || strings.EqualFold(claims.Role, "owner")
 			ctx = actor.WithPayrollAccess(ctx, canLegacy, canLegacy)
+			ctx = actor.WithCanViewPrices(ctx, canLegacy)
 			c.SetUserContext(ctx)
 			return c.Next()
 		}
@@ -91,7 +93,13 @@ func Enforce(db *gorm.DB) fiber.Handler {
 
 		if user.RoleID == nil {
 			canPayroll := user.Role == userDomain.RoleAdmin || user.Role == userDomain.RoleManager
-			c.SetUserContext(actor.WithPayrollAccess(ctxWithRoles, canPayroll, canPayroll))
+			ctxPrice := actor.WithPayrollAccess(ctxWithRoles, canPayroll, canPayroll)
+			if user.Role == userDomain.RoleStaff {
+				ctxPrice = actor.WithCanViewPrices(ctxPrice, false)
+			} else {
+				ctxPrice = actor.WithCanViewPrices(ctxPrice, true)
+			}
+			c.SetUserContext(ctxPrice)
 			// RBAC is opt-in, so an account with no custom role is otherwise unrestricted.
 			// Salary data is the exception: a plain staff account never sees it.
 			if staffBlockedFromPath(path, user.Role) {
@@ -140,6 +148,9 @@ func Enforce(db *gorm.DB) fiber.Handler {
 		if err != nil {
 			return errors.NewForbidden("Your role does not have access to this module")
 		}
+
+		// Field-level price visibility propagated to downstream usecases via actor context.
+		c.SetUserContext(actor.WithCanViewPrices(c.UserContext(), perm.CanViewPrices || perm.CanManage))
 
 		// Confidential price endpoint check
 		if strings.Contains(path, "/last-price") {
@@ -253,12 +264,13 @@ var moduleAliases = map[string]string{
 	"tax-rates":      "pricing",
 	// Vendor certificates are managed alongside the vendor master.
 	"supplier-certificates": "suppliers",
-	// Lot tracing belongs to the quality function.
-	"traceability":   "qc",
+	// Lot tracing belongs to Quality Assurance (with QC parent fallback).
+	"traceability":   "qa",
 }
 
 var moduleParentFallback = map[string]string{
 	"bom": "manufacturing",
+	"qa":  "qc",
 }
 
 func moduleFromPath(path string) string {
@@ -282,6 +294,9 @@ func moduleFromPath(path string) string {
 	}
 	if seg == "manufacturing" && sub == "bom" {
 		return "bom"
+	}
+	if seg == "qc" && (sub == "reports" || sub == "parameters" || strings.HasSuffix(strings.TrimRight(path, "/"), "/verify-qa")) {
+		return "qa"
 	}
 	if alias, ok := moduleAliases[seg]; ok {
 		return alias

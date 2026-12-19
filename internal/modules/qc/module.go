@@ -55,6 +55,9 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 				&domain.LiquidSugarProcessingLog{},
 				&domain.LiquidSugarFinishedGoodsLog{},
 				&domain.LiquidSugarWashVerification{},
+				&domain.LiquidSugarCoolingLog{},
+				&domain.DrumClosureMonitoringLog{},
+				&domain.EquipmentCleaningLog{},
 			); err != nil {
 				return err
 			}
@@ -90,6 +93,9 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 				{"qc_liquid_sugar_processing_logs", "document_no"},
 				{"qc_liquid_sugar_finished_goods_logs", "document_no"},
 				{"qc_liquid_sugar_wash_verifications", "document_no"},
+				{"qc_liquid_sugar_cooling_logs", "document_no"},
+				{"qc_drum_closure_monitoring_logs", "document_no"},
+				{"qc_equipment_cleaning_logs", "document_no"},
 			}
 			for _, st := range seqTables {
 				if err := docseq.SyncTable(tenantDB, st.table, st.column); err != nil {

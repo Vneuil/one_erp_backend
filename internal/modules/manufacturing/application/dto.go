@@ -285,6 +285,7 @@ type MaterialRequisitionLineDTO struct {
 	SBBEntryNo            string     `json:"sbbEntryNo,omitempty"`
 	ProductID             uuid.UUID  `json:"productId"`
 	ProductSKU            string     `json:"productSku,omitempty"`
+	MaterialCode          string     `json:"materialCode,omitempty"`
 	ProductName           string     `json:"productName"`
 	BatchNo               string     `json:"batchNo,omitempty"`
 	SupplierName          string     `json:"supplierName,omitempty"`
@@ -317,6 +318,7 @@ type LiquidSugarDispensingDTO struct {
 type CreateMaterialRequisitionDTO struct {
 	RequisitionType   string                       `json:"requisitionType"`
 	DocumentCode      string                       `json:"documentCode,omitempty"`
+	RevisionCode      string                       `json:"revisionCode,omitempty"`
 	MaterialCategory  string                       `json:"materialCategory,omitempty"` // GSKN, GCKN, NVCO
 	FairtradeStatus   string                       `json:"fairtradeStatus,omitempty"` // Fairtrade, Non-Fairtrade
 	WarehouseID       *uuid.UUID                   `json:"warehouseId,omitempty"`
@@ -336,13 +338,16 @@ type UpdateRequisitionStatusDTO struct {
 }
 
 type UpdateMaterialRequisitionDTO struct {
-	OrderNumber      string `json:"orderNumber,omitempty"`
-	MaterialCategory string `json:"materialCategory,omitempty"`
-	FairtradeStatus  string `json:"fairtradeStatus,omitempty"`
-	RequestDate      string `json:"requestDate,omitempty"`
-	Department       string `json:"department,omitempty"`
-	RequestedBy      string `json:"requestedBy,omitempty"`
-	Notes            string `json:"notes,omitempty"`
+	DocumentCode     string                       `json:"documentCode,omitempty"`
+	RevisionCode     string                       `json:"revisionCode,omitempty"`
+	OrderNumber      string                       `json:"orderNumber,omitempty"`
+	MaterialCategory string                       `json:"materialCategory,omitempty"`
+	FairtradeStatus  string                       `json:"fairtradeStatus,omitempty"`
+	RequestDate      string                       `json:"requestDate,omitempty"`
+	Department       string                       `json:"department,omitempty"`
+	RequestedBy      string                       `json:"requestedBy,omitempty"`
+	Notes            string                       `json:"notes,omitempty"`
+	Lines            []MaterialRequisitionLineDTO `json:"lines,omitempty"`
 }
 
 type ApproveRequisitionByWarehouseDTO struct {
@@ -367,6 +372,8 @@ type CreateLBBBagEntryDTO struct {
 }
 
 type CreateLBBReportDTO struct {
+	DocumentCode       string                 `json:"documentCode,omitempty"`
+	RevisionCode       string                 `json:"revisionCode,omitempty"`
 	RequisitionID      *uuid.UUID             `json:"requisitionId,omitempty"`
 	RequisitionLineID  *uuid.UUID             `json:"requisitionLineId,omitempty"`
 	BPBNo              string                 `json:"bpbNo,omitempty"`
@@ -396,10 +403,18 @@ type CreateLBBReportDTO struct {
 }
 
 type UpdateLBBReportDTO struct {
+	DocumentCode      string                 `json:"documentCode,omitempty"`
+	RevisionCode      string                 `json:"revisionCode,omitempty"`
 	ReportDate        string                 `json:"reportDate,omitempty"`
+	VariantType       string                 `json:"variantType,omitempty"`
+	FairtradeStatus   string                 `json:"fairtradeStatus,omitempty"`
+	MaterialCode      string                 `json:"materialCode,omitempty"`
+	ProductName       string                 `json:"productName,omitempty"`
+	SupplierName      string                 `json:"supplierName,omitempty"`
 	CustomerName      string                 `json:"customerName,omitempty"`
 	MachineNo         string                 `json:"machineNo,omitempty"`
 	MeshSize          string                 `json:"meshSize,omitempty"`
+	UoM               string                 `json:"uom,omitempty"`
 	PlasticTarePerBag *float64               `json:"plasticTarePerBag,omitempty"`
 	OperatorRole      string                 `json:"operatorRole,omitempty"`
 	PreparedBy        string                 `json:"preparedBy,omitempty"`

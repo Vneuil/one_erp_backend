@@ -131,3 +131,26 @@ func (r *traceReader) SupplierCerts(ctx context.Context, ids []uuid.UUID) ([]app
 	}
 	return out, nil
 }
+
+func (r *traceReader) Deliveries(ctx context.Context, batchNos []string) ([]application.TraceDelivery, error) {
+	if len(batchNos) == 0 {
+		return nil, nil
+	}
+	upperBatches := make([]string, 0, len(batchNos))
+	for _, b := range batchNos {
+		if trimmed := strings.ToUpper(strings.TrimSpace(b)); trimmed != "" {
+			upperBatches = append(upperBatches, trimmed)
+		}
+	}
+	if len(upperBatches) == 0 {
+		return nil, nil
+	}
+	var out []application.TraceDelivery
+	err := r.db.WithContext(ctx).Table("sales_delivery_lines AS dl").
+		Select("d.delivery_number, d.delivery_date, d.so_number, d.customer_name, dl.batch_no, dl.quantity, d.status, d.cco_document_no, d.container_number, d.seal_number").
+		Joins("JOIN sales_deliveries d ON d.id = dl.delivery_id").
+		Where("dl.deleted_at IS NULL AND d.deleted_at IS NULL AND UPPER(dl.batch_no) IN ?", upperBatches).
+		Order("d.delivery_date ASC, d.created_at ASC").
+		Scan(&out).Error
+	return out, tolerateMissing(err)
+}

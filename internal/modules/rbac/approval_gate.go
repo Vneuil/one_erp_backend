@@ -68,6 +68,8 @@ var approvalRules = []approvalRule{
 	rule(http.MethodPost, `/api/v1/manufacturing/requisitions/`+idSeg+`/(acc-gudang|reject)`, "manufacturing"),
 	rule(http.MethodPost, `/api/v1/qc/sieving/cmt/`+idSeg+`/(approve|reject)`, "qc"),
 	rule(http.MethodPost, `/api/v1/qc/sieving/cmt/monthly/`+idSeg+`/(approve|reject)`, "qc"),
+	rule(http.MethodPost, `/api/v1/qc/inspections/`+idSeg+`/void`, "qa"),
+	rule(http.MethodPost, `/api/v1/qc/.+/verify-qa`, "qa"),
 	rule(http.MethodPost, `/api/v1/recruitment/candidates/`+idSeg+`/hire`, "recruitment"),
 }
 
@@ -136,6 +138,11 @@ func ApprovalGate(db *gorm.DB) fiber.Handler {
 			case nil:
 				perm = &p
 			case gorm.ErrRecordNotFound:
+				if parent, hasParent := moduleParentFallback[module]; hasParent {
+					if err2 := db.Where("role_id = ? AND module = ?", *user.RoleID, parent).First(&p).Error; err2 == nil {
+						perm = &p
+					}
+				}
 			default:
 				return errors.NewInternal(err, "Unable to verify your approval permission")
 			}

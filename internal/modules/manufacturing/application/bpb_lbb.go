@@ -53,16 +53,31 @@ func (uc *manufacturingUseCase) CreateRequisition(ctx context.Context, dto Creat
 	if fairtradeStatus == "" {
 		fairtradeStatus = "Fairtrade"
 	}
+	revCode := strings.TrimSpace(dto.RevisionCode)
+	if revCode == "" {
+		revCode = "00"
+	}
 
 	lines := make([]domain.MaterialRequisitionLine, 0, len(dto.Lines))
 	for _, l := range dto.Lines {
 		pkgUnit := l.PackageUnit
 		if pkgUnit == "" {
-			pkgUnit = "Sak"
+			pkgUnit = "Pcs"
 		}
 		uom := l.UoM
 		if uom == "" {
-			uom = "KG"
+			if strings.EqualFold(matCategory, "NVCO") {
+				uom = "Liter"
+			} else {
+				uom = "KG"
+			}
+		}
+		matCode := strings.TrimSpace(l.MaterialCode)
+		if matCode == "" {
+			matCode = strings.TrimSpace(l.ProductSKU)
+		}
+		if matCode == "" {
+			matCode = strings.TrimSpace(l.BatchNo)
 		}
 
 		line := domain.MaterialRequisitionLine{
@@ -70,6 +85,7 @@ func (uc *manufacturingUseCase) CreateRequisition(ctx context.Context, dto Creat
 			SBBEntryNo:            l.SBBEntryNo,
 			ProductID:             l.ProductID,
 			ProductSKU:            l.ProductSKU,
+			MaterialCode:          matCode,
 			ProductName:           l.ProductName,
 			BatchNo:               l.BatchNo,
 			SupplierName:          l.SupplierName,
@@ -164,6 +180,7 @@ func (uc *manufacturingUseCase) CreateRequisition(ctx context.Context, dto Creat
 	req := &domain.MaterialRequisition{
 		RequestNo:         reqNo,
 		DocumentCode:      docCode,
+		RevisionCode:      revCode,
 		RequisitionType:   dto.RequisitionType,
 		MaterialCategory:  matCategory,
 		FairtradeStatus:   fairtradeStatus,
@@ -250,6 +267,12 @@ func (uc *manufacturingUseCase) UpdateRequisition(ctx context.Context, id uuid.U
 		return nil, err
 	}
 
+	if dto.DocumentCode != "" {
+		req.DocumentCode = dto.DocumentCode
+	}
+	if dto.RevisionCode != "" {
+		req.RevisionCode = dto.RevisionCode
+	}
 	if dto.OrderNumber != "" {
 		req.OrderNumber = dto.OrderNumber
 	}
@@ -270,6 +293,55 @@ func (uc *manufacturingUseCase) UpdateRequisition(ctx context.Context, id uuid.U
 	}
 	if dto.Notes != "" {
 		req.Notes = dto.Notes
+	}
+	if dto.Lines != nil {
+		newLines := make([]domain.MaterialRequisitionLine, 0, len(dto.Lines))
+		for _, l := range dto.Lines {
+			pkgUnit := l.PackageUnit
+			if pkgUnit == "" {
+				pkgUnit = "Pcs"
+			}
+			uom := l.UoM
+			if uom == "" {
+				if strings.EqualFold(req.MaterialCategory, "NVCO") {
+					uom = "Liter"
+				} else {
+					uom = "KG"
+				}
+			}
+			matCode := strings.TrimSpace(l.MaterialCode)
+			if matCode == "" {
+				matCode = strings.TrimSpace(l.ProductSKU)
+			}
+			if matCode == "" {
+				matCode = strings.TrimSpace(l.BatchNo)
+			}
+			newLines = append(newLines, domain.MaterialRequisitionLine{
+				RawMaterialStockID:    l.RawMaterialStockID,
+				SBBEntryNo:            l.SBBEntryNo,
+				ProductID:             l.ProductID,
+				ProductSKU:            l.ProductSKU,
+				MaterialCode:          matCode,
+				ProductName:           l.ProductName,
+				BatchNo:               l.BatchNo,
+				SupplierName:          l.SupplierName,
+				ArrivalDateRef:        l.ArrivalDateRef,
+				RackLocation:          l.RackLocation,
+				PalletNo:              l.PalletNo,
+				MoistureContent:       l.MoistureContent,
+				QuantityRequested:     l.QuantityRequested,
+				QuantityIssued:        l.QuantityIssued,
+				QuantityUsed:          l.QuantityUsed,
+				QuantityReject:        l.QuantityReject,
+				QuantityReturned:      l.QuantityReturned,
+				PackageCountRequested: l.PackageCountRequested,
+				PackageCountIssued:    l.PackageCountIssued,
+				PackageUnit:           pkgUnit,
+				UoM:                   uom,
+				Notes:                 l.Notes,
+			})
+		}
+		req.Lines = newLines
 	}
 
 	if err := uc.repo.UpdateRequisition(ctx, req); err != nil {
@@ -304,7 +376,7 @@ func (uc *manufacturingUseCase) ApproveRequisitionByWarehouse(ctx context.Contex
 
 	approverName := strings.TrimSpace(dto.WarehouseApprovedBy)
 	if approverName == "" {
-		approverName = "Manager Gudang"
+		approverName = strings.TrimSpace(actor.DisplayNameFrom(ctx))
 	}
 	now := time.Now()
 
@@ -575,7 +647,7 @@ func (uc *manufacturingUseCase) RejectRequisition(ctx context.Context, id uuid.U
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// LBB (Laporan Permintaan Bahan Baku — GDG-013-LBB)
+// LBB (Laporan Permintaan Bahan Baku — GDG-007-LBB)
 // ─────────────────────────────────────────────────────────────────────────────
 
 func (uc *manufacturingUseCase) CreateLBBReport(ctx context.Context, dto CreateLBBReportDTO) (*domain.RawMaterialRequestReport, error) {
@@ -588,7 +660,7 @@ func (uc *manufacturingUseCase) CreateLBBReport(ctx context.Context, dto CreateL
 	if variant != "VCO" {
 		variant = "GSKN"
 	}
-	uom := "KG"
+	uom := "kg"
 	opRole := "Operator Ayak"
 	if variant == "VCO" {
 		uom = "L"
@@ -659,9 +731,18 @@ func (uc *manufacturingUseCase) CreateLBBReport(ctx context.Context, dto CreateL
 		}
 	}
 
+	docCode := strings.TrimSpace(dto.DocumentCode)
+	if docCode == "" || docCode == "GDG-013-LBB" {
+		docCode = "GDG-007-LBB"
+	}
+	revCode := strings.TrimSpace(dto.RevisionCode)
+	if revCode == "" {
+		revCode = "00"
+	}
 	rep := &domain.RawMaterialRequestReport{
 		ReportNo:          reportNo,
-		DocumentCode:      "GDG-013-LBB",
+		DocumentCode:      docCode,
+		RevisionCode:      revCode,
 		RequisitionID:     dto.RequisitionID,
 		RequisitionLineID: dto.RequisitionLineID,
 		BPBNo:             bpbNo,
@@ -755,8 +836,36 @@ func (uc *manufacturingUseCase) UpdateLBBReport(ctx context.Context, id uuid.UUI
 		return nil, err
 	}
 
+	if dto.DocumentCode != "" && dto.DocumentCode != "GDG-013-LBB" {
+		rep.DocumentCode = dto.DocumentCode
+	} else if rep.DocumentCode == "" || rep.DocumentCode == "GDG-013-LBB" {
+		rep.DocumentCode = "GDG-007-LBB"
+	}
+	if dto.RevisionCode != "" {
+		rep.RevisionCode = dto.RevisionCode
+	} else if rep.RevisionCode == "" {
+		rep.RevisionCode = "00"
+	}
 	if dto.ReportDate != "" {
 		rep.ReportDate = dto.ReportDate
+	}
+	if dto.VariantType != "" {
+		v := strings.ToUpper(strings.TrimSpace(dto.VariantType))
+		if v == "VCO" || v == "GSKN" {
+			rep.VariantType = v
+		}
+	}
+	if dto.FairtradeStatus != "" {
+		rep.FairtradeStatus = dto.FairtradeStatus
+	}
+	if dto.MaterialCode != "" {
+		rep.MaterialCode = dto.MaterialCode
+	}
+	if dto.ProductName != "" {
+		rep.ProductName = dto.ProductName
+	}
+	if dto.SupplierName != "" {
+		rep.SupplierName = dto.SupplierName
 	}
 	if dto.CustomerName != "" {
 		rep.CustomerName = dto.CustomerName
@@ -766,6 +875,9 @@ func (uc *manufacturingUseCase) UpdateLBBReport(ctx context.Context, id uuid.UUI
 	}
 	if dto.MeshSize != "" {
 		rep.MeshSize = dto.MeshSize
+	}
+	if dto.UoM != "" {
+		rep.UoM = dto.UoM
 	}
 	if dto.OperatorRole != "" {
 		rep.OperatorRole = dto.OperatorRole

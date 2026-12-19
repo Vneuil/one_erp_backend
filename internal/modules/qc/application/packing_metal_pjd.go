@@ -24,7 +24,15 @@ func (uc *qcUseCase) CreateNeedleLog(ctx context.Context, dto CreateNeedleLogDTO
 	if strings.TrimSpace(dto.SewingMachineNo) == "" {
 		return nil, apperrors.NewBadRequest("Nomor mesin jahit wajib diisi")
 	}
-	if strings.TrimSpace(dto.PICResponsible) == "" || strings.TrimSpace(dto.PICName) == "" {
+	dto.PICResponsible = strings.TrimSpace(dto.PICResponsible)
+	dto.PICName = strings.TrimSpace(dto.PICName)
+	if dto.PICResponsible == "" {
+		dto.PICResponsible = dto.PICName
+	}
+	if dto.PICName == "" {
+		dto.PICName = dto.PICResponsible
+	}
+	if dto.PICResponsible == "" || dto.PICName == "" {
 		return nil, apperrors.NewBadRequest("PIC penanggung jawab dan pemeriksa wajib diisi")
 	}
 
@@ -61,10 +69,21 @@ func (uc *qcUseCase) CreateNeedleLog(ctx context.Context, dto CreateNeedleLogDTO
 		overallStatus = "hazard_alert"
 	}
 
+	docCode := strings.TrimSpace(dto.DocumentCode)
+	if docCode == "" {
+		docCode = "QC-011-MNJ"
+	}
+	revCode := strings.TrimSpace(dto.RevisionCode)
+	if revCode == "" {
+		revCode = "01"
+	}
+
 	log := &domain.NeedleMonitoringLog{
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
-		RevisionCode:      "01",
+		DocumentCode:      docCode,
+		RevisionCode:      revCode,
+		FairtradeStatus:   strings.TrimSpace(dto.FairtradeStatus),
 		CheckMonth:        month,
 		CheckDate:         dto.CheckDate,
 		SewingMachineNo:   strings.TrimSpace(dto.SewingMachineNo),
@@ -115,6 +134,17 @@ func (uc *qcUseCase) UpdateNeedleLog(ctx context.Context, id uuid.UUID, dto Upda
 		return nil, err
 	}
 
+	if dto.DocumentCode != "" {
+		log.DocumentCode = strings.TrimSpace(dto.DocumentCode)
+	} else if log.DocumentCode == "" || log.DocumentCode == "QC-039-MNG" {
+		log.DocumentCode = "QC-011-MNJ"
+	}
+	if dto.RevisionCode != "" {
+		log.RevisionCode = strings.TrimSpace(dto.RevisionCode)
+	}
+	if dto.FairtradeStatus != "" {
+		log.FairtradeStatus = strings.TrimSpace(dto.FairtradeStatus)
+	}
 	if dto.CheckDate != "" {
 		log.CheckDate = dto.CheckDate
 	}
@@ -200,7 +230,15 @@ func (uc *qcUseCase) CreateScissorLog(ctx context.Context, dto CreateScissorLogD
 	if strings.TrimSpace(dto.CheckDate) == "" {
 		return nil, apperrors.NewBadRequest("Tanggal pemeriksaan wajib diisi")
 	}
-	if strings.TrimSpace(dto.PICResponsible) == "" || strings.TrimSpace(dto.PICName) == "" {
+	dto.PICResponsible = strings.TrimSpace(dto.PICResponsible)
+	dto.PICName = strings.TrimSpace(dto.PICName)
+	if dto.PICResponsible == "" {
+		dto.PICResponsible = dto.PICName
+	}
+	if dto.PICName == "" {
+		dto.PICName = dto.PICResponsible
+	}
+	if dto.PICResponsible == "" || dto.PICName == "" {
 		return nil, apperrors.NewBadRequest("PIC penanggung jawab dan pemeriksa wajib diisi")
 	}
 
@@ -209,10 +247,7 @@ func (uc *qcUseCase) CreateScissorLog(ctx context.Context, dto CreateScissorLogD
 		month = dto.CheckDate[:7]
 	}
 
-	loc := dto.Location
-	if loc == "" {
-		loc = "Ruang Packing"
-	}
+	loc := strings.TrimSpace(dto.Location)
 
 	initCond := dto.InitialCondition
 	if initCond == "" {
@@ -243,10 +278,21 @@ func (uc *qcUseCase) CreateScissorLog(ctx context.Context, dto CreateScissorLogD
 		return nil, apperrors.NewInternal(err, "Gagal membuat nomor dokumen MNG")
 	}
 
+	docCode := strings.TrimSpace(dto.DocumentCode)
+	if docCode == "" {
+		docCode = "QC-039-MNG"
+	}
+	revCode := strings.TrimSpace(dto.RevisionCode)
+	if revCode == "" {
+		revCode = "00"
+	}
+
 	log := &domain.ScissorMonitoringLog{
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
-		RevisionCode:     "01",
+		DocumentCode:     docCode,
+		RevisionCode:     revCode,
+		FairtradeStatus:  strings.TrimSpace(dto.FairtradeStatus),
 		CheckMonth:       month,
 		CheckDate:        dto.CheckDate,
 		Location:         loc,
@@ -297,6 +343,15 @@ func (uc *qcUseCase) UpdateScissorLog(ctx context.Context, id uuid.UUID, dto Upd
 		return nil, err
 	}
 
+	if dto.DocumentCode != "" {
+		log.DocumentCode = strings.TrimSpace(dto.DocumentCode)
+	}
+	if dto.RevisionCode != "" {
+		log.RevisionCode = strings.TrimSpace(dto.RevisionCode)
+	}
+	if dto.FairtradeStatus != "" {
+		log.FairtradeStatus = strings.TrimSpace(dto.FairtradeStatus)
+	}
 	if dto.CheckDate != "" {
 		log.CheckDate = dto.CheckDate
 	}
@@ -392,14 +447,8 @@ func (uc *qcUseCase) CreateMetalCleaningLog(ctx context.Context, dto CreateMetal
 		month = dto.CheckDate[:7]
 	}
 
-	machineNo := dto.MachineNo
-	if machineNo == "" {
-		machineNo = "MD-01"
-	}
-	loc := dto.Location
-	if loc == "" {
-		loc = "Ruang Packing"
-	}
+	machineNo := strings.TrimSpace(dto.MachineNo)
+	loc := strings.TrimSpace(dto.Location)
 	cleaningType := dto.CleaningType
 	if cleaningType == "" {
 		cleaningType = "pre_operational"
@@ -434,6 +483,15 @@ func (uc *qcUseCase) CreateMetalCleaningLog(ctx context.Context, dto CreateMetal
 		return nil, apperrors.NewInternal(err, "Gagal membuat nomor dokumen CPP")
 	}
 
+	qaBy := strings.TrimSpace(dto.QAVerifiedBy)
+	qcInsp := strings.TrimSpace(dto.QCInspectorName)
+	if qaBy == "" && qcInsp != "" {
+		qaBy = qcInsp
+	}
+	if qcInsp == "" && qaBy != "" {
+		qcInsp = qaBy
+	}
+
 	log := &domain.MetalDetectorCleaningLog{
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
@@ -450,12 +508,13 @@ func (uc *qcUseCase) CreateMetalCleaningLog(ctx context.Context, dto CreateMetal
 		EndTime:              dto.EndTime,
 		TotalHours:           totalHours,
 		OperatorName:         strings.TrimSpace(dto.OperatorName),
-		QCInspectorName:      strings.TrimSpace(dto.QCInspectorName),
+		QCInspectorName:      qcInsp,
 		OverallStatus:        overallStatus,
 		Notes:                dto.Notes,
 
 		DocumentCode:      cppDocumentCode,
 		RevisionCode:      cppRevisionCode,
+		FairtradeStatus:   strings.TrimSpace(dto.FairtradeStatus),
 		EquipmentName:     normalizeCPPEquipment(dto.EquipmentName),
 		ProductName:       strings.TrimSpace(dto.ProductName),
 		BatchNo:           strings.TrimSpace(dto.BatchNo),
@@ -466,6 +525,7 @@ func (uc *qcUseCase) CreateMetalCleaningLog(ctx context.Context, dto CreateMetal
 		CorrectiveAction:  strings.TrimSpace(dto.CorrectiveAction),
 		CleaningStartTime: strings.TrimSpace(dto.CleaningStartTime),
 		CleaningEndTime:   strings.TrimSpace(dto.CleaningEndTime),
+		QAVerifiedBy:      qaBy,
 		QAVerifiedDate:    strings.TrimSpace(dto.QAVerifiedDate),
 	}
 
@@ -555,6 +615,7 @@ func (uc *qcUseCase) UpdateMetalCleaningLog(ctx context.Context, id uuid.UUID, d
 	if dto.EquipmentName != nil {
 		log.EquipmentName = normalizeCPPEquipment(*dto.EquipmentName)
 	}
+	setStr(&log.FairtradeStatus, dto.FairtradeStatus)
 	setStr(&log.ProductName, dto.ProductName)
 	setStr(&log.BatchNo, dto.BatchNo)
 	setStr(&log.CustomerName, dto.CustomerName)
@@ -564,6 +625,12 @@ func (uc *qcUseCase) UpdateMetalCleaningLog(ctx context.Context, id uuid.UUID, d
 	setStr(&log.CorrectiveAction, dto.CorrectiveAction)
 	setStr(&log.CleaningStartTime, dto.CleaningStartTime)
 	setStr(&log.CleaningEndTime, dto.CleaningEndTime)
+	if dto.QAVerifiedBy != nil {
+		setStr(&log.QAVerifiedBy, dto.QAVerifiedBy)
+		log.QCInspectorName = log.QAVerifiedBy
+	} else if dto.QCInspectorName != "" {
+		log.QAVerifiedBy = strings.TrimSpace(dto.QCInspectorName)
+	}
 	setStr(&log.QAVerifiedDate, dto.QAVerifiedDate)
 	if log.DocumentCode == "" {
 		log.DocumentCode = cppDocumentCode
@@ -628,20 +695,17 @@ func (uc *qcUseCase) CreateMetalVerificationLog(ctx context.Context, dto CreateM
 		productType = "gula_cair"
 	}
 
-	loc := dto.Location
-	if loc == "" {
-		if isLiquidSugar {
-			loc = "Gula Cair"
-		} else {
-			loc = "Ruang Packing"
-		}
+	loc := strings.TrimSpace(dto.Location)
+	if loc == "" && isLiquidSugar {
+		loc = "Gula Cair"
 	}
-	pkgCat := dto.PackageCategory
+	pkgCat := strings.TrimSpace(dto.PackageCategory)
+	cutoff, _ := uc.getNumericParam(ctx, "VMD_WEIGHT_CUTOFF", 12.5)
 	if pkgCat == "" {
 		if isLiquidSugar {
 			pkgCat = "Gula Cair"
 		} else {
-			pkgCat = "<= 12.5 kg"
+			pkgCat = fmt.Sprintf("<= %.4g kg", cutoff)
 		}
 	}
 	round := dto.MonitoringRound
@@ -649,38 +713,79 @@ func (uc *qcUseCase) CreateMetalVerificationLog(ctx context.Context, dto CreateM
 		round = 1
 	}
 
-	// Test Piece Default Specs based on product type & package weight category
+	// Test Piece Default Specs from QC Parameters based on product type & package weight category
 	feSize := dto.FeTestPieceSize
 	nonFeSize := dto.NonFeTestPieceSize
 	ssSize := dto.SSTestPieceSize
 
 	if isLiquidSugar {
+		feVal, feUnit := uc.getNumericParam(ctx, "VMD_CAIR_FE", 1.5)
+		nonFeVal, nonFeUnit := uc.getNumericParam(ctx, "VMD_CAIR_NONFE", 1.5)
+		ssVal, ssUnit := uc.getNumericParam(ctx, "VMD_CAIR_SS", 2.5)
+		if feUnit == "" {
+			feUnit = "mm"
+		}
+		if nonFeUnit == "" {
+			nonFeUnit = "mm"
+		}
+		if ssUnit == "" {
+			ssUnit = "mm"
+		}
 		if feSize == "" {
-			feSize = "Fe >= 1.5mm"
+			feSize = fmt.Sprintf("Fe >= %.4g%s", feVal, feUnit)
 		}
 		if nonFeSize == "" {
-			nonFeSize = "Non-Fe >= 1.5mm"
+			nonFeSize = fmt.Sprintf("Non-Fe >= %.4g%s", nonFeVal, nonFeUnit)
 		}
 		if ssSize == "" {
-			ssSize = "SS >= 2.5mm"
+			ssSize = fmt.Sprintf("SS >= %.4g%s", ssVal, ssUnit)
 		}
 	} else {
-		if feSize == "" {
-			if pkgCat == "> 12.5 kg" {
-				feSize = "Fe >= 2.5mm"
-			} else {
-				feSize = "Fe >= 2.0mm"
+		isLarge := strings.Contains(pkgCat, ">")
+		if isLarge {
+			feVal, feUnit := uc.getNumericParam(ctx, "VMD_SEMUT_LARGE_FE", 2.5)
+			nonFeVal, nonFeUnit := uc.getNumericParam(ctx, "VMD_SEMUT_LARGE_NONFE", 3.0)
+			ssVal, ssUnit := uc.getNumericParam(ctx, "VMD_SEMUT_LARGE_SS", 3.5)
+			if feUnit == "" {
+				feUnit = "mm"
 			}
-		}
-		if nonFeSize == "" {
-			if pkgCat == "> 12.5 kg" {
-				nonFeSize = "Non-Fe >= 3.0mm"
-			} else {
-				nonFeSize = "Non-Fe >= 2.0mm"
+			if nonFeUnit == "" {
+				nonFeUnit = "mm"
 			}
-		}
-		if ssSize == "" {
-			ssSize = "SS >= 3.5mm"
+			if ssUnit == "" {
+				ssUnit = "mm"
+			}
+			if feSize == "" {
+				feSize = fmt.Sprintf("Fe >= %.4g%s", feVal, feUnit)
+			}
+			if nonFeSize == "" {
+				nonFeSize = fmt.Sprintf("Non-Fe >= %.4g%s", nonFeVal, nonFeUnit)
+			}
+			if ssSize == "" {
+				ssSize = fmt.Sprintf("SS >= %.4g%s", ssVal, ssUnit)
+			}
+		} else {
+			feVal, feUnit := uc.getNumericParam(ctx, "VMD_SEMUT_SMALL_FE", 2.0)
+			nonFeVal, nonFeUnit := uc.getNumericParam(ctx, "VMD_SEMUT_SMALL_NONFE", 2.0)
+			ssVal, ssUnit := uc.getNumericParam(ctx, "VMD_SEMUT_SMALL_SS", 3.5)
+			if feUnit == "" {
+				feUnit = "mm"
+			}
+			if nonFeUnit == "" {
+				nonFeUnit = "mm"
+			}
+			if ssUnit == "" {
+				ssUnit = "mm"
+			}
+			if feSize == "" {
+				feSize = fmt.Sprintf("Fe >= %.4g%s", feVal, feUnit)
+			}
+			if nonFeSize == "" {
+				nonFeSize = fmt.Sprintf("Non-Fe >= %.4g%s", nonFeVal, nonFeUnit)
+			}
+			if ssSize == "" {
+				ssSize = fmt.Sprintf("SS >= %.4g%s", ssVal, ssUnit)
+			}
 		}
 	}
 
@@ -728,15 +833,24 @@ func (uc *qcUseCase) CreateMetalVerificationLog(ctx context.Context, dto CreateM
 		return nil, apperrors.NewInternal(err, "Gagal membuat nomor dokumen VMD")
 	}
 
-	revCode := "03"
-	if isLiquidSugar {
-		revCode = "01"
+	docCode := strings.TrimSpace(dto.DocumentCode)
+	if docCode == "" {
+		docCode = "QC-017-VMD"
+	}
+	revCode := strings.TrimSpace(dto.RevisionCode)
+	if revCode == "" {
+		revCode = "03"
+		if isLiquidSugar {
+			revCode = "01"
+		}
 	}
 
 	log := &domain.MetalDetectorVerificationLog{
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
+		DocumentCode:         docCode,
 		RevisionCode:         revCode,
+		FairtradeStatus:      strings.TrimSpace(dto.FairtradeStatus),
 		CheckMonth:           month,
 		CheckDate:            dto.CheckDate,
 		ProductType:          productType,
@@ -761,6 +875,8 @@ func (uc *qcUseCase) CreateMetalVerificationLog(ctx context.Context, dto CreateM
 		CorrectiveAction:     dto.CorrectiveAction,
 		PICName:              strings.TrimSpace(dto.PICName),
 		QCVerifierName:       strings.TrimSpace(dto.QCVerifierName),
+		QAVerifiedBy:         strings.TrimSpace(dto.QAVerifiedBy),
+		QAVerifiedDate:       strings.TrimSpace(dto.QAVerifiedDate),
 		OverallStatus:        overallStatus,
 		Notes:                dto.Notes,
 	}
@@ -826,6 +942,14 @@ func (uc *qcUseCase) UpdateMetalVerificationLog(ctx context.Context, id uuid.UUI
 		return nil, err
 	}
 
+	if dto.DocumentCode != "" {
+		log.DocumentCode = strings.TrimSpace(dto.DocumentCode)
+	} else if log.DocumentCode == "" {
+		log.DocumentCode = "QC-017-VMD"
+	}
+	if dto.FairtradeStatus != "" {
+		log.FairtradeStatus = strings.TrimSpace(dto.FairtradeStatus)
+	}
 	if dto.CheckDate != "" {
 		log.CheckDate = dto.CheckDate
 	}
@@ -833,7 +957,17 @@ func (uc *qcUseCase) UpdateMetalVerificationLog(ctx context.Context, id uuid.UUI
 		log.CheckMonth = dto.CheckMonth
 	}
 	if dto.ProductType != "" {
-		log.ProductType = dto.ProductType
+		pt := strings.TrimSpace(dto.ProductType)
+		if strings.EqualFold(pt, "gula_cair") {
+			log.ProductType = "gula_cair"
+			log.RevisionCode = "01"
+		} else {
+			log.ProductType = pt
+			log.RevisionCode = "03"
+		}
+	}
+	if dto.RevisionCode != "" {
+		log.RevisionCode = strings.TrimSpace(dto.RevisionCode)
 	}
 	if dto.Location != "" {
 		log.Location = dto.Location
@@ -903,6 +1037,12 @@ func (uc *qcUseCase) UpdateMetalVerificationLog(ctx context.Context, id uuid.UUI
 	if dto.QCVerifierName != "" {
 		log.QCVerifierName = dto.QCVerifierName
 	}
+	if dto.QAVerifiedBy != "" {
+		log.QAVerifiedBy = strings.TrimSpace(dto.QAVerifiedBy)
+	}
+	if dto.QAVerifiedDate != "" {
+		log.QAVerifiedDate = strings.TrimSpace(dto.QAVerifiedDate)
+	}
 	if dto.Notes != "" {
 		log.Notes = dto.Notes
 	}
@@ -956,18 +1096,9 @@ func (uc *qcUseCase) CreateFinishedGoodsLog(ctx context.Context, dto CreateFinis
 	if secPack == "" {
 		secPack = "Baik"
 	}
-	shape := dto.AppearanceShape
-	if shape == "" {
-		shape = "Serbuk/Butiran Kristal Homogen"
-	}
-	aroma := dto.Aroma
-	if aroma == "" {
-		aroma = "Khas Nira Gula Kelapa"
-	}
-	taste := dto.Taste
-	if taste == "" {
-		taste = "Manis Khas Alami"
-	}
+	shape := strings.TrimSpace(dto.AppearanceShape)
+	aroma := strings.TrimSpace(dto.Aroma)
+	taste := strings.TrimSpace(dto.Taste)
 
 	colorScore := dto.ColorScore
 	if colorScore <= 0 || colorScore > 3 {
@@ -990,7 +1121,8 @@ func (uc *qcUseCase) CreateFinishedGoodsLog(ctx context.Context, dto CreateFinis
 		isFreeForeign = *dto.IsFreeForeignMatter
 	}
 
-	isMoistureOk := (dto.MoistureContent <= 2.0 && dto.MoistureContent > 0)
+	maxMoisture, _ := uc.getNumericParam(ctx, "CEK_AIR", 2.0)
+	isMoistureOk := (dto.MoistureContent <= maxMoisture && dto.MoistureContent > 0)
 	decision := dto.InspectionDecision
 	if decision == "" {
 		if !isFreeForeign || !isMoistureOk || !strings.EqualFold(primaryPack, "Baik") {
@@ -1005,10 +1137,23 @@ func (uc *qcUseCase) CreateFinishedGoodsLog(ctx context.Context, dto CreateFinis
 		return nil, apperrors.NewInternal(err, "Gagal membuat nomor dokumen PJD")
 	}
 
+	docCode := strings.TrimSpace(dto.DocumentCode)
+	if docCode == "" {
+		docCode = "QC-004-PJD"
+	}
+	revCode := strings.TrimSpace(dto.RevisionCode)
+	if revCode == "" {
+		revCode = "04"
+	}
+	ftStatus := strings.TrimSpace(dto.FairtradeStatus)
+
 	log := &domain.FinishedGoodsInspectionLog{
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
-		RevisionCode:        "05",
+		DocumentCode:        docCode,
+		RevisionCode:        revCode,
+		FairtradeStatus:     ftStatus,
+		Certifications:      dto.Certifications,
 		CheckMonth:          month,
 		CheckDate:           dto.CheckDate,
 		ProductName:         strings.TrimSpace(dto.ProductName),
@@ -1032,6 +1177,7 @@ func (uc *qcUseCase) CreateFinishedGoodsLog(ctx context.Context, dto CreateFinis
 		Notes:               dto.Notes,
 		QCPersonnelName:     strings.TrimSpace(dto.QCPersonnelName),
 		QAVerifiedBy:        strings.TrimSpace(dto.QAVerifiedBy),
+		QAVerifiedDate:      strings.TrimSpace(dto.QAVerifiedDate),
 	}
 
 	if err := uc.repo.CreateFinishedGoodsLog(ctx, log); err != nil {
@@ -1041,7 +1187,7 @@ func (uc *qcUseCase) CreateFinishedGoodsLog(ctx context.Context, dto CreateFinis
 	if log.InspectionDecision == "ditolak" || !log.IsMoistureStandard {
 		defect := "PJD Ditolak: "
 		if !log.IsMoistureStandard {
-			defect += fmt.Sprintf("Kadar air %.2f%% > 2.0%%; ", log.MoistureContent)
+			defect += fmt.Sprintf("Kadar air %.2f%% > %.2f%%; ", log.MoistureContent, maxMoisture)
 		}
 		if !log.IsFreeForeignMatter {
 			defect += "Terdeteksi benda asing (" + log.ForeignMatterNotes + "); "
@@ -1101,6 +1247,20 @@ func (uc *qcUseCase) UpdateFinishedGoodsLog(ctx context.Context, id uuid.UUID, d
 		return nil, err
 	}
 
+	if dto.DocumentCode != "" {
+		log.DocumentCode = strings.TrimSpace(dto.DocumentCode)
+	} else if log.DocumentCode == "" {
+		log.DocumentCode = "QC-004-PJD"
+	}
+	if dto.RevisionCode != "" {
+		log.RevisionCode = dto.RevisionCode
+	}
+	if dto.FairtradeStatus != "" {
+		log.FairtradeStatus = dto.FairtradeStatus
+	}
+	if dto.Certifications != "" {
+		log.Certifications = dto.Certifications
+	}
 	if dto.CheckDate != "" {
 		log.CheckDate = dto.CheckDate
 	}
@@ -1162,7 +1322,8 @@ func (uc *qcUseCase) UpdateFinishedGoodsLog(ctx context.Context, id uuid.UUID, d
 	}
 	if dto.MoistureContent != nil {
 		log.MoistureContent = *dto.MoistureContent
-		log.IsMoistureStandard = (log.MoistureContent <= 2.0 && log.MoistureContent > 0)
+		maxMoisture, _ := uc.getNumericParam(ctx, "CEK_AIR", 2.0)
+		log.IsMoistureStandard = (log.MoistureContent <= maxMoisture && log.MoistureContent > 0)
 	}
 	if dto.InspectionDecision != "" {
 		log.InspectionDecision = dto.InspectionDecision
@@ -1175,6 +1336,9 @@ func (uc *qcUseCase) UpdateFinishedGoodsLog(ctx context.Context, id uuid.UUID, d
 	}
 	if dto.QAVerifiedBy != "" {
 		log.QAVerifiedBy = dto.QAVerifiedBy
+	}
+	if dto.QAVerifiedDate != "" {
+		log.QAVerifiedDate = strings.TrimSpace(dto.QAVerifiedDate)
 	}
 
 	if err := uc.repo.UpdateFinishedGoodsLog(ctx, log); err != nil {

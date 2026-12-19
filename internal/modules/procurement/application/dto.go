@@ -119,9 +119,10 @@ type CreatePurchaseOrderDTO struct {
 	OrderDate         string     `json:"orderDate"`
 	ExpectedDate      string     `json:"expectedDate"`
 	RequestedBy       string     `json:"requestedBy"`
-	FreightScheme     string     `json:"freightScheme"` // franco | loco
-	FreightCost       float64    `json:"freightCost"`
-	QualityNotes      string     `json:"qualityNotes"`
+	FreightScheme      string                 `json:"freightScheme"` // franco | loco
+	FreightCost        float64                `json:"freightCost"`
+	QualityNotes       string                 `json:"qualityNotes"`
+	RequiredCertScheme string                 `json:"requiredCertScheme,omitempty"`
 	// Currency is the code TotalAmount is denominated in. Empty/IDR (the
 	// base currency) skips conversion entirely - see application/usecase.go
 	// CreatePurchaseOrder.
@@ -222,6 +223,22 @@ func ToPurchaseOrderResponseList(items []domain.PurchaseOrder) []PurchaseOrderRe
 	return result
 }
 
+// MaskPurchaseOrderPrices zeroes unit and total pricing fields on a PO response
+// when the actor does not hold permission to view prices.
+func MaskPurchaseOrderPrices(po *PurchaseOrderResponseDTO) {
+	if po == nil {
+		return
+	}
+	po.TotalAmount = 0
+	po.BaseAmount = 0
+	po.VATAmount = 0
+	po.FreightCost = 0
+	for i := range po.Lines {
+		po.Lines[i].UnitPrice = 0
+		po.Lines[i].Subtotal = 0
+	}
+}
+
 // Goods receipts
 
 type GoodsReceiptLineDTO struct {
@@ -267,9 +284,12 @@ type CreateGoodsReceiptDTO struct {
 	ReceivedDate     string                `json:"receivedDate"`
 	WarehouseID      *uuid.UUID            `json:"warehouseId,omitempty"`
 	DeliveryNoteNo   string                `json:"deliveryNoteNo,omitempty"`
+	SuratJalanQty    float64               `json:"suratJalanQty,omitempty"`
+	SuratJalanMatch  string                `json:"suratJalanMatch,omitempty"`
 	SugarCondition   string                `json:"sugarCondition,omitempty"`
 	PackageCondition string                `json:"packageCondition,omitempty"`
 	PlasticTare      float64               `json:"plasticTare,omitempty"`
+	RevisionCode     string                `json:"revisionCode,omitempty"`
 	Notes            string                `json:"notes,omitempty"`
 	Lines            []GoodsReceiptLineDTO `json:"lines"`
 	// ReceivedBy is set by the handler from the authenticated caller, never
@@ -278,9 +298,22 @@ type CreateGoodsReceiptDTO struct {
 	ReceivedBy string `json:"-"`
 }
 
+type UpdateGoodsReceiptDTO struct {
+	ReceivedDate     *string  `json:"receivedDate,omitempty"`
+	DeliveryNoteNo   *string  `json:"deliveryNoteNo,omitempty"`
+	SuratJalanQty    *float64 `json:"suratJalanQty,omitempty"`
+	SuratJalanMatch  *string  `json:"suratJalanMatch,omitempty"`
+	SugarCondition   *string  `json:"sugarCondition,omitempty"`
+	PackageCondition *string  `json:"packageCondition,omitempty"`
+	PlasticTare      *float64 `json:"plasticTare,omitempty"`
+	Notes            *string  `json:"notes,omitempty"`
+}
+
 type GoodsReceiptLineResponseDTO struct {
 	ID                       uuid.UUID             `json:"id"`
 	ProductID                uuid.UUID             `json:"productId"`
+	ProductCode              string                `json:"productCode,omitempty"`
+	ProductName              string                `json:"productName,omitempty"`
 	QuantityReceived         float64               `json:"quantityReceived"`
 	QuantityOrderedReference float64               `json:"quantityOrderedReference"`
 	WeightGross              *float64              `json:"weightGross,omitempty"`
@@ -299,12 +332,15 @@ type GoodsReceiptResponseDTO struct {
 	ID               uuid.UUID                     `json:"id"`
 	ReceiptNo        string                        `json:"receiptNo"`
 	DocumentCode     string                        `json:"documentCode"`
+	RevisionCode     string                        `json:"revisionCode"`
 	PurchaseOrderID  uuid.UUID                     `json:"purchaseOrderId"`
 	ReceivedDate     string                        `json:"receivedDate"`
 	WarehouseID      *uuid.UUID                    `json:"warehouseId,omitempty"`
 	ReceivedBy       string                        `json:"receivedBy"`
 	Status           string                        `json:"status"`
 	DeliveryNoteNo   string                        `json:"deliveryNoteNo,omitempty"`
+	SuratJalanQty    float64                       `json:"suratJalanQty,omitempty"`
+	SuratJalanMatch  string                        `json:"suratJalanMatch,omitempty"`
 	SugarCondition   string                        `json:"sugarCondition,omitempty"`
 	PackageCondition string                        `json:"packageCondition,omitempty"`
 	PlasticTare      float64                       `json:"plasticTare,omitempty"`
@@ -344,10 +380,19 @@ func ToGoodsReceiptResponse(gr *domain.GoodsReceipt) *GoodsReceiptResponseDTO {
 			BagEntries:               bagEntries,
 		}
 	}
+	rev := gr.RevisionCode
+	if rev == "" {
+		rev = "00"
+	}
+	docCode := gr.DocumentCode
+	if docCode == "" || docCode == "GD-007-LBM" {
+		docCode = "GDG-001-LBM"
+	}
 	return &GoodsReceiptResponseDTO{
-		ID: gr.ID, ReceiptNo: gr.ReceiptNo, DocumentCode: gr.DocumentCode, PurchaseOrderID: gr.PurchaseOrderID, ReceivedDate: gr.ReceivedDate,
+		ID: gr.ID, ReceiptNo: gr.ReceiptNo, DocumentCode: docCode, RevisionCode: rev, PurchaseOrderID: gr.PurchaseOrderID, ReceivedDate: gr.ReceivedDate,
 		WarehouseID: gr.WarehouseID, ReceivedBy: gr.ReceivedBy, Status: gr.Status,
-		DeliveryNoteNo: gr.DeliveryNoteNo, SugarCondition: gr.SugarCondition, PackageCondition: gr.PackageCondition,
+		DeliveryNoteNo: gr.DeliveryNoteNo, SuratJalanQty: gr.SuratJalanQty, SuratJalanMatch: gr.SuratJalanMatch,
+		SugarCondition: gr.SugarCondition, PackageCondition: gr.PackageCondition,
 		PlasticTare: gr.PlasticTare, Notes: gr.Notes, Lines: lines, CreatedAt: gr.CreatedAt,
 	}
 }

@@ -116,3 +116,41 @@ func TestCertificateStatusTransitions(t *testing.T) {
 		t.Fatal("unknown action must fail")
 	}
 }
+
+func TestCertificateGetByIDAndAttachmentUpdate(t *testing.T) {
+	repo := newFakeCertRepo()
+	uc := NewCertificateUseCase(repo)
+	ctx := context.Background()
+
+	if _, err := uc.GetByID(ctx, uuid.New()); err == nil {
+		t.Fatal("expected not found error for unknown ID")
+	}
+
+	created, err := uc.Create(ctx, CreateCertificateDTO{
+		SupplierID: uuid.New(),
+		Scheme:     "Organic EU",
+		Number:     "CU-820674",
+		ValidUntil: "2099-01-01",
+	})
+	if err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+
+	key := "tenants/t1/supplier-certificates/cert.pdf"
+	name := "cert.pdf"
+	updated, err := uc.Update(ctx, created.ID, UpdateCertificateDTO{
+		Attachment:     &key,
+		AttachmentName: &name,
+	})
+	if err != nil {
+		t.Fatalf("update failed: %v", err)
+	}
+	if updated.Attachment != key || updated.AttachmentName != name {
+		t.Fatalf("unexpected attachment fields: %+v", updated)
+	}
+
+	got, err := uc.GetByID(ctx, created.ID)
+	if err != nil || got.Attachment != key || got.AttachmentName != name {
+		t.Fatalf("GetByID mismatch: got=%+v err=%v", got, err)
+	}
+}

@@ -232,9 +232,10 @@ type Invoice struct {
 	// SalesOrderID optionally links this invoice back to the Sales Order it
 	// was billed against. Nil for invoices that predate this field or that
 	// were never tied to a specific order - both remain fully valid.
-	SalesOrderID  *uuid.UUID `gorm:"type:uuid;index" json:"salesOrderId,omitempty"`
-	BankAccountID *uuid.UUID `gorm:"type:uuid;index" json:"bankAccountId,omitempty"`
-	Notes         string     `gorm:"type:text" json:"notes,omitempty"`
+	SalesOrderID    *uuid.UUID `gorm:"type:uuid;index" json:"salesOrderId,omitempty"`
+	BankAccountID   *uuid.UUID `gorm:"type:uuid;index" json:"bankAccountId,omitempty"`
+	ShippingCourier string     `gorm:"type:varchar(150)" json:"shippingCourier,omitempty"`
+	Notes           string     `gorm:"type:text" json:"notes,omitempty"`
 }
 
 func (Invoice) TableName() string {
@@ -300,6 +301,7 @@ type DeliveryLine struct {
 	types.BaseEntity
 	DeliveryID uuid.UUID `gorm:"type:uuid;not null;index" json:"deliveryId"`
 	ProductID  uuid.UUID `gorm:"type:uuid;not null;index" json:"productId"`
+	BatchNo    string    `gorm:"type:varchar(100);index" json:"batchNo,omitempty"`
 	Quantity   float64   `gorm:"type:decimal(15,2);not null" json:"quantity"`
 }
 

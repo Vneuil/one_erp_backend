@@ -40,6 +40,8 @@ func TestApprovalModuleFor(t *testing.T) {
 		{http.MethodPost, "/api/v1/qc/sieving/cmt/" + id + "/reject", "qc"},
 		{http.MethodPost, "/api/v1/qc/sieving/cmt/monthly/" + id + "/approve", "qc"},
 		{http.MethodPost, "/api/v1/qc/sieving/cmt/monthly/" + id + "/reject", "qc"},
+		{http.MethodPost, "/api/v1/qc/inspections/" + id + "/void", "qa"},
+		{http.MethodPost, "/api/v1/qc/cph/" + id + "/verify-qa", "qa"},
 		{http.MethodPost, "/api/v1/recruitment/candidates/" + id + "/hire", "recruitment"},
 		{http.MethodPost, "/api/v1/leaves/" + id + "/approve/", "hrm"}, // trailing slash
 	}

@@ -36,6 +36,19 @@ type TraceUsage struct {
 	RecordedAt   string  `json:"recordedAt"`
 }
 
+type TraceDelivery struct {
+	DeliveryNumber  string  `json:"deliveryNumber"`
+	DeliveryDate    string  `json:"deliveryDate"`
+	SONumber        string  `json:"soNumber"`
+	CustomerName    string  `json:"customerName"`
+	BatchNo         string  `json:"batchNo"`
+	Quantity        float64 `json:"quantity"`
+	Status          string  `json:"status"`
+	CCODocumentNo   string  `json:"ccoDocumentNo,omitempty"`
+	ContainerNumber string  `json:"containerNumber,omitempty"`
+	SealNumber      string  `json:"sealNumber,omitempty"`
+}
+
 // SupplierCertInfo represents a supplier certificate summary displayed in lot tracing.
 type SupplierCertInfo struct {
 	ID              uuid.UUID  `json:"id"`
@@ -57,8 +70,14 @@ type LotTrace struct {
 	UsedIn          []TraceUsage       `json:"usedIn"`
 	FinishedBatches []string           `json:"finishedBatches"`
 	FinishedQC      []TraceInspection  `json:"finishedQc"` // basis of the COI per finished batch
+	Deliveries      []TraceDelivery    `json:"deliveries"`
 	SupplierCerts   []SupplierCertInfo `json:"supplierCertificates"`
 	Gaps            []string           `json:"gaps,omitempty"`
+}
+
+// DeliveryTraceReader is an optional extension implemented by trace readers to include forward DO shipments.
+type DeliveryTraceReader interface {
+	Deliveries(ctx context.Context, batchNos []string) ([]TraceDelivery, error)
 }
 
 // TraceReader is the read side of the lot trace; it spans procurement, QC and
@@ -84,6 +103,7 @@ func TraceLot(ctx context.Context, r TraceReader, lot string) (*LotTrace, error)
 		UsedIn:          []TraceUsage{},
 		FinishedBatches: []string{},
 		FinishedQC:      []TraceInspection{},
+		Deliveries:      []TraceDelivery{},
 		SupplierCerts:   []SupplierCertInfo{},
 	}
 
@@ -134,6 +154,14 @@ func TraceLot(ctx context.Context, r TraceReader, lot string) (*LotTrace, error)
 	if len(t.FinishedBatches) > 0 && len(t.FinishedQC) == 0 {
 		t.Gaps = append(t.Gaps, "Finished batches have no QC inspection yet, so no COI can be issued")
 	}
-	t.Gaps = append(t.Gaps, "Customer shipment link is not recorded yet: deliveries do not carry batch numbers")
+	if dr, ok := r.(DeliveryTraceReader); ok {
+		searchBatches := append([]string{lot}, t.FinishedBatches...)
+		if dels, err := dr.Deliveries(ctx, searchBatches); err == nil {
+			t.Deliveries = dels
+		}
+	}
+	if len(t.Deliveries) == 0 {
+		t.Gaps = append(t.Gaps, "Customer shipment link not yet recorded for this lot or finished batch")
+	}
 	return t, nil
 }

@@ -37,6 +37,8 @@ type CreateLHPItemInput struct {
 }
 
 type CreateLHPInput struct {
+	DocumentCode        string               `json:"documentCode,omitempty"`
+	RevisionCode        string               `json:"revisionCode,omitempty"`
 	ProductionOrderID   *uuid.UUID           `json:"productionOrderId,omitempty"`
 	OrderNumber         string               `json:"orderNumber,omitempty"`
 	FairtradeStatus     string               `json:"fairtradeStatus"`
@@ -45,6 +47,7 @@ type CreateLHPInput struct {
 	PackingStartTime    string               `json:"packingStartTime,omitempty"`
 	PackingEndTime      string               `json:"packingEndTime,omitempty"`
 	EvaluationNotes     string               `json:"evaluationNotes,omitempty"`
+	Notes               string               `json:"notes,omitempty"`
 	ProductionPIC       string               `json:"productionPic"`
 	ProductionSignDate  *string              `json:"productionSignDate,omitempty"`
 	AdminPIC            string               `json:"adminPic"`
@@ -53,12 +56,15 @@ type CreateLHPInput struct {
 }
 
 type UpdateLHPInput struct {
+	DocumentCode       string               `json:"documentCode,omitempty"`
+	RevisionCode       string               `json:"revisionCode,omitempty"`
 	FairtradeStatus    string               `json:"fairtradeStatus,omitempty"`
 	Certifications     string               `json:"certifications,omitempty"`
 	PackingDate        string               `json:"packingDate,omitempty"`
 	PackingStartTime   string               `json:"packingStartTime,omitempty"`
 	PackingEndTime     string               `json:"packingEndTime,omitempty"`
 	EvaluationNotes    string               `json:"evaluationNotes,omitempty"`
+	Notes              string               `json:"notes,omitempty"`
 	ProductionPIC      string               `json:"productionPic,omitempty"`
 	ProductionSignDate *string              `json:"productionSignDate,omitempty"`
 	AdminPIC           string               `json:"adminPic,omitempty"`
@@ -99,6 +105,8 @@ type CreateLSTInput struct {
 
 type UpdateLSTInput struct {
 	FairtradeStatus     string               `json:"fairtradeStatus,omitempty"`
+	FromDepartment      string               `json:"fromDepartment,omitempty"`
+	ToDepartment        string               `json:"toDepartment,omitempty"`
 	HandoverDate        string               `json:"handoverDate,omitempty"`
 	Notes               string               `json:"notes,omitempty"`
 	HandedOverBy        string               `json:"handedOverBy,omitempty"`
@@ -246,9 +254,19 @@ func (uc *manufacturingUseCase) CreateLHP(ctx context.Context, input CreateLHPIn
 		})
 	}
 
+	docCode := strings.TrimSpace(input.DocumentCode)
+	if docCode == "" {
+		docCode = "PRO-002-LHP"
+	}
+	revCode := strings.TrimSpace(input.RevisionCode)
+	if revCode == "" {
+		revCode = "00"
+	}
 	report := &domain.ProductionOutputReport{
 		BaseEntity:         types.BaseEntity{ID: reportID, CreatedAt: time.Now(), UpdatedAt: time.Now()},
 		ReportNo:           reportNo,
+		DocumentCode:       docCode,
+		RevisionCode:       revCode,
 		ProductionOrderID:  input.ProductionOrderID,
 		OrderNumber:        input.OrderNumber,
 		FairtradeStatus:    fairtrade,
@@ -257,6 +275,7 @@ func (uc *manufacturingUseCase) CreateLHP(ctx context.Context, input CreateLHPIn
 		PackingStartTime:   input.PackingStartTime,
 		PackingEndTime:     input.PackingEndTime,
 		EvaluationNotes:    input.EvaluationNotes,
+		Notes:              input.Notes,
 		ProductionPIC:      input.ProductionPIC,
 		ProductionSignDate: input.ProductionSignDate,
 		AdminPIC:           input.AdminPIC,
@@ -321,6 +340,9 @@ func (uc *manufacturingUseCase) UpdateLHP(ctx context.Context, id uuid.UUID, inp
 	}
 	if input.EvaluationNotes != "" {
 		existing.EvaluationNotes = input.EvaluationNotes
+	}
+	if input.Notes != "" {
+		existing.Notes = input.Notes
 	}
 	if input.ProductionPIC != "" {
 		existing.ProductionPIC = input.ProductionPIC
@@ -428,6 +450,18 @@ func (uc *manufacturingUseCase) CreateLST(ctx context.Context, input CreateLSTIn
 	if err := validateLSTItems(input.Items); err != nil {
 		return nil, err
 	}
+	if uc.qcGateReader != nil {
+		seenBatches := make(map[string]bool)
+		for _, it := range input.Items {
+			b := strings.TrimSpace(it.BatchNo)
+			if b != "" && !seenBatches[b] {
+				seenBatches[b] = true
+				if err := uc.qcGateReader.CheckBatchReleaseGates(ctx, b, nil); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
 
 	reportNo, err := uc.generateLSTNumber(ctx, input.HandoverDate)
 	if err != nil {
@@ -478,6 +512,8 @@ func (uc *manufacturingUseCase) CreateLST(ctx context.Context, input CreateLSTIn
 	report := &domain.HandoverReport{
 		BaseEntity:          types.BaseEntity{ID: reportID, CreatedAt: time.Now(), UpdatedAt: time.Now()},
 		ReportNo:            reportNo,
+		DocumentCode:        "GDG-009-LST",
+		RevisionCode:        "00",
 		LHPID:               input.LHPID,
 		LHPReportNo:         input.LHPReportNo,
 		FairtradeStatus:     fairtrade,
@@ -536,6 +572,12 @@ func (uc *manufacturingUseCase) UpdateLST(ctx context.Context, id uuid.UUID, inp
 
 	if input.FairtradeStatus != "" {
 		existing.FairtradeStatus = input.FairtradeStatus
+	}
+	if input.FromDepartment != "" {
+		existing.FromDepartment = input.FromDepartment
+	}
+	if input.ToDepartment != "" {
+		existing.ToDepartment = input.ToDepartment
 	}
 	if input.HandoverDate != "" {
 		existing.HandoverDate = input.HandoverDate
@@ -626,6 +668,21 @@ func (uc *manufacturingUseCase) AcceptLSTByWarehouse(ctx context.Context, id uui
 	if err != nil {
 		return nil, wrapNotFoundOrInternal(err, "Laporan Serah Terima tidak ditemukan.", "failed to get LST")
 	}
+	if existing.Status != "verified_qc" {
+		return nil, apperrors.NewBadRequest("LST harus diverifikasi QC (verified_qc) terlebih dahulu sebelum diterima gudang")
+	}
+	if uc.qcGateReader != nil {
+		seenBatches := make(map[string]bool)
+		for _, it := range existing.Items {
+			b := strings.TrimSpace(it.BatchNo)
+			if b != "" && !seenBatches[b] {
+				seenBatches[b] = true
+				if err := uc.qcGateReader.CheckBatchReleaseGates(ctx, b, nil); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
 	today := time.Now().Format("2006-01-02")
 	existing.ReceivedByWarehouse = warehouseName
 	existing.ReceivedSignDate = &today
@@ -659,6 +716,18 @@ func (uc *manufacturingUseCase) PostLST(ctx context.Context, id uuid.UUID) (*dom
 	}
 	if doclock.IsDocumentFinal(existing.Status) {
 		return nil, apperrors.NewConflict("Laporan Serah Terima sudah diposting (final)")
+	}
+	if uc.qcGateReader != nil {
+		seenBatches := make(map[string]bool)
+		for _, it := range existing.Items {
+			b := strings.TrimSpace(it.BatchNo)
+			if b != "" && !seenBatches[b] {
+				seenBatches[b] = true
+				if err := uc.qcGateReader.CheckBatchReleaseGates(ctx, b, nil); err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
 	now := time.Now()
 	existing.Status = types.DocStatusPosted

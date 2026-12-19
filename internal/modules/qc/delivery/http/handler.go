@@ -342,8 +342,6 @@ func (h *Handler) CreateHygieneCheck(c *fiber.Ctx) error {
 		claims := middleware.CurrentUser(c)
 		if claims != nil {
 			dto.InspectorName = claims.Email
-		} else {
-			dto.InspectorName = "Adin (QC)"
 		}
 	}
 	check, err := uc.CreateHygieneCheck(c.UserContext(), dto)
@@ -435,8 +433,6 @@ func (h *Handler) CreatePreOpCheck(c *fiber.Ctx) error {
 		claims := middleware.CurrentUser(c)
 		if claims != nil {
 			dto.InspectorName = claims.Email
-		} else {
-			dto.InspectorName = "Adin (QC)"
 		}
 	}
 	check, err := uc.CreatePreOpCheck(c.UserContext(), dto)
@@ -541,11 +537,8 @@ func (h *Handler) CreatePackagingCheck(c *fiber.Ctx) error {
 		return apperrors.NewBadRequest("Payload pemeriksaan kemasan tidak valid")
 	}
 	if dto.QCName == "" {
-		claims := middleware.CurrentUser(c)
-		if claims != nil {
+		if claims := middleware.CurrentUser(c); claims != nil {
 			dto.QCName = claims.Email
-		} else {
-			dto.QCName = "Staff QC"
 		}
 	}
 	check, err := uc.CreatePackagingCheck(c.UserContext(), dto)
@@ -634,11 +627,8 @@ func (h *Handler) CreateArmadaCheck(c *fiber.Ctx) error {
 		return apperrors.NewBadRequest("Payload checklist armada tidak valid")
 	}
 	if dto.QCName == "" {
-		claims := middleware.CurrentUser(c)
-		if claims != nil {
+		if claims := middleware.CurrentUser(c); claims != nil {
 			dto.QCName = claims.Email
-		} else {
-			dto.QCName = "Staff QC"
 		}
 	}
 	check, err := uc.CreateArmadaCheck(c.UserContext(), dto)
@@ -728,11 +718,8 @@ func (h *Handler) CreateIncomingCheck(c *fiber.Ctx) error {
 		return apperrors.NewBadRequest("Payload pemeriksaan bahan datang tidak valid")
 	}
 	if dto.QCName == "" {
-		claims := middleware.CurrentUser(c)
-		if claims != nil {
+		if claims := middleware.CurrentUser(c); claims != nil {
 			dto.QCName = claims.Email
-		} else {
-			dto.QCName = "Staff QC"
 		}
 	}
 	check, err := uc.CreateIncomingCheck(c.UserContext(), dto)
@@ -789,6 +776,30 @@ func (h *Handler) TraceLot(c *fiber.Ctx) error {
 		return err
 	}
 	return response.OK(c, "Lot trace retrieved successfully", res)
+}
+
+func (h *Handler) GetQA044LSTReport(c *fiber.Ctx) error {
+	tenantDB := middleware.TenantDB(c)
+	if tenantDB == nil {
+		return apperrors.NewBadRequest("No active company. Please select or provision a company first.")
+	}
+	res, err := application.GetQA044LSTReport(c.UserContext(), infrastructure.NewQA044Reader(tenantDB), c.Query("lot"), c.Query("direction"))
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Laporan traceability QA-044-LST berhasil diambil", res)
+}
+
+func (h *Handler) GetQCReportSummary(c *fiber.Ctx) error {
+	tenantDB := middleware.TenantDB(c)
+	if tenantDB == nil {
+		return apperrors.NewBadRequest("No active company. Please select or provision a company first.")
+	}
+	res, err := application.GetQCReportSummary(c.UserContext(), infrastructure.NewQCReportSummaryReader(tenantDB), c.Query("fromDate"), c.Query("toDate"))
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Ringkasan laporan QC berhasil diambil", res)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1457,7 +1468,7 @@ func (h *Handler) DeleteFilterMeshLog(c *fiber.Ctx) error {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Brontol Blade Monitoring (MPB — Form QC-011-MPB.01) Handlers
+// Brontol Blade Monitoring (MPB — Form QC-055-MPB) Handlers
 // ─────────────────────────────────────────────────────────────────────────────
 
 func (h *Handler) ListBrontolBladeLogs(c *fiber.Ctx) error {
@@ -1557,6 +1568,22 @@ func (h *Handler) postDocumentHandler(docType string) fiber.Handler {
 		}
 		return response.OK(c, "Dokumen QC berhasil di-post (final)", item)
 	}
+}
+
+func (h *Handler) VerifyQADocument(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	item, err := uc.VerifyQADocument(c.UserContext(), c.Params("docType"), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Dokumen berhasil diverifikasi QA", item)
 }
 
 

@@ -276,7 +276,7 @@ type ManufacturingRepository interface {
 	UpdateRequisitionStatus(ctx context.Context, id uuid.UUID, status string, issuedBy string) error
 	CountRequisitionsByPrefix(ctx context.Context, prefix string) (int64, error)
 
-	// LBB (Laporan Permintaan Bahan Baku — GDG-013-LBB)
+	// LBB (Laporan Permintaan Bahan Baku — GDG-007-LBB)
 	CreateLBBReport(ctx context.Context, rep *RawMaterialRequestReport) error
 	GetLBBReportByID(ctx context.Context, id uuid.UUID) (*RawMaterialRequestReport, error)
 	ListLBBReports(ctx context.Context, requisitionID *uuid.UUID, variantType, status string) ([]RawMaterialRequestReport, error)
@@ -340,6 +340,7 @@ type MaterialRequisition struct {
 	TenantID            *uuid.UUID                  `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	RequestNo           string                      `gorm:"type:varchar(50);uniqueIndex;not null" json:"requestNo"`
 	DocumentCode        string                      `gorm:"type:varchar(30);default:'GDG-011-BPB'" json:"documentCode"`
+	RevisionCode        string                      `gorm:"type:varchar(10);default:'00'" json:"revisionCode"`
 	RequisitionType     string                      `gorm:"type:varchar(30);not null;index" json:"requisitionType"`
 	MaterialCategory    string                      `gorm:"type:varchar(30);default:'GSKN'" json:"materialCategory"`     // GSKN, GCKN, NVCO
 	FairtradeStatus     string                      `gorm:"type:varchar(30);default:'Fairtrade'" json:"fairtradeStatus"` // Fairtrade, Non-Fairtrade
@@ -374,6 +375,7 @@ type MaterialRequisitionLine struct {
 	SBBEntryNo            string     `gorm:"type:varchar(50)" json:"sbbEntryNo,omitempty"`
 	ProductID             uuid.UUID  `gorm:"type:uuid;not null;index" json:"productId"`
 	ProductSKU            string     `gorm:"type:varchar(50)" json:"productSku,omitempty"`
+	MaterialCode          string     `gorm:"type:varchar(100)" json:"materialCode,omitempty"`
 	ProductName           string     `gorm:"type:varchar(255);not null" json:"productName"`
 	BatchNo               string     `gorm:"type:varchar(100);index" json:"batchNo,omitempty"`
 	SupplierName          string     `gorm:"type:varchar(255)" json:"supplierName,omitempty"`
@@ -388,7 +390,7 @@ type MaterialRequisitionLine struct {
 	QuantityReturned      float64    `gorm:"type:decimal(15,3);default:0" json:"quantityReturned"`
 	PackageCountRequested int        `gorm:"default:0" json:"packageCountRequested"`
 	PackageCountIssued    int        `gorm:"default:0" json:"packageCountIssued"`
-	PackageUnit           string     `gorm:"type:varchar(30);default:'Sak'" json:"packageUnit,omitempty"`
+	PackageUnit           string     `gorm:"type:varchar(30);default:'Pcs'" json:"packageUnit,omitempty"`
 	UoM                   string     `gorm:"type:varchar(20);not null" json:"uom"`
 	Notes                 string     `gorm:"type:varchar(255)" json:"notes,omitempty"`
 }

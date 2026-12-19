@@ -56,7 +56,7 @@ type ManufacturingUseCase interface {
 	EnterProductionFromRequisition(ctx context.Context, id uuid.UUID, dto EnterProductionDTO) (*domain.MaterialRequisition, error)
 	RejectRequisition(ctx context.Context, id uuid.UUID, dto RejectRequisitionDTO) (*domain.MaterialRequisition, error)
 
-	// LBB (Laporan Permintaan Bahan Baku — GDG-013-LBB)
+	// LBB (Laporan Permintaan Bahan Baku — GDG-007-LBB)
 	CreateLBBReport(ctx context.Context, dto CreateLBBReportDTO) (*domain.RawMaterialRequestReport, error)
 	GetLBBReportByID(ctx context.Context, id uuid.UUID) (*domain.RawMaterialRequestReport, error)
 	ListLBBReports(ctx context.Context, requisitionID *uuid.UUID, variantType, status string) ([]domain.RawMaterialRequestReport, error)
@@ -114,6 +114,7 @@ type manufacturingUseCase struct {
 	productRepo   productDomain.ProductRepository
 	ledger        financeApp.LedgerPoster // optional: books finished goods out of WIP
 	wip           WIPReader               // optional: shown on the WIP report
+	qcGateReader  QCGateReader            // optional: enforces QC/QA gates (SSO, VMD, PJD, PJC, QCInspection)
 }
 
 // Option configures optional collaborators.
@@ -484,6 +485,15 @@ func (uc *manufacturingUseCase) ReleaseOrder(ctx context.Context, id uuid.UUID) 
 	if o.Status != domain.OrderPlanned {
 		return nil, apperrors.NewConflict("Only planned production orders can be released")
 	}
+	if uc.qcGateReader != nil {
+		checkDate := strings.TrimSpace(o.PlannedDate)
+		if checkDate == "" {
+			checkDate = time.Now().Format("2006-01-02")
+		}
+		if err := uc.qcGateReader.CheckPreOpSanitationForDate(ctx, checkDate); err != nil {
+			return nil, err
+		}
+	}
 	o.Status = domain.OrderReleased
 	if err := uc.repo.UpdateOrder(ctx, o); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to release production order")
@@ -597,6 +607,11 @@ func (uc *manufacturingUseCase) CompleteBatch(ctx context.Context, orderID uuid.
 	for _, s := range o.Steps {
 		if s.RequiresQCPass && !s.IsSkipped && !s.QCPassed {
 			return nil, apperrors.NewBadRequest(fmt.Sprintf("Batch tidak boleh masuk FG: Tahap '%s' memerlukan hasil uji QC LULUS (BRL-03)", s.Name))
+		}
+	}
+	if uc.qcGateReader != nil {
+		if err := uc.qcGateReader.CheckBatchReleaseGates(ctx, o.OrderNumber, &o.ID); err != nil {
+			return nil, err
 		}
 	}
 
@@ -941,6 +956,12 @@ func (uc *manufacturingUseCase) SetStepQCPass(ctx context.Context, orderID, step
 		return nil, apperrors.NewNotFound("Production order not found")
 	}
 
+	if isPassed && uc.qcGateReader != nil && qcInspectionID != uuid.Nil {
+		if err := uc.qcGateReader.VerifyInspectionPassed(ctx, qcInspectionID); err != nil {
+			return nil, err
+		}
+	}
+
 	for i := range o.Steps {
 		s := &o.Steps[i]
 		if s.ID == stepID {
@@ -991,6 +1012,9 @@ func (uc *manufacturingUseCase) CreateOvenLog(ctx context.Context, dto CreateOve
 	var totalWet, totalDry float64
 	cycles := make([]domain.OvenCycleLine, 0, len(dto.Cycles))
 	for _, c := range dto.Cycles {
+		if c.MoistureContent > 2.0 {
+			return nil, apperrors.NewBadRequest(fmt.Sprintf("Siklus #%d memiliki kadar air %.2f%% melebihi batas maksimal LHO 2.0%%; lakukan re-oven sebelum menyimpan", c.CycleNumber, c.MoistureContent))
+		}
 		netWet := c.GrossInWeight - c.TrayWeight - c.PaperWeight
 		if netWet < 0 {
 			netWet = 0
@@ -1123,6 +1147,11 @@ func (uc *manufacturingUseCase) UpdateOvenLog(ctx context.Context, id uuid.UUID,
 	}
 
 	if dto.Cycles != nil {
+		for _, c := range dto.Cycles {
+			if c.MoistureContent > 2.0 {
+				return nil, apperrors.NewBadRequest(fmt.Sprintf("Siklus #%d memiliki kadar air %.2f%% melebihi batas maksimal LHO 2.0%%; lakukan re-oven sebelum menyimpan", c.CycleNumber, c.MoistureContent))
+			}
+		}
 		cycles, totalWet, totalDry, avgLoss := buildOvenCycles(existing.ID, dto.Cycles)
 		existing.Cycles = cycles
 		existing.TotalCycles = len(cycles)

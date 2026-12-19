@@ -16,6 +16,8 @@ type SterilizationTempLog struct {
 	TenantID          *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	DocumentNo        string     `gorm:"type:varchar(50);uniqueIndex;not null" json:"documentNo"`
 	DocumentCode      string     `gorm:"type:varchar(30);default:'QC-057-MSS'" json:"documentCode"`
+	RevisionCode      string     `gorm:"type:varchar(20);default:'00'" json:"revisionCode"`
+	FairtradeStatus   string     `gorm:"type:varchar(30)" json:"fairtradeStatus,omitempty"`
 	Stage             string     `gorm:"type:varchar(20);not null;default:'tahap_1';index" json:"stage"` // tahap_1, tahap_2
 	CheckMonth        string     `gorm:"type:varchar(7);not null;index" json:"checkMonth"`                // YYYY-MM
 	CheckDate         string     `gorm:"type:varchar(10);not null;index" json:"checkDate"`                // YYYY-MM-DD
@@ -27,10 +29,12 @@ type SterilizationTempLog struct {
 	InitialTemp     float64 `gorm:"type:decimal(6,2);not null;default:0" json:"initialTemp"`  // AWAL SUHU (°C)
 	HeatingTime     string  `gorm:"type:varchar(10);not null" json:"heatingTime"`             // HEATING WAKTU (WIB)
 	HeatingTemp     float64 `gorm:"type:decimal(6,2);not null;default:0" json:"heatingTemp"`  // HEATING SUHU (°C) >= 70°C
-	FinalTime       string  `gorm:"type:varchar(10);not null" json:"finalTime"`               // AKHIR WAKTU (WIB)
-	FinalTemp       float64 `gorm:"type:decimal(6,2);not null;default:0" json:"finalTemp"`    // AKHIR SUHU (°C)
-	DurationMinutes int     `gorm:"not null;default:0" json:"durationMinutes"`                // Durasi heating -> akhir (min 45 menit)
-	IsStandardMet   bool    `gorm:"not null;default:true" json:"isStandardMet"`               // HeatingTemp >= 70 && DurationMinutes >= 45
+	FinalTime            string  `gorm:"type:varchar(10);not null" json:"finalTime"`               // AKHIR WAKTU (WIB)
+	FinalTemp            float64 `gorm:"type:decimal(6,2);not null;default:0" json:"finalTemp"`    // AKHIR SUHU (°C)
+	DurationMinutes      int     `gorm:"not null;default:0" json:"durationMinutes"`                // Durasi heating -> akhir
+	MinTempThreshold     float64 `gorm:"type:decimal(6,2);not null;default:0" json:"minTempThreshold"`
+	MinDurationThreshold int     `gorm:"not null;default:0" json:"minDurationThreshold"`
+	IsStandardMet        bool    `gorm:"not null;default:true" json:"isStandardMet"`
 
 	Issues        string `gorm:"type:text" json:"issues,omitempty"`        // PERMASALAHAN
 	ActionTaken   string `gorm:"type:text" json:"actionTaken,omitempty"`   // TINDAKAN
@@ -58,7 +62,7 @@ type LiquidPackagingVisualCheck struct {
 	BatchNo           string     `gorm:"type:varchar(100);index" json:"batchNo,omitempty"`
 	ProductionOrderID *uuid.UUID `gorm:"type:uuid;index" json:"productionOrderId,omitempty"`
 
-	PICResponsible     string `gorm:"type:varchar(150);not null;default:'Sajiman'" json:"picResponsible"`
+	PICResponsible     string `gorm:"type:varchar(150);not null" json:"picResponsible"`
 	PackagingType      string `gorm:"type:varchar(150);not null" json:"packagingType"`                 // JENIS KEMASAN
 	Quantity           int    `gorm:"not null;default:0" json:"quantity"`                              // JUMLAH
 	BuyerName          string `gorm:"type:varchar(200)" json:"buyerName,omitempty"`                    // NAMA BUYER

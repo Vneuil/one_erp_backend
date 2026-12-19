@@ -5,6 +5,9 @@ import "github.com/google/uuid"
 // ─── MSS: Sterilization Temperature Log (Form QC-057-MSS) ───────────────────
 
 type CreateSterilizationTempLogDTO struct {
+	DocumentCode      string     `json:"documentCode,omitempty"`
+	RevisionCode      string     `json:"revisionCode,omitempty"`
+	FairtradeStatus   string     `json:"fairtradeStatus,omitempty"`
 	Stage             string     `json:"stage,omitempty"` // tahap_1, tahap_2
 	CheckMonth        string     `json:"checkMonth,omitempty"`
 	CheckDate         string     `json:"checkDate" validate:"required"`
@@ -27,6 +30,9 @@ type CreateSterilizationTempLogDTO struct {
 }
 
 type UpdateSterilizationTempLogDTO struct {
+	DocumentCode      string     `json:"documentCode,omitempty"`
+	RevisionCode      string     `json:"revisionCode,omitempty"`
+	FairtradeStatus   *string    `json:"fairtradeStatus,omitempty"`
 	Stage             string     `json:"stage,omitempty"`
 	CheckMonth        string     `json:"checkMonth,omitempty"`
 	CheckDate         string     `json:"checkDate,omitempty"`

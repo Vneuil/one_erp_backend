@@ -13,6 +13,8 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	qc := router.Group("/qc", protected, tenantCtx)
 
 	qc.Get("/stats", h.GetStats)
+	qc.Get("/reports/summary", h.GetQCReportSummary)
+	qc.Post("/:docType/:id/verify-qa", h.VerifyQADocument)
 
 	params := qc.Group("/parameters")
 	params.Get("/", h.ListParameters)
@@ -266,6 +268,31 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	liquidSugar.Post("/vhc/:id/post", h.postDocumentHandler("vhc"))
 	liquidSugar.Delete("/vhc/:id", h.DeleteLiquidSugarWashVerification)
 
+	// MPN: Liquid Sugar Cooling (QC-051-MPN)
+	liquidSugar.Get("/mpn", h.ListLiquidSugarCoolingLogs)
+	liquidSugar.Post("/mpn", h.CreateLiquidSugarCoolingLog)
+	liquidSugar.Get("/mpn/:id", h.GetLiquidSugarCoolingLog)
+	liquidSugar.Put("/mpn/:id", h.UpdateLiquidSugarCoolingLog)
+	liquidSugar.Post("/mpn/:id/post", h.postDocumentHandler("mpn"))
+	liquidSugar.Delete("/mpn/:id", h.DeleteLiquidSugarCoolingLog)
+
+	// Drum Closure Monitoring (QC-052-MPD)
+	liquidSugar.Get("/drum-closure", h.ListDrumClosureLogs)
+	liquidSugar.Post("/drum-closure", h.CreateDrumClosureLog)
+	liquidSugar.Get("/drum-closure/:id", h.GetDrumClosureLog)
+	liquidSugar.Put("/drum-closure/:id", h.UpdateDrumClosureLog)
+	liquidSugar.Post("/drum-closure/:id/post", h.postDocumentHandler("drum_closure"))
+	liquidSugar.Delete("/drum-closure/:id", h.DeleteDrumClosureLog)
+
+	// CPA: Equipment Cleaning (PRO-008-CPA)
+	cpa := qc.Group("/equipment-cleaning")
+	cpa.Get("/", h.ListEquipmentCleaningLogs)
+	cpa.Post("/", h.CreateEquipmentCleaningLog)
+	cpa.Get("/:id", h.GetEquipmentCleaningLog)
+	cpa.Put("/:id", h.UpdateEquipmentCleaningLog)
+	cpa.Post("/:id/post", h.postDocumentHandler("cpa"))
+	cpa.Delete("/:id", h.DeleteEquipmentCleaningLog)
+
 	// VCO Dedicated Controls (MMV)
 	vco := qc.Group("/vco")
 	vco.Get("/mmv", h.ListFilterMeshLogs)
@@ -277,4 +304,5 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 
 	// Lot traceability (moved from legacy certification module)
 	router.Get("/traceability/lot/:lot", protected, tenantCtx, h.TraceLot)
+	router.Get("/traceability/qa-044-lst", protected, tenantCtx, h.GetQA044LSTReport)
 }

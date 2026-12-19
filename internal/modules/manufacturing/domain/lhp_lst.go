@@ -11,6 +11,8 @@ import (
 type ProductionOutputReport struct {
 	types.BaseEntity
 	ReportNo            string                       `gorm:"type:varchar(50);uniqueIndex;not null" json:"reportNo"`
+	DocumentCode        string                       `gorm:"type:varchar(30);default:'PRO-002-LHP'" json:"documentCode"`
+	RevisionCode        string                       `gorm:"type:varchar(10);default:'00'" json:"revisionCode"`
 	ProductionOrderID   *uuid.UUID                   `gorm:"type:uuid;index" json:"productionOrderId,omitempty"`
 	OrderNumber         string                       `gorm:"type:varchar(50)" json:"orderNumber,omitempty"`
 	FairtradeStatus     string                       `gorm:"type:varchar(50);not null;default:'NON FAIRTRADE'" json:"fairtradeStatus"` // FAIRTRADE or NON FAIRTRADE
@@ -19,6 +21,7 @@ type ProductionOutputReport struct {
 	PackingStartTime    string                       `gorm:"type:varchar(20)" json:"packingStartTime,omitempty"`
 	PackingEndTime      string                       `gorm:"type:varchar(20)" json:"packingEndTime,omitempty"`
 	EvaluationNotes     string                       `gorm:"type:text" json:"evaluationNotes,omitempty"`
+	Notes               string                       `gorm:"type:text" json:"notes,omitempty"`
 	ProductionPIC       string                       `gorm:"type:varchar(150);not null" json:"productionPic"`
 	ProductionSignDate  *string                      `gorm:"type:varchar(20)" json:"productionSignDate,omitempty"`
 	AdminPIC            string                       `gorm:"type:varchar(150);not null" json:"adminPic"`
@@ -60,6 +63,8 @@ func (ProductionOutputReportItem) TableName() string { return "manufacturing_pro
 type HandoverReport struct {
 	types.BaseEntity
 	ReportNo            string               `gorm:"type:varchar(50);uniqueIndex;not null" json:"reportNo"`
+	DocumentCode        string               `gorm:"type:varchar(30);default:'GDG-009-LST'" json:"documentCode"`
+	RevisionCode        string               `gorm:"type:varchar(10);default:'00'" json:"revisionCode"`
 	LHPID               *uuid.UUID           `gorm:"type:uuid;index" json:"lhpId,omitempty"`
 	LHPReportNo         string               `gorm:"type:varchar(50)" json:"lhpReportNo,omitempty"`
 	FairtradeStatus     string               `gorm:"type:varchar(50);not null;default:'NON FAIRTRADE'" json:"fairtradeStatus"` // FAIRTRADE or NON FAIRTRADE

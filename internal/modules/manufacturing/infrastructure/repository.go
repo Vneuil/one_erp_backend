@@ -352,7 +352,26 @@ func (r *manufacturingRepository) ListRequisitions(ctx context.Context, reqType 
 }
 
 func (r *manufacturingRepository) UpdateRequisition(ctx context.Context, req *domain.MaterialRequisition) error {
-	return r.db.WithContext(ctx).Save(req).Error
+	replaceLines := false
+	for _, l := range req.Lines {
+		if l.ID == uuid.Nil {
+			replaceLines = true
+			break
+		}
+	}
+	if !replaceLines {
+		return r.db.WithContext(ctx).Save(req).Error
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("requisition_id = ?", req.ID).Delete(&domain.MaterialRequisitionLine{}).Error; err != nil {
+			return err
+		}
+		for i := range req.Lines {
+			req.Lines[i].ID = uuid.New()
+			req.Lines[i].RequisitionID = req.ID
+		}
+		return tx.Save(req).Error
+	})
 }
 
 func (r *manufacturingRepository) UpdateRequisitionLine(ctx context.Context, line *domain.MaterialRequisitionLine) error {
@@ -375,7 +394,7 @@ func (r *manufacturingRepository) CountRequisitionsByPrefix(ctx context.Context,
 	return count, err
 }
 
-// LBB (Laporan Permintaan Bahan Baku — GDG-013-LBB)
+// LBB (Laporan Permintaan Bahan Baku — GDG-007-LBB)
 
 func (r *manufacturingRepository) CreateLBBReport(ctx context.Context, rep *domain.RawMaterialRequestReport) error {
 	return r.db.WithContext(ctx).Create(rep).Error

@@ -117,6 +117,7 @@ func toCertificateResponse(c *domain.SupplierCertificate, now time.Time) Certifi
 
 type CertificateUseCase interface {
 	Create(ctx context.Context, dto CreateCertificateDTO) (*CertificateResponseDTO, error)
+	GetByID(ctx context.Context, id uuid.UUID) (*CertificateResponseDTO, error)
 	List(ctx context.Context, supplierID *uuid.UUID) ([]CertificateResponseDTO, error)
 	Update(ctx context.Context, id uuid.UUID, dto UpdateCertificateDTO) (*CertificateResponseDTO, error)
 	SetStatus(ctx context.Context, id uuid.UUID, dto SetCertificateStatusDTO) (*CertificateResponseDTO, error)
@@ -204,6 +205,15 @@ func (uc *certificateUseCase) get(ctx context.Context, id uuid.UUID) (*domain.Su
 		return nil, apperrors.NewNotFound("Certificate not found")
 	}
 	return c, nil
+}
+
+func (uc *certificateUseCase) GetByID(ctx context.Context, id uuid.UUID) (*CertificateResponseDTO, error) {
+	c, err := uc.get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	resp := toCertificateResponse(c, uc.now())
+	return &resp, nil
 }
 
 func (uc *certificateUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateCertificateDTO) (*CertificateResponseDTO, error) {

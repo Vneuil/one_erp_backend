@@ -379,7 +379,15 @@ func (r *qcRepository) ListSievingLogs(ctx context.Context, month string, catego
 		q = q.Where("check_month = ?", month)
 	}
 	if category != "" {
-		q = q.Where("category = ?", category)
+		lc := strings.ToLower(strings.TrimSpace(category))
+		switch lc {
+		case "oven", "matang", "cooked":
+			q = q.Where("LOWER(category) IN ?", []string{"oven", "matang", "cooked"})
+		case "mentah", "raw":
+			q = q.Where("LOWER(category) IN ?", []string{"mentah", "raw"})
+		default:
+			q = q.Where("category = ?", category)
+		}
 	}
 	if machineNo != "" {
 		q = q.Where("machine_no = ?", machineNo)
@@ -567,7 +575,7 @@ func (r *qcRepository) DeleteMeshBoltLog(ctx context.Context, id uuid.UUID) erro
 	return r.db.WithContext(ctx).Delete(&domain.MeshBoltMonitoringLog{}, "id = ?", id).Error
 }
 
-// ─── Filter Mesh Monitoring (MNP / MMV — Form QC-011-MNP / MMV) ───────────────
+// ─── Filter Mesh Monitoring (MNP / MMV — Form QC-045-MNP / QC-045-MMV) ────────
 
 func (r *qcRepository) CreateFilterMeshLog(ctx context.Context, log *domain.FilterMeshMonitoringLog) error {
 	return r.db.WithContext(ctx).Create(log).Error
@@ -588,7 +596,15 @@ func (r *qcRepository) ListFilterMeshLogs(ctx context.Context, month string, cat
 		q = q.Where("check_month = ?", month)
 	}
 	if category != "" {
-		q = q.Where("category = ?", category)
+		lc := strings.ToLower(strings.TrimSpace(category))
+		switch lc {
+		case "oven", "matang", "cooked":
+			q = q.Where("LOWER(category) IN ?", []string{"oven", "matang", "cooked"})
+		case "mentah", "raw":
+			q = q.Where("LOWER(category) IN ?", []string{"mentah", "raw"})
+		default:
+			q = q.Where("category = ?", category)
+		}
 	}
 	if location != "" {
 		q = q.Where("location = ?", location)
@@ -605,7 +621,7 @@ func (r *qcRepository) DeleteFilterMeshLog(ctx context.Context, id uuid.UUID) er
 	return r.db.WithContext(ctx).Delete(&domain.FilterMeshMonitoringLog{}, "id = ?", id).Error
 }
 
-// ─── Brontol Blade Monitoring (MPB — Form QC-011-MPB.01) ──────────────────────
+// ─── Brontol Blade Monitoring (MPB — Form QC-055-MPB) ─────────────────────────
 
 func (r *qcRepository) CreateBrontolBladeLog(ctx context.Context, log *domain.BrontolBladeMonitoringLog) error {
 	return r.db.WithContext(ctx).Create(log).Error

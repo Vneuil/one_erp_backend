@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -110,14 +111,14 @@ type QCUseCase interface {
 	UpdateMeshBoltLog(ctx context.Context, id uuid.UUID, dto UpdateMeshBoltLogDTO) (*domain.MeshBoltMonitoringLog, error)
 	DeleteMeshBoltLog(ctx context.Context, id uuid.UUID) error
 
-	// Filter Mesh Monitoring (MNP - Gula Cair & MMV - VCO — Form QC-011-MNP / MMV)
+	// Filter Mesh Monitoring (MNP - Gula Cair & MMV - VCO — Form QC-045-MNP / QC-045-MMV)
 	CreateFilterMeshLog(ctx context.Context, dto CreateFilterMeshLogDTO) (*domain.FilterMeshMonitoringLog, error)
 	GetFilterMeshLogByID(ctx context.Context, id uuid.UUID) (*domain.FilterMeshMonitoringLog, error)
 	ListFilterMeshLogs(ctx context.Context, month string, category string, location string) ([]domain.FilterMeshMonitoringLog, error)
 	UpdateFilterMeshLog(ctx context.Context, id uuid.UUID, dto UpdateFilterMeshLogDTO) (*domain.FilterMeshMonitoringLog, error)
 	DeleteFilterMeshLog(ctx context.Context, id uuid.UUID) error
 
-	// Brontol Blade Monitoring (MPB — Form QC-011-MPB.01)
+	// Brontol Blade Monitoring (MPB — Form QC-055-MPB)
 	CreateBrontolBladeLog(ctx context.Context, dto CreateBrontolBladeLogDTO) (*domain.BrontolBladeMonitoringLog, error)
 	GetBrontolBladeLogByID(ctx context.Context, id uuid.UUID) (*domain.BrontolBladeMonitoringLog, error)
 	ListBrontolBladeLogs(ctx context.Context, month string, productCode string) ([]domain.BrontolBladeMonitoringLog, error)
@@ -229,6 +230,30 @@ type QCUseCase interface {
 	ListLiquidSugarWashVerifications(ctx context.Context, month string, batchNo string) ([]domain.LiquidSugarWashVerification, error)
 	UpdateLiquidSugarWashVerification(ctx context.Context, id uuid.UUID, dto UpdateLiquidSugarWashVerificationDTO) (*domain.LiquidSugarWashVerification, error)
 	DeleteLiquidSugarWashVerification(ctx context.Context, id uuid.UUID) error
+
+	// MPN: Liquid Sugar Cooling (QC-051-MPN)
+	CreateLiquidSugarCoolingLog(ctx context.Context, dto CreateCoolingLogDTO) (*domain.LiquidSugarCoolingLog, error)
+	GetLiquidSugarCoolingLogByID(ctx context.Context, id uuid.UUID) (*domain.LiquidSugarCoolingLog, error)
+	ListLiquidSugarCoolingLogs(ctx context.Context, month string, batchNo string) ([]domain.LiquidSugarCoolingLog, error)
+	UpdateLiquidSugarCoolingLog(ctx context.Context, id uuid.UUID, dto UpdateCoolingLogDTO) (*domain.LiquidSugarCoolingLog, error)
+	DeleteLiquidSugarCoolingLog(ctx context.Context, id uuid.UUID) error
+
+	// Drum Closure Monitoring (QC-052-MPD)
+	CreateDrumClosureLog(ctx context.Context, dto CreateDrumClosureLogDTO) (*domain.DrumClosureMonitoringLog, error)
+	GetDrumClosureLogByID(ctx context.Context, id uuid.UUID) (*domain.DrumClosureMonitoringLog, error)
+	ListDrumClosureLogs(ctx context.Context, month string, batchNo string) ([]domain.DrumClosureMonitoringLog, error)
+	UpdateDrumClosureLog(ctx context.Context, id uuid.UUID, dto UpdateDrumClosureLogDTO) (*domain.DrumClosureMonitoringLog, error)
+	DeleteDrumClosureLog(ctx context.Context, id uuid.UUID) error
+
+	// CPA: Equipment Cleaning (PRO-008-CPA)
+	CreateEquipmentCleaningLog(ctx context.Context, dto CreateEquipmentCleaningDTO) (*domain.EquipmentCleaningLog, error)
+	GetEquipmentCleaningLogByID(ctx context.Context, id uuid.UUID) (*domain.EquipmentCleaningLog, error)
+	ListEquipmentCleaningLogs(ctx context.Context, month string, room string, equipmentName string) ([]domain.EquipmentCleaningLog, error)
+	UpdateEquipmentCleaningLog(ctx context.Context, id uuid.UUID, dto UpdateEquipmentCleaningDTO) (*domain.EquipmentCleaningLog, error)
+	DeleteEquipmentCleaningLog(ctx context.Context, id uuid.UUID) error
+
+	// QA Verification endpoint handler
+	VerifyQADocument(ctx context.Context, docType string, id uuid.UUID) (any, error)
 }
 
 type qcUseCase struct {
@@ -347,39 +372,44 @@ func (uc *qcUseCase) DeleteParameter(ctx context.Context, id uuid.UUID) error {
 	return uc.repo.DeleteParameter(ctx, id)
 }
 
-func (uc *qcUseCase) SeedDefaultParameters(ctx context.Context) error {
-	existing, err := uc.repo.ListParameters(ctx, nil, "")
-	if err == nil && len(existing) > 0 {
-		// Ensure CMT parameter is also present on existing tenants if never added yet.
-		cmtParams, cmtErr := uc.repo.ListParameters(ctx, nil, "CMT")
-		if cmtErr == nil && len(cmtParams) == 0 {
-			minGauss := 700.0
-			_ = uc.repo.CreateParameter(ctx, &domain.QCParameter{
-				ProcessCode:   "CMT",
-				Name:          "Kekuatan Magnet Trap (Gauss Meter)",
-				ParamType:     domain.ParamTypeNumeric,
-				UnitOfMeasure: "mT",
-				MinValue:      &minGauss,
-				IsGate:        true,
-				IsMandatory:   true,
-				Description:   "Standar minimum kekuatan magnet trap (Form QC-038-CMT), dapat diubah melalui Parameter Mutu QC",
-			})
+func ptrFloat(v float64) *float64 { return &v }
+
+func (uc *qcUseCase) getNumericParam(ctx context.Context, processCode string, fallback float64) (val float64, unit string) {
+	val = fallback
+	defer func() {
+		if r := recover(); r != nil {
+			val = fallback
+			unit = ""
 		}
-		return nil
+	}()
+	if uc.repo == nil {
+		return fallback, ""
 	}
+	params, err := uc.repo.ListParameters(ctx, nil, strings.ToUpper(strings.TrimSpace(processCode)))
+	if err == nil && len(params) > 0 {
+		p := params[0]
+		unit = strings.TrimSpace(p.UnitOfMeasure)
+		if p.MinValue != nil && *p.MinValue > 0 {
+			return *p.MinValue, unit
+		}
+		if p.MaxValue != nil && *p.MaxValue > 0 {
+			return *p.MaxValue, unit
+		}
+		if p.TargetValue != nil && *p.TargetValue > 0 {
+			return *p.TargetValue, unit
+		}
+	}
+	return fallback, ""
+}
 
-	maxAir := 2.0
-	targetBrix := 70.0
-	tolBrix := 2.0
-	minGauss := 700.0
-
+func (uc *qcUseCase) SeedDefaultParameters(ctx context.Context) error {
 	defaults := []domain.QCParameter{
 		{
 			ProcessCode:   "CEK_AIR",
 			Name:          "Kadar Air (Moisture)",
 			ParamType:     domain.ParamTypeNumeric,
 			UnitOfMeasure: "%",
-			MaxValue:      &maxAir,
+			MaxValue:      ptrFloat(2.0),
 			IsGate:        true,
 			IsMandatory:   true,
 			Description:   "BRL-01: Kadar air maksimal 2.0% untuk gula semut (<=2% skip oven; >2% wajib oven)",
@@ -398,8 +428,8 @@ func (uc *qcUseCase) SeedDefaultParameters(ctx context.Context) error {
 			Name:          "Kadar Brix Gula Cair",
 			ParamType:     domain.ParamTypeNumeric,
 			UnitOfMeasure: "°Bx",
-			TargetValue:   &targetBrix,
-			Tolerance:     &tolBrix,
+			TargetValue:   ptrFloat(70.0),
+			Tolerance:     ptrFloat(2.0),
 			IsGate:        true,
 			IsMandatory:   true,
 			Description:   "BRL-04: Target Brix 70 ± 2°Bx untuk gula cair sebelum proses filling",
@@ -409,15 +439,147 @@ func (uc *qcUseCase) SeedDefaultParameters(ctx context.Context) error {
 			Name:          "Kekuatan Magnet Trap (Gauss Meter)",
 			ParamType:     domain.ParamTypeNumeric,
 			UnitOfMeasure: "mT",
-			MinValue:      &minGauss,
+			MinValue:      ptrFloat(700.0),
 			IsGate:        true,
 			IsMandatory:   true,
 			Description:   "Standar minimum kekuatan magnet trap (Form QC-038-CMT), dapat diubah melalui Parameter Mutu QC",
 		},
+		{
+			ProcessCode:   "MSS_TEMP",
+			Name:          "Suhu Sterilisasi Minimum (MSS)",
+			ParamType:     domain.ParamTypeNumeric,
+			UnitOfMeasure: "°C",
+			MinValue:      ptrFloat(70.0),
+			IsGate:        true,
+			IsMandatory:   true,
+			Description:   "Form QC-057-MSS: Suhu heating sterilisasi minimum",
+		},
+		{
+			ProcessCode:   "MSS_DURATION",
+			Name:          "Durasi Sterilisasi Minimum (MSS)",
+			ParamType:     domain.ParamTypeNumeric,
+			UnitOfMeasure: "menit",
+			MinValue:      ptrFloat(45.0),
+			IsGate:        true,
+			IsMandatory:   true,
+			Description:   "Form QC-057-MSS: Durasi minimum proses sterilisasi",
+		},
+		{
+			ProcessCode:   "VMD_WEIGHT_CUTOFF",
+			Name:          "Batas Berat Kemasan Metal Detector (VMD)",
+			ParamType:     domain.ParamTypeNumeric,
+			UnitOfMeasure: "kg",
+			TargetValue:   ptrFloat(12.5),
+			IsGate:        false,
+			IsMandatory:   true,
+			Description:   "Form QC-017-VMD Rev 03: Batas ukuran kemasan gula semut (<= vs > batas)",
+		},
+		{
+			ProcessCode:   "VMD_CAIR_FE",
+			Name:          "Test Piece Fe Gula Cair (VMD)",
+			ParamType:     domain.ParamTypeNumeric,
+			UnitOfMeasure: "mm",
+			MinValue:      ptrFloat(1.5),
+			IsGate:        true,
+			IsMandatory:   true,
+			Description:   "Form QC-017-VMD Rev 01 Gula Cair: Sensitivitas minimum Fe",
+		},
+		{
+			ProcessCode:   "VMD_CAIR_NONFE",
+			Name:          "Test Piece Non-Fe Gula Cair (VMD)",
+			ParamType:     domain.ParamTypeNumeric,
+			UnitOfMeasure: "mm",
+			MinValue:      ptrFloat(1.5),
+			IsGate:        true,
+			IsMandatory:   true,
+			Description:   "Form QC-017-VMD Rev 01 Gula Cair: Sensitivitas minimum Non-Fe",
+		},
+		{
+			ProcessCode:   "VMD_CAIR_SS",
+			Name:          "Test Piece SS Gula Cair (VMD)",
+			ParamType:     domain.ParamTypeNumeric,
+			UnitOfMeasure: "mm",
+			MinValue:      ptrFloat(2.5),
+			IsGate:        true,
+			IsMandatory:   true,
+			Description:   "Form QC-017-VMD Rev 01 Gula Cair: Sensitivitas minimum SS",
+		},
+		{
+			ProcessCode:   "VMD_SEMUT_SMALL_FE",
+			Name:          "Test Piece Fe Gula Semut <= Batas (VMD)",
+			ParamType:     domain.ParamTypeNumeric,
+			UnitOfMeasure: "mm",
+			MinValue:      ptrFloat(2.0),
+			IsGate:        true,
+			IsMandatory:   true,
+			Description:   "Form QC-017-VMD Rev 03 Gula Semut <= batas berat: Sensitivitas minimum Fe",
+		},
+		{
+			ProcessCode:   "VMD_SEMUT_SMALL_NONFE",
+			Name:          "Test Piece Non-Fe Gula Semut <= Batas (VMD)",
+			ParamType:     domain.ParamTypeNumeric,
+			UnitOfMeasure: "mm",
+			MinValue:      ptrFloat(2.0),
+			IsGate:        true,
+			IsMandatory:   true,
+			Description:   "Form QC-017-VMD Rev 03 Gula Semut <= batas berat: Sensitivitas minimum Non-Fe",
+		},
+		{
+			ProcessCode:   "VMD_SEMUT_SMALL_SS",
+			Name:          "Test Piece SS Gula Semut <= Batas (VMD)",
+			ParamType:     domain.ParamTypeNumeric,
+			UnitOfMeasure: "mm",
+			MinValue:      ptrFloat(3.5),
+			IsGate:        true,
+			IsMandatory:   true,
+			Description:   "Form QC-017-VMD Rev 03 Gula Semut <= batas berat: Sensitivitas minimum SS",
+		},
+		{
+			ProcessCode:   "VMD_SEMUT_LARGE_FE",
+			Name:          "Test Piece Fe Gula Semut > Batas (VMD)",
+			ParamType:     domain.ParamTypeNumeric,
+			UnitOfMeasure: "mm",
+			MinValue:      ptrFloat(2.5),
+			IsGate:        true,
+			IsMandatory:   true,
+			Description:   "Form QC-017-VMD Rev 03 Gula Semut > batas berat: Sensitivitas minimum Fe",
+		},
+		{
+			ProcessCode:   "VMD_SEMUT_LARGE_NONFE",
+			Name:          "Test Piece Non-Fe Gula Semut > Batas (VMD)",
+			ParamType:     domain.ParamTypeNumeric,
+			UnitOfMeasure: "mm",
+			MinValue:      ptrFloat(3.0),
+			IsGate:        true,
+			IsMandatory:   true,
+			Description:   "Form QC-017-VMD Rev 03 Gula Semut > batas berat: Sensitivitas minimum Non-Fe",
+		},
+		{
+			ProcessCode:   "VMD_SEMUT_LARGE_SS",
+			Name:          "Test Piece SS Gula Semut > Batas (VMD)",
+			ParamType:     domain.ParamTypeNumeric,
+			UnitOfMeasure: "mm",
+			MinValue:      ptrFloat(3.5),
+			IsGate:        true,
+			IsMandatory:   true,
+			Description:   "Form QC-017-VMD Rev 03 Gula Semut > batas berat: Sensitivitas minimum SS",
+		},
+	}
+
+	existing, err := uc.repo.ListParameters(ctx, nil, "")
+	existingCodes := make(map[string]bool)
+	if err == nil {
+		for _, ex := range existing {
+			existingCodes[strings.ToUpper(strings.TrimSpace(ex.ProcessCode))] = true
+		}
 	}
 
 	for _, p := range defaults {
-		_ = uc.repo.CreateParameter(ctx, &p)
+		if existingCodes[p.ProcessCode] {
+			continue
+		}
+		paramCopy := p
+		_ = uc.repo.CreateParameter(ctx, &paramCopy)
 	}
 	return nil
 }
@@ -685,25 +847,49 @@ func (uc *qcUseCase) CreateHygieneCheck(ctx context.Context, dto CreateHygieneCh
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal membuat nomor dokumen CPH")
 	}
-	isPassed := dto.WorkWearClean && dto.HairNet && dto.NailsClean && dto.NoJewelry && dto.WorkShoesClean && dto.HandWashing && dto.HealthFit
+	docCode := strings.TrimSpace(dto.DocumentCode)
+	if docCode == "" {
+		docCode = "QC-027-CPH"
+	}
+	revCode := strings.TrimSpace(dto.RevisionCode)
+	if revCode == "" {
+		revCode = "01"
+	}
+	maskClean := true
+	if dto.MaskClean != nil {
+		maskClean = *dto.MaskClean
+	}
+	glovesClean := true
+	if dto.GlovesClean != nil {
+		glovesClean = *dto.GlovesClean
+	}
+	isPassed := dto.WorkWearClean && dto.HairNet && maskClean && glovesClean && dto.NailsClean && dto.NoJewelry && dto.WorkShoesClean && dto.HandWashing && dto.HealthFit
 	check := &domain.PersonalHygieneCheck{
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
-		CheckDate:      dto.CheckDate,
-		Shift:          dto.Shift,
-		Line:           dto.Line,
-		EmployeeName:   dto.EmployeeName,
-		WorkWearClean:  dto.WorkWearClean,
-		HairNet:        dto.HairNet,
-		NailsClean:     dto.NailsClean,
-		NoJewelry:      dto.NoJewelry,
-		WorkShoesClean: dto.WorkShoesClean,
-		HandWashing:    dto.HandWashing,
-		HealthFit:      dto.HealthFit,
-		IsPassed:       isPassed,
-		ActionTaken:    dto.ActionTaken,
-		InspectorName:  dto.InspectorName,
-		Notes:          dto.Notes,
+		DocumentCode:       docCode,
+		RevisionCode:       revCode,
+		CheckDate:          dto.CheckDate,
+		Shift:              dto.Shift,
+		Line:               dto.Line,
+		EmployeeName:       dto.EmployeeName,
+		WorkWearClean:      dto.WorkWearClean,
+		HairNet:            dto.HairNet,
+		MaskClean:          maskClean,
+		GlovesClean:        glovesClean,
+		NailsClean:         dto.NailsClean,
+		NoJewelry:          dto.NoJewelry,
+		WorkShoesClean:     dto.WorkShoesClean,
+		HandWashing:        dto.HandWashing,
+		HealthFit:          dto.HealthFit,
+		IsPassed:           isPassed,
+		ActionTaken:        dto.ActionTaken,
+		InspectorName:      dto.InspectorName,
+		PICResponsible:     dto.PICResponsible,
+		MonitorName:        dto.MonitorName,
+		QAVerifiedBy:       dto.QAVerifiedBy,
+		QAVerifiedDate:     dto.QAVerifiedDate,
+		Notes:              dto.Notes,
 	}
 	if err := uc.repo.CreateHygieneCheck(ctx, check); err != nil {
 		return nil, apperrors.NewInternal(err)
@@ -736,6 +922,12 @@ func (uc *qcUseCase) UpdateHygieneCheck(ctx context.Context, id uuid.UUID, dto U
 		return nil, err
 	}
 
+	if dto.DocumentCode != "" {
+		check.DocumentCode = dto.DocumentCode
+	}
+	if dto.RevisionCode != "" {
+		check.RevisionCode = dto.RevisionCode
+	}
 	if dto.CheckDate != "" {
 		check.CheckDate = dto.CheckDate
 	}
@@ -754,6 +946,12 @@ func (uc *qcUseCase) UpdateHygieneCheck(ctx context.Context, id uuid.UUID, dto U
 	if dto.HairNet != nil {
 		check.HairNet = *dto.HairNet
 	}
+	if dto.MaskClean != nil {
+		check.MaskClean = *dto.MaskClean
+	}
+	if dto.GlovesClean != nil {
+		check.GlovesClean = *dto.GlovesClean
+	}
 	if dto.NailsClean != nil {
 		check.NailsClean = *dto.NailsClean
 	}
@@ -769,12 +967,24 @@ func (uc *qcUseCase) UpdateHygieneCheck(ctx context.Context, id uuid.UUID, dto U
 	if dto.HealthFit != nil {
 		check.HealthFit = *dto.HealthFit
 	}
-	check.IsPassed = check.WorkWearClean && check.HairNet && check.NailsClean && check.NoJewelry && check.WorkShoesClean && check.HandWashing && check.HealthFit
+	check.IsPassed = check.WorkWearClean && check.HairNet && check.MaskClean && check.GlovesClean && check.NailsClean && check.NoJewelry && check.WorkShoesClean && check.HandWashing && check.HealthFit
 	if dto.ActionTaken != "" {
 		check.ActionTaken = dto.ActionTaken
 	}
 	if dto.InspectorName != "" {
 		check.InspectorName = dto.InspectorName
+	}
+	if dto.PICResponsible != "" {
+		check.PICResponsible = dto.PICResponsible
+	}
+	if dto.MonitorName != "" {
+		check.MonitorName = dto.MonitorName
+	}
+	if dto.QAVerifiedBy != "" {
+		check.QAVerifiedBy = dto.QAVerifiedBy
+	}
+	if dto.QAVerifiedDate != "" {
+		check.QAVerifiedDate = dto.QAVerifiedDate
 	}
 	if dto.Notes != "" {
 		check.Notes = dto.Notes
@@ -798,15 +1008,48 @@ func (uc *qcUseCase) DeleteHygieneCheck(ctx context.Context, id uuid.UUID) error
 	return nil
 }
 
+func preOpChecklistAllOK(floor, wall, equip, trash, light, pest bool, checklistJSON string, gauss *float64) bool {
+	if !(floor && wall && equip && trash && light && pest) {
+		return false
+	}
+	if gauss != nil && *gauss < 7000 {
+		return false
+	}
+	if strings.TrimSpace(checklistJSON) != "" {
+		var items []struct {
+			Passed bool `json:"passed"`
+		}
+		if err := json.Unmarshal([]byte(checklistJSON), &items); err == nil {
+			for _, item := range items {
+				if !item.Passed {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
 func (uc *qcUseCase) CreatePreOpCheck(ctx context.Context, dto CreatePreOpCheckDTO) (*domain.PreOpSanitationCheck, error) {
 	docNo, err := docseq.Next(ctx, uc.repo, "SSO", dto.CheckDate)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal membuat nomor dokumen SSO")
 	}
+	docCode := strings.TrimSpace(dto.DocumentCode)
+	if docCode == "" {
+		docCode = "PRO-006-SSO"
+	}
+	revCode := strings.TrimSpace(dto.RevisionCode)
+	if revCode == "" {
+		revCode = "00"
+	}
+	ftStatus := strings.TrimSpace(dto.FairtradeStatus)
+	if ftStatus == "" {
+		ftStatus = "FAIRTRADE"
+	}
 	status := dto.Status
 	if status == "" {
-		allOk := dto.FloorClean && dto.WallCeilingClean && dto.EquipmentSanitized && dto.TrashBinClosed && dto.LightingProtected && dto.PestControlIntact
-		if allOk {
+		if preOpChecklistAllOK(dto.FloorClean, dto.WallCeilingClean, dto.EquipmentSanitized, dto.TrashBinClosed, dto.LightingProtected, dto.PestControlIntact, dto.ChecklistItems, dto.GaussReading) {
 			status = "approved"
 		} else {
 			status = "action_required"
@@ -815,6 +1058,9 @@ func (uc *qcUseCase) CreatePreOpCheck(ctx context.Context, dto CreatePreOpCheckD
 	check := &domain.PreOpSanitationCheck{
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
+		DocumentCode:       docCode,
+		RevisionCode:       revCode,
+		FairtradeStatus:    ftStatus,
 		CheckDate:          dto.CheckDate,
 		CheckTime:          dto.CheckTime,
 		Shift:              dto.Shift,
@@ -825,12 +1071,15 @@ func (uc *qcUseCase) CreatePreOpCheck(ctx context.Context, dto CreatePreOpCheckD
 		TrashBinClosed:     dto.TrashBinClosed,
 		LightingProtected:  dto.LightingProtected,
 		PestControlIntact:  dto.PestControlIntact,
+		ChecklistItems:     dto.ChecklistItems,
 		GaussReading:       dto.GaussReading,
 		MetalTrapClean:     dto.MetalTrapClean,
 		Status:             status,
 		Notes:              dto.Notes,
 		InspectorName:      dto.InspectorName,
 		SupervisorName:     dto.SupervisorName,
+		QAVerifiedBy:       dto.QAVerifiedBy,
+		QAVerifiedDate:     dto.QAVerifiedDate,
 	}
 	if err := uc.repo.CreatePreOpCheck(ctx, check); err != nil {
 		return nil, apperrors.NewInternal(err)
@@ -863,6 +1112,15 @@ func (uc *qcUseCase) UpdatePreOpCheck(ctx context.Context, id uuid.UUID, dto Upd
 		return nil, err
 	}
 
+	if dto.DocumentCode != "" {
+		check.DocumentCode = dto.DocumentCode
+	}
+	if dto.RevisionCode != "" {
+		check.RevisionCode = dto.RevisionCode
+	}
+	if dto.FairtradeStatus != "" {
+		check.FairtradeStatus = dto.FairtradeStatus
+	}
 	if dto.CheckDate != "" {
 		check.CheckDate = dto.CheckDate
 	}
@@ -893,6 +1151,9 @@ func (uc *qcUseCase) UpdatePreOpCheck(ctx context.Context, id uuid.UUID, dto Upd
 	if dto.PestControlIntact != nil {
 		check.PestControlIntact = *dto.PestControlIntact
 	}
+	if dto.ChecklistItems != "" {
+		check.ChecklistItems = dto.ChecklistItems
+	}
 	if dto.GaussReading != nil {
 		check.GaussReading = dto.GaussReading
 	}
@@ -902,8 +1163,7 @@ func (uc *qcUseCase) UpdatePreOpCheck(ctx context.Context, id uuid.UUID, dto Upd
 	if dto.Status != "" {
 		check.Status = dto.Status
 	} else {
-		allOk := check.FloorClean && check.WallCeilingClean && check.EquipmentSanitized && check.TrashBinClosed && check.LightingProtected && check.PestControlIntact
-		if allOk {
+		if preOpChecklistAllOK(check.FloorClean, check.WallCeilingClean, check.EquipmentSanitized, check.TrashBinClosed, check.LightingProtected, check.PestControlIntact, check.ChecklistItems, check.GaussReading) {
 			check.Status = "approved"
 		} else {
 			check.Status = "action_required"
@@ -917,6 +1177,12 @@ func (uc *qcUseCase) UpdatePreOpCheck(ctx context.Context, id uuid.UUID, dto Upd
 	}
 	if dto.SupervisorName != "" {
 		check.SupervisorName = dto.SupervisorName
+	}
+	if dto.QAVerifiedBy != "" {
+		check.QAVerifiedBy = dto.QAVerifiedBy
+	}
+	if dto.QAVerifiedDate != "" {
+		check.QAVerifiedDate = dto.QAVerifiedDate
 	}
 
 	if err := uc.repo.UpdatePreOpCheck(ctx, check); err != nil {
@@ -959,9 +1225,19 @@ func defaultDocStatus(s string) string {
 }
 
 func mapPackagingCheckToDTO(c *domain.PackagingQualityCheck) PackagingCheckResponseDTO {
+	docCode := c.DocumentCode
+	if docCode == "" || docCode == "QC-006-PBK" {
+		docCode = "QC-003-PBK"
+	}
+	revCode := c.RevisionCode
+	if revCode == "" {
+		revCode = "03"
+	}
 	return PackagingCheckResponseDTO{
 		ID:              c.ID,
 		DocumentNo:      c.DocumentNo,
+		DocumentCode:    docCode,
+		RevisionCode:    revCode,
 		FairtradeStatus: c.FairtradeStatus,
 		CheckMonth:      c.CheckMonth,
 		GoodsReceiptID:  c.GoodsReceiptID,
@@ -1004,13 +1280,19 @@ func (uc *qcUseCase) CreatePackagingCheck(ctx context.Context, dto CreatePackagi
 
 	overallStatus := computePBKStatus(dto.PassedQty, dto.FailedQty)
 	now := time.Now()
-	var qcDate *time.Time
-	if dto.QCName != "" {
+	qcDate := dto.QCDate
+	if qcDate == nil && dto.QCName != "" {
 		qcDate = &now
 	}
-	var qaDate *time.Time
-	if dto.QAName != "" {
-		qaDate = &now
+	qaDate := dto.QADate
+
+	docCode := strings.TrimSpace(dto.DocumentCode)
+	if docCode == "" || docCode == "QC-006-PBK" {
+		docCode = "QC-003-PBK"
+	}
+	revCode := strings.TrimSpace(dto.RevisionCode)
+	if revCode == "" {
+		revCode = "03"
 	}
 
 	docNo, err := docseq.Next(ctx, uc.repo, "PBK", dto.CheckDate)
@@ -1020,6 +1302,8 @@ func (uc *qcUseCase) CreatePackagingCheck(ctx context.Context, dto CreatePackagi
 	check := &domain.PackagingQualityCheck{
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
+		DocumentCode:       docCode,
+		RevisionCode:       revCode,
 		FairtradeStatus:    strings.TrimSpace(dto.FairtradeStatus),
 		CheckMonth:         dto.CheckMonth,
 		GoodsReceiptID:     dto.GoodsReceiptID,
@@ -1114,6 +1398,18 @@ func (uc *qcUseCase) UpdatePackagingCheck(ctx context.Context, id uuid.UUID, dto
 		return nil, err
 	}
 
+	if dto.DocumentCode != nil && strings.TrimSpace(*dto.DocumentCode) != "" {
+		check.DocumentCode = strings.TrimSpace(*dto.DocumentCode)
+	}
+	if check.DocumentCode == "" || check.DocumentCode == "QC-006-PBK" {
+		check.DocumentCode = "QC-003-PBK"
+	}
+	if dto.RevisionCode != nil && strings.TrimSpace(*dto.RevisionCode) != "" {
+		check.RevisionCode = strings.TrimSpace(*dto.RevisionCode)
+	}
+	if check.RevisionCode == "" {
+		check.RevisionCode = "03"
+	}
 	if dto.FairtradeStatus != nil {
 		check.FairtradeStatus = strings.TrimSpace(*dto.FairtradeStatus)
 	}
@@ -1166,17 +1462,20 @@ func (uc *qcUseCase) UpdatePackagingCheck(ctx context.Context, id uuid.UUID, dto
 	check.OverallStatus = computePBKStatus(check.PassedQty, check.FailedQty)
 
 	now := time.Now()
+	if dto.QCDate != nil {
+		check.QCDate = dto.QCDate
+	}
 	if dto.QCName != "" {
 		check.QCName = dto.QCName
 		if check.QCDate == nil {
 			check.QCDate = &now
 		}
 	}
+	if dto.QADate != nil {
+		check.QADate = dto.QADate
+	}
 	if dto.QAName != "" {
 		check.QAName = dto.QAName
-		if check.QADate == nil {
-			check.QADate = &now
-		}
 	}
 	if dto.Notes != "" {
 		check.Notes = dto.Notes
@@ -1225,12 +1524,23 @@ func casStatusWithTarp(base, tarpCondition string) string {
 }
 
 func mapArmadaCheckToDTO(c *domain.SupplierArmadaCheck) ArmadaCheckResponseDTO {
+	docCode := c.DocumentCode
+	if docCode == "" {
+		docCode = "QC-007-CAS"
+	}
+	revCode := c.RevisionCode
+	if revCode == "" {
+		revCode = "02"
+	}
 	return ArmadaCheckResponseDTO{
 		ID:                c.ID,
 		DocumentNo:        c.DocumentNo,
+		DocumentCode:      docCode,
+		RevisionCode:      revCode,
 		GoodsReceiptID:    c.GoodsReceiptID,
 		LBMNo:             c.LBMNo,
 		CheckDate:         c.CheckDate,
+		IDType:            c.IDType,
 		IDNumber:          c.IDNumber,
 		DriverName:        c.DriverName,
 		BirthPlace:        c.BirthPlace,
@@ -1275,19 +1585,25 @@ func (uc *qcUseCase) CreateArmadaCheck(ctx context.Context, dto CreateArmadaChec
 		return nil, apperrors.NewBadRequest("Nama pengemudi dan tanggal checklist wajib diisi")
 	}
 
-	overallStatus := casStatusWithTarp(computeCASStatus(
+	overallStatus := computeCASStatus(
 		dto.CabinSafe, dto.UndercarriageSafe, dto.CargoAreaSafe,
 		dto.FloorClean, dto.WallRightClean, dto.WallLeftClean, dto.CeilingClean, dto.DoorClean,
-	), dto.TarpCondition)
+	)
 
 	now := time.Now()
-	var qcDate *time.Time
-	if dto.QCName != "" {
+	qcDate := dto.QCDate
+	if qcDate == nil && dto.QCName != "" {
 		qcDate = &now
 	}
-	var qaDate *time.Time
-	if dto.QAName != "" {
-		qaDate = &now
+	qaDate := dto.QADate
+
+	docCode := strings.TrimSpace(dto.DocumentCode)
+	if docCode == "" {
+		docCode = "QC-007-CAS"
+	}
+	revCode := strings.TrimSpace(dto.RevisionCode)
+	if revCode == "" {
+		revCode = "02"
 	}
 
 	docNo, err := docseq.Next(ctx, uc.repo, "CAS", dto.CheckDate)
@@ -1297,9 +1613,12 @@ func (uc *qcUseCase) CreateArmadaCheck(ctx context.Context, dto CreateArmadaChec
 	check := &domain.SupplierArmadaCheck{
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
+		DocumentCode:       docCode,
+		RevisionCode:       revCode,
 		GoodsReceiptID:    dto.GoodsReceiptID,
 		LBMNo:             dto.LBMNo,
 		CheckDate:         dto.CheckDate,
+		IDType:            strings.TrimSpace(dto.IDType),
 		IDNumber:          dto.IDNumber,
 		DriverName:        dto.DriverName,
 		BirthPlace:        dto.BirthPlace,
@@ -1369,6 +1688,18 @@ func (uc *qcUseCase) UpdateArmadaCheck(ctx context.Context, id uuid.UUID, dto Up
 		return nil, err
 	}
 
+	if dto.DocumentCode != nil && strings.TrimSpace(*dto.DocumentCode) != "" {
+		check.DocumentCode = strings.TrimSpace(*dto.DocumentCode)
+	}
+	if check.DocumentCode == "" {
+		check.DocumentCode = "QC-007-CAS"
+	}
+	if dto.RevisionCode != nil && strings.TrimSpace(*dto.RevisionCode) != "" {
+		check.RevisionCode = strings.TrimSpace(*dto.RevisionCode)
+	}
+	if check.RevisionCode == "" {
+		check.RevisionCode = "02"
+	}
 	if dto.GoodsReceiptID != nil {
 		check.GoodsReceiptID = dto.GoodsReceiptID
 	}
@@ -1377,6 +1708,9 @@ func (uc *qcUseCase) UpdateArmadaCheck(ctx context.Context, id uuid.UUID, dto Up
 	}
 	if dto.CheckDate != "" {
 		check.CheckDate = dto.CheckDate
+	}
+	if dto.IDType != nil {
+		check.IDType = strings.TrimSpace(*dto.IDType)
 	}
 	if dto.IDNumber != "" {
 		check.IDNumber = dto.IDNumber
@@ -1418,34 +1752,57 @@ func (uc *qcUseCase) UpdateArmadaCheck(ctx context.Context, id uuid.UUID, dto Up
 		check.VehicleType = dto.VehicleType
 	}
 
-	check.CabinSafe = dto.CabinSafe
-	check.UndercarriageSafe = dto.UndercarriageSafe
-	check.CargoAreaSafe = dto.CargoAreaSafe
-	check.FloorClean = dto.FloorClean
-	check.WallRightClean = dto.WallRightClean
-	check.WallLeftClean = dto.WallLeftClean
-	check.CeilingClean = dto.CeilingClean
-	check.TarpCondition = dto.TarpCondition
-	check.RowRemarks = dto.RowRemarks
-	check.DoorClean = dto.DoorClean
+	if dto.CabinSafe != nil {
+		check.CabinSafe = *dto.CabinSafe
+	}
+	if dto.UndercarriageSafe != nil {
+		check.UndercarriageSafe = *dto.UndercarriageSafe
+	}
+	if dto.CargoAreaSafe != nil {
+		check.CargoAreaSafe = *dto.CargoAreaSafe
+	}
+	if dto.FloorClean != nil {
+		check.FloorClean = *dto.FloorClean
+	}
+	if dto.WallRightClean != nil {
+		check.WallRightClean = *dto.WallRightClean
+	}
+	if dto.WallLeftClean != nil {
+		check.WallLeftClean = *dto.WallLeftClean
+	}
+	if dto.CeilingClean != nil {
+		check.CeilingClean = *dto.CeilingClean
+	}
+	if dto.TarpCondition != "" {
+		check.TarpCondition = dto.TarpCondition
+	}
+	if dto.RowRemarks != "" {
+		check.RowRemarks = dto.RowRemarks
+	}
+	if dto.DoorClean != nil {
+		check.DoorClean = *dto.DoorClean
+	}
 
-	check.OverallStatus = casStatusWithTarp(computeCASStatus(
+	check.OverallStatus = computeCASStatus(
 		check.CabinSafe, check.UndercarriageSafe, check.CargoAreaSafe,
 		check.FloorClean, check.WallRightClean, check.WallLeftClean, check.CeilingClean, check.DoorClean,
-	), check.TarpCondition)
+	)
 
 	now := time.Now()
+	if dto.QCDate != nil {
+		check.QCDate = dto.QCDate
+	}
 	if dto.QCName != "" {
 		check.QCName = dto.QCName
 		if check.QCDate == nil {
 			check.QCDate = &now
 		}
 	}
+	if dto.QADate != nil {
+		check.QADate = dto.QADate
+	}
 	if dto.QAName != "" {
 		check.QAName = dto.QAName
-		if check.QADate == nil {
-			check.QADate = &now
-		}
 	}
 	if dto.Notes != "" {
 		check.Notes = dto.Notes

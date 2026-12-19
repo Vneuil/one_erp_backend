@@ -17,7 +17,7 @@ func normalizeCPPEquipment(name string) string {
 	n := strings.ToLower(strings.TrimSpace(name))
 	switch {
 	case n == "":
-		return "Metal Detector"
+		return ""
 	case strings.Contains(n, "x-ray") || strings.Contains(n, "xray") || strings.Contains(n, "x ray"):
 		return "X-Ray"
 	case strings.Contains(n, "metal"):

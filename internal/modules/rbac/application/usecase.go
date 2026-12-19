@@ -16,7 +16,7 @@ import (
 // this package's own Enforce middleware.
 var allModules = []string{
 	"sales", "pos", "procurement", "loyalty", "crm", "omnichannel", "marketplace",
-	"inventory", "warehouse", "manufacturing", "bom", "qc", "product", "customers", "suppliers",
+	"inventory", "warehouse", "manufacturing", "bom", "qc", "qa", "product", "customers", "suppliers",
 	"salesmen", "shipping-methods", "product-categories", "units-of-measure",
 	"payment-terms", "customer-types", "tax-rates",
 	"finance", "banking", "assets", "commission", "contracts",
@@ -30,6 +30,7 @@ var allModules = []string{
 // sub-module permissions are saved.
 var moduleParentFallback = map[string]string{
 	"bom": "manufacturing",
+	"qa":  "qc",
 }
 
 type RoleWithPermissionsDTO struct {
@@ -188,6 +189,48 @@ func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUI
 			"Akun Karyawan: akses portal mandiri karyawan (Jobdesc Gate, notifikasi Teladan, & evaluasi training)",
 			"Menjalankan tugas sesuai Job Description yang telah disetujui, mengikuti program pelatihan perusahaan, serta mengisi kuesioner evaluasi pasca-training melalui portal mandiri karyawan.",
 			func(m string) PermissionDTO {
+				return PermissionDTO{Module: m}
+			},
+		},
+		{
+			"QC Inspector",
+			"Inspektor Kontrol Mutu harian (CPH, SSO, PBD, PBK, CAS, MNA, MNO, MNC, MPN, PJD, VMD, CPA) tanpa akses harga atau approval QA final",
+			"Melaksanakan inspeksi mutu operasional harian dan pencatatan form QC tanpa hak approval QA final maupun akses nominal harga.",
+			func(m string) PermissionDTO {
+				if m == "qc" {
+					return PermissionDTO{Module: m, CanView: true, CanCreate: true, CanEdit: true, CanSubmit: true}
+				}
+				if m == "qa" || m == "manufacturing" || m == "inventory" || m == "suppliers" || m == "product" {
+					return PermissionDTO{Module: m, CanView: true}
+				}
+				return PermissionDTO{Module: m}
+			},
+		},
+		{
+			"QA Supervisor",
+			"Supervisor Quality Assurance: verifikasi QA, approval, void inspeksi, traceability QA-044-LST, dan manajemen sertifikasi",
+			"Melakukan verifikasi dokumen QA, approval pelepasan mutu, investigasi Brontol/Retur, serta audit ketertelusuran dan sertifikasi supplier/produk.",
+			func(m string) PermissionDTO {
+				if m == "qa" || m == "qc" {
+					return PermissionDTO{Module: m, CanView: true, CanCreate: true, CanEdit: true, CanDelete: true, CanSubmit: true, CanManage: true, CanApprove: true}
+				}
+				if m == "suppliers" || m == "product" || m == "manufacturing" || m == "inventory" || m == "sales" || m == "report" {
+					return PermissionDTO{Module: m, CanView: true, CanCreate: true, CanEdit: true}
+				}
+				return PermissionDTO{Module: m}
+			},
+		},
+		{
+			"Production Operator",
+			"Operator & Admin Lantai Produksi (Order Produksi, BOM, LHO, LHP, LST) tanpa akses harga",
+			"Menjalankan operasional lantai produksi, pencatatan LHO, LHP, dan pengajuan LST tanpa akses nominal harga.",
+			func(m string) PermissionDTO {
+				if m == "manufacturing" || m == "bom" {
+					return PermissionDTO{Module: m, CanView: true, CanCreate: true, CanEdit: true, CanSubmit: true}
+				}
+				if m == "qc" || m == "inventory" || m == "warehouse" || m == "product" {
+					return PermissionDTO{Module: m, CanView: true}
+				}
 				return PermissionDTO{Module: m}
 			},
 		},

@@ -21,6 +21,17 @@ import (
 // Sieving Monitoring (MNA — Form QC-009-MNA.01)
 // ─────────────────────────────────────────────────────────────────────────────
 
+func normalizeMNACategory(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "oven", "matang", "cooked":
+		return "Oven"
+	case "mentah", "raw", "":
+		return "Mentah"
+	default:
+		return strings.TrimSpace(raw)
+	}
+}
+
 func (uc *qcUseCase) CreateSievingLog(ctx context.Context, dto CreateSievingLogDTO) (*domain.SievingMonitoringLog, error) {
 	if strings.TrimSpace(dto.MachineNo) == "" {
 		return nil, apperrors.NewBadRequest("Nomor mesin wajib diisi")
@@ -34,21 +45,18 @@ func (uc *qcUseCase) CreateSievingLog(ctx context.Context, dto CreateSievingLogD
 	if strings.TrimSpace(dto.BatchNo) == "" {
 		return nil, apperrors.NewBadRequest("Nomor batch wajib diisi")
 	}
-	if strings.TrimSpace(dto.InitialPICName) == "" || strings.TrimSpace(dto.FinalPICName) == "" {
-		return nil, apperrors.NewBadRequest("Nama PIC awal dan akhir wajib diisi")
+	if strings.TrimSpace(dto.InitialPICName) == "" {
+		return nil, apperrors.NewBadRequest("Nama PIC awal wajib diisi")
 	}
 
 	month := dto.CheckMonth
 	if month == "" && len(dto.CheckDate) >= 7 {
 		month = dto.CheckDate[:7]
 	}
-	category := dto.Category
-	if category == "" {
-		category = "Mentah"
-	}
-	meshSize := dto.MeshSize
+	category := normalizeMNACategory(dto.Category)
+	meshSize := strings.TrimSpace(dto.MeshSize)
 	if meshSize == "" {
-		meshSize = "Mesh 18"
+		return nil, apperrors.NewBadRequest("Ukuran mesh wajib diisi")
 	}
 
 	docNo, err := docseq.Next(ctx, uc.repo, "MNA", dto.CheckDate)
@@ -56,14 +64,8 @@ func (uc *qcUseCase) CreateSievingLog(ctx context.Context, dto CreateSievingLogD
 		return nil, apperrors.NewInternal(err, "Gagal membuat nomor dokumen MNA")
 	}
 
-	initCond := dto.InitialCondition
-	if initCond == "" {
-		initCond = "Baik & Bersih"
-	}
-	finalCond := dto.FinalCondition
-	if finalCond == "" {
-		finalCond = "Baik & Bersih"
-	}
+	initCond := strings.TrimSpace(dto.InitialCondition)
+	finalCond := strings.TrimSpace(dto.FinalCondition)
 
 	initPassed := true
 	if dto.InitialQCPassed != nil {
@@ -83,10 +85,23 @@ func (uc *qcUseCase) CreateSievingLog(ctx context.Context, dto CreateSievingLogD
 		}
 	}
 
+	docCode := strings.TrimSpace(dto.DocumentCode)
+	if docCode == "" {
+		docCode = "QC-009-MNA"
+	}
+	revCode := strings.TrimSpace(dto.RevisionCode)
+	if revCode == "" {
+		revCode = "01"
+	}
+	ftStatus := strings.TrimSpace(dto.FairtradeStatus)
+
 	item := &domain.SievingMonitoringLog{
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
-		RevisionCode:      "00",
+		DocumentCode:      docCode,
+		RevisionCode:      revCode,
+		FairtradeStatus:   ftStatus,
+		Certifications:    dto.Certifications,
 		MachineNo:         dto.MachineNo,
 		CheckMonth:        month,
 		CheckDate:         dto.CheckDate,
@@ -178,6 +193,20 @@ func (uc *qcUseCase) UpdateSievingLog(ctx context.Context, id uuid.UUID, dto Upd
 		return nil, err
 	}
 
+	if dto.DocumentCode != "" {
+		item.DocumentCode = dto.DocumentCode
+	} else if item.DocumentCode == "" {
+		item.DocumentCode = "QC-009-MNA"
+	}
+	if dto.RevisionCode != "" {
+		item.RevisionCode = dto.RevisionCode
+	}
+	if dto.FairtradeStatus != "" {
+		item.FairtradeStatus = dto.FairtradeStatus
+	}
+	if dto.Certifications != "" {
+		item.Certifications = dto.Certifications
+	}
 	if dto.MachineNo != "" {
 		item.MachineNo = dto.MachineNo
 	}
@@ -188,7 +217,7 @@ func (uc *qcUseCase) UpdateSievingLog(ctx context.Context, id uuid.UUID, dto Upd
 		item.CheckDate = dto.CheckDate
 	}
 	if dto.Category != "" {
-		item.Category = dto.Category
+		item.Category = normalizeMNACategory(dto.Category)
 	}
 	if dto.ProductionOrderID != nil {
 		item.ProductionOrderID = dto.ProductionOrderID
@@ -425,6 +454,8 @@ func (uc *qcUseCase) CreateMagnetTrapLog(ctx context.Context, dto CreateMagnetTr
 	item := &domain.MagnetTrapLog{
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
+		DocumentCode:       "QC-038-CMT",
+		RevisionCode:       "00",
 		CheckMonth:         month,
 		CheckDate:          dto.CheckDate,
 		Room:               room,
@@ -463,15 +494,19 @@ func (uc *qcUseCase) CreateMagnetTrapLog(ctx context.Context, dto CreateMagnetTr
 		if defect == "Magnet Trap: " {
 			defect = fmt.Sprintf("Kekuatan magnet trap tidak mencukupi standar (di bawah %.0f %s)", minThreshold, unit)
 		}
+		matType := "BM"
+		if strings.Contains(strings.ToLower(item.Room), "matang") {
+			matType = "BO"
+		}
 		_, _ = uc.AutoCreateBrontolOnQCFailure(ctx, AutoBrontolTrigger{
 			SourceStage:        domain.StageMagnetTrap,
 			SourceInspectionID: &item.ID,
 			SourceInspectionNo: item.DocumentNo,
 			ProductionOrderID:  item.ProductionOrderID,
 			BatchNo:            item.BatchNo,
-			ProductName:        "Gula Semut (Line " + item.Room + ")",
+			ProductName:        "Line " + item.Room,
 			MachineNo:          item.MachineNo,
-			MaterialType:       "BM",
+			MaterialType:       matType,
 			DefectReason:       defect,
 			ActionDisposition:  domain.ActionHold,
 			OperatorName:       item.PICName,
@@ -671,7 +706,11 @@ func (uc *qcUseCase) SubmitMagnetTrapLog(ctx context.Context, id uuid.UUID) (*Ma
 	var reqResp interface{}
 	requiresApproval := false
 	if uc.approvalUC != nil {
-		summary := fmt.Sprintf("%s • %s • %s • Rata-rata %.2f mT", item.CheckDate, item.Room, item.MachineNo, item.GaussAverage)
+		_, cmtUnit, _ := uc.resolveMagnetTrapMinThreshold(ctx)
+		if cmtUnit == "" {
+			cmtUnit = "mT"
+		}
+		summary := fmt.Sprintf("%s • %s • %s • Rata-rata %.2f %s", item.CheckDate, item.Room, item.MachineNo, item.GaussAverage, cmtUnit)
 		submitRes, subErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
 			DocumentType:   MagnetTrapLogDocumentType,
 			DocumentID:     item.ID,
@@ -908,15 +947,22 @@ func (uc *qcUseCase) CreateMeshBoltLog(ctx context.Context, dto CreateMeshBoltLo
 		}
 	}
 
-	docCode := dto.DocumentCode
-	if docCode == "" {
-		if formType == "MNB" {
-			docCode = "QC-011-MNB"
-		} else if formType == "MBB" {
-			docCode = "QC-011-MBB"
-		} else {
-			docCode = "QC-011-MNM"
-		}
+	var docCode, revCode string
+	if formType == "MNB" {
+		docCode = "QC-044-MNB"
+		revCode = "00"
+	} else if formType == "MBB" {
+		docCode = "QC-054-MBB"
+		revCode = "00"
+	} else {
+		docCode = "QC-049-MNM"
+		revCode = "01"
+	}
+	if dto.DocumentCode != "" && !strings.HasPrefix(strings.ToUpper(strings.TrimSpace(dto.DocumentCode)), "QC-011-") {
+		docCode = strings.TrimSpace(dto.DocumentCode)
+	}
+	if strings.TrimSpace(dto.RevisionCode) != "" {
+		revCode = strings.TrimSpace(dto.RevisionCode)
 	}
 
 	stageCategory := dto.StageCategory
@@ -952,7 +998,15 @@ func (uc *qcUseCase) CreateMeshBoltLog(ctx context.Context, dto CreateMeshBoltLo
 		}
 	}
 
-	if strings.TrimSpace(dto.PICResponsible) == "" || strings.TrimSpace(dto.InitialPICName) == "" {
+	dto.PICResponsible = strings.TrimSpace(dto.PICResponsible)
+	dto.InitialPICName = strings.TrimSpace(dto.InitialPICName)
+	if dto.PICResponsible == "" {
+		dto.PICResponsible = dto.InitialPICName
+	}
+	if dto.InitialPICName == "" {
+		dto.InitialPICName = dto.PICResponsible
+	}
+	if dto.PICResponsible == "" || dto.InitialPICName == "" {
 		return nil, apperrors.NewBadRequest("Penanggung jawab dan nama PIC wajib diisi")
 	}
 
@@ -1014,6 +1068,8 @@ func (uc *qcUseCase) CreateMeshBoltLog(ctx context.Context, dto CreateMeshBoltLo
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
 		DocumentCode:      docCode,
+		RevisionCode:      revCode,
+		FairtradeStatus:   strings.TrimSpace(dto.FairtradeStatus),
 		FormType:          formType,
 		StageCategory:     stageCategory,
 		CheckMonth:        month,
@@ -1043,6 +1099,7 @@ func (uc *qcUseCase) CreateMeshBoltLog(ctx context.Context, dto CreateMeshBoltLo
 		FinalQCName:       dto.FinalQCName,
 		QAVerifiedBy:      dto.QAVerifiedBy,
 		QAVerifiedAt:      qaAt,
+		BoltLocationNotes: dto.BoltLocationNotes,
 		OverallStatus:     status,
 		Notes:             dto.Notes,
 	}
@@ -1108,8 +1165,17 @@ func (uc *qcUseCase) UpdateMeshBoltLog(ctx context.Context, id uuid.UUID, dto Up
 	if dto.CheckDate != "" {
 		item.CheckDate = dto.CheckDate
 	}
-	if dto.DocumentCode != "" {
+	if dto.DocumentCode != "" && !strings.HasPrefix(strings.ToUpper(strings.TrimSpace(dto.DocumentCode)), "QC-011-") {
 		item.DocumentCode = dto.DocumentCode
+	}
+	if dto.RevisionCode != "" {
+		item.RevisionCode = dto.RevisionCode
+	}
+	if dto.FairtradeStatus != "" {
+		item.FairtradeStatus = dto.FairtradeStatus
+	}
+	if dto.BoltLocationNotes != "" {
+		item.BoltLocationNotes = dto.BoltLocationNotes
 	}
 	if dto.FormType != "" {
 		item.FormType = dto.FormType
@@ -1195,6 +1261,8 @@ func (uc *qcUseCase) UpdateMeshBoltLog(ctx context.Context, id uuid.UUID, dto Up
 		item.OverallStatus = dto.OverallStatus
 	} else if !item.IsCountMatched || !item.FinalIsComplete {
 		item.OverallStatus = "hazard_alert"
+	} else {
+		item.OverallStatus = "passed"
 	}
 	if dto.Notes != "" {
 		item.Notes = dto.Notes
@@ -1287,10 +1355,21 @@ func (uc *qcUseCase) CreateOvenLog(ctx context.Context, dto CreateOvenLogDTO) (*
 		qcPassed = *dto.QCPassed
 	}
 
+	revCode := strings.TrimSpace(dto.RevisionCode)
+	if revCode == "" {
+		revCode = "05"
+	}
+	ftStatus := strings.TrimSpace(dto.FairtradeStatus)
+	if ftStatus == "" {
+		ftStatus = "FAIRTRADE"
+	}
+
 	item := &domain.OvenMonitoringLog{
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
-		RevisionCode:            "05",
+		RevisionCode:            revCode,
+		FairtradeStatus:         ftStatus,
+		Certifications:          dto.Certifications,
 		CheckMonth:              month,
 		CheckDate:               dto.CheckDate,
 		OvenNo:                  dto.OvenNo,
@@ -1374,6 +1453,15 @@ func (uc *qcUseCase) UpdateOvenLog(ctx context.Context, id uuid.UUID, dto Update
 		return nil, err
 	}
 
+	if dto.RevisionCode != "" {
+		item.RevisionCode = dto.RevisionCode
+	}
+	if dto.FairtradeStatus != "" {
+		item.FairtradeStatus = dto.FairtradeStatus
+	}
+	if dto.Certifications != "" {
+		item.Certifications = dto.Certifications
+	}
 	if dto.CheckMonth != "" {
 		item.CheckMonth = dto.CheckMonth
 	}
@@ -1486,7 +1574,7 @@ func (uc *qcUseCase) DeleteOvenLog(ctx context.Context, id uuid.UUID) error {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Filter Mesh Monitoring (MNP - Gula Cair & MMV - VCO — Form QC-011-MNP / MMV)
+// Filter Mesh Monitoring (MNP - Gula Cair & MMV - VCO — Form QC-045-MNP / QC-045-MMV)
 // ─────────────────────────────────────────────────────────────────────────────
 
 // isVCOMeshDTO reports whether a filter-mesh payload belongs to the VCO (MMV) form.
@@ -1518,22 +1606,25 @@ func (uc *qcUseCase) CreateFilterMeshLog(ctx context.Context, dto CreateFilterMe
 	if strings.TrimSpace(dto.CheckDate) == "" {
 		return nil, apperrors.NewBadRequest("Tanggal pemeriksaan wajib diisi")
 	}
-	// Form MMV (saringan mesh VCO) tidak punya kolom nama produk: produknya selalu VCO.
-	// Hanya form MNP (gula cair) yang mewajibkan nama produk.
 	isVCO := isVCOMeshDTO(dto)
 	if isVCO {
 		dto.Category = "vco"
-		if strings.TrimSpace(dto.ProductName) == "" {
-			dto.ProductName = "Virgin Coconut Oil"
-		}
 	}
-	if strings.TrimSpace(dto.ProductName) == "" {
+	if !isVCO && strings.TrimSpace(dto.ProductName) == "" {
 		return nil, apperrors.NewBadRequest("Nama produk wajib diisi")
 	}
 	if strings.TrimSpace(dto.MeshSize) == "" {
 		return nil, apperrors.NewBadRequest("Ukuran mesh wajib diisi")
 	}
-	if strings.TrimSpace(dto.PICResponsible) == "" || strings.TrimSpace(dto.InitialPICName) == "" {
+	dto.PICResponsible = strings.TrimSpace(dto.PICResponsible)
+	dto.InitialPICName = strings.TrimSpace(dto.InitialPICName)
+	if dto.PICResponsible == "" {
+		dto.PICResponsible = dto.InitialPICName
+	}
+	if dto.InitialPICName == "" {
+		dto.InitialPICName = dto.PICResponsible
+	}
+	if dto.PICResponsible == "" || dto.InitialPICName == "" {
 		return nil, apperrors.NewBadRequest("Penanggung jawab dan nama PIC wajib diisi")
 	}
 
@@ -1556,13 +1647,17 @@ func (uc *qcUseCase) CreateFilterMeshLog(ctx context.Context, dto CreateFilterMe
 		}
 	}
 
-	docCode := dto.DocumentCode
-	if docCode == "" {
+	docCode := strings.TrimSpace(dto.DocumentCode)
+	if docCode == "" || strings.HasPrefix(strings.ToUpper(docCode), "QC-011-") {
 		if category == "vco" {
-			docCode = "QC-011-MMV"
+			docCode = "QC-045-MMV"
 		} else {
-			docCode = "QC-011-MNP"
+			docCode = "QC-045-MNP"
 		}
+	}
+	revCode := strings.TrimSpace(dto.RevisionCode)
+	if revCode == "" {
+		revCode = "00"
 	}
 
 	seqPrefix := "MNP"
@@ -1598,6 +1693,8 @@ func (uc *qcUseCase) CreateFilterMeshLog(ctx context.Context, dto CreateFilterMe
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
 		DocumentCode:     docCode,
+		RevisionCode:     revCode,
+		FairtradeStatus:  strings.TrimSpace(dto.FairtradeStatus),
 		Category:         category,
 		Location:         location,
 		CheckMonth:       month,
@@ -1656,6 +1753,15 @@ func (uc *qcUseCase) UpdateFilterMeshLog(ctx context.Context, id uuid.UUID, dto 
 		return nil, err
 	}
 
+	if dto.DocumentCode != "" && !strings.HasPrefix(strings.ToUpper(strings.TrimSpace(dto.DocumentCode)), "QC-011-") {
+		item.DocumentCode = strings.TrimSpace(dto.DocumentCode)
+	}
+	if dto.RevisionCode != "" {
+		item.RevisionCode = strings.TrimSpace(dto.RevisionCode)
+	}
+	if dto.FairtradeStatus != "" {
+		item.FairtradeStatus = strings.TrimSpace(dto.FairtradeStatus)
+	}
 	if dto.CheckMonth != "" {
 		item.CheckMonth = dto.CheckMonth
 	}
@@ -1745,7 +1851,7 @@ func (uc *qcUseCase) DeleteFilterMeshLog(ctx context.Context, id uuid.UUID) erro
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Brontol Blade Monitoring (MPB — Form QC-011-MPB.01)
+// Brontol Blade Monitoring (MPB — Form QC-055-MPB)
 // ─────────────────────────────────────────────────────────────────────────────
 
 func (uc *qcUseCase) CreateBrontolBladeLog(ctx context.Context, dto CreateBrontolBladeLogDTO) (*domain.BrontolBladeMonitoringLog, error) {
@@ -1755,7 +1861,15 @@ func (uc *qcUseCase) CreateBrontolBladeLog(ctx context.Context, dto CreateBronto
 	if strings.TrimSpace(dto.ProductName) == "" {
 		return nil, apperrors.NewBadRequest("Nama produk wajib diisi")
 	}
-	if strings.TrimSpace(dto.PICResponsible) == "" || strings.TrimSpace(dto.InitialPICName) == "" {
+	dto.PICResponsible = strings.TrimSpace(dto.PICResponsible)
+	dto.InitialPICName = strings.TrimSpace(dto.InitialPICName)
+	if dto.PICResponsible == "" {
+		dto.PICResponsible = dto.InitialPICName
+	}
+	if dto.InitialPICName == "" {
+		dto.InitialPICName = dto.PICResponsible
+	}
+	if dto.PICResponsible == "" || dto.InitialPICName == "" {
 		return nil, apperrors.NewBadRequest("Penanggung jawab dan nama PIC wajib diisi")
 	}
 
@@ -1769,9 +1883,13 @@ func (uc *qcUseCase) CreateBrontolBladeLog(ctx context.Context, dto CreateBronto
 		location = "Ruang ayak matang"
 	}
 
-	docCode := dto.DocumentCode
-	if docCode == "" {
-		docCode = "QC-011-MPB"
+	docCode := strings.TrimSpace(dto.DocumentCode)
+	if docCode == "" || strings.HasPrefix(strings.ToUpper(docCode), "QC-011-") {
+		docCode = "QC-055-MPB"
+	}
+	revCode := strings.TrimSpace(dto.RevisionCode)
+	if revCode == "" {
+		revCode = "00"
 	}
 
 	docNo, err := docseq.Next(ctx, uc.repo, "MPB", dto.CheckDate)
@@ -1803,6 +1921,8 @@ func (uc *qcUseCase) CreateBrontolBladeLog(ctx context.Context, dto CreateBronto
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
 		DocumentNo:         docNo,
 		DocumentCode:     docCode,
+		RevisionCode:     revCode,
+		FairtradeStatus:  strings.TrimSpace(dto.FairtradeStatus),
 		CheckMonth:       month,
 		CheckDate:        dto.CheckDate,
 		DayOfWeek:        dto.DayOfWeek,
@@ -1878,6 +1998,15 @@ func (uc *qcUseCase) UpdateBrontolBladeLog(ctx context.Context, id uuid.UUID, dt
 		return nil, err
 	}
 
+	if dto.DocumentCode != "" && !strings.HasPrefix(strings.ToUpper(strings.TrimSpace(dto.DocumentCode)), "QC-011-") {
+		item.DocumentCode = strings.TrimSpace(dto.DocumentCode)
+	}
+	if dto.RevisionCode != "" {
+		item.RevisionCode = strings.TrimSpace(dto.RevisionCode)
+	}
+	if dto.FairtradeStatus != "" {
+		item.FairtradeStatus = strings.TrimSpace(dto.FairtradeStatus)
+	}
 	if dto.CheckMonth != "" {
 		item.CheckMonth = dto.CheckMonth
 	}
@@ -1931,6 +2060,14 @@ func (uc *qcUseCase) UpdateBrontolBladeLog(ctx context.Context, id uuid.UUID, dt
 	}
 	if dto.OverallStatus != "" {
 		item.OverallStatus = dto.OverallStatus
+	} else {
+		if item.InitialCondition == "Gompal" || item.InitialCondition == "Retak" || item.FinalCondition == "Gompal" || item.FinalCondition == "Retak" {
+			item.OverallStatus = "hazard_alert"
+		} else if item.InitialCondition != "Baik" || item.FinalCondition != "Baik" || item.InitialFindings != "" || item.FinalFindings != "" {
+			item.OverallStatus = "action_required"
+		} else {
+			item.OverallStatus = "passed"
+		}
 	}
 	if dto.Notes != "" {
 		item.Notes = dto.Notes

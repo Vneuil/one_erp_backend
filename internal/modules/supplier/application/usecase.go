@@ -17,6 +17,7 @@ type SupplierUseCase interface {
 	Create(ctx context.Context, dto CreateSupplierDTO) (*SupplierResponseDTO, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*SupplierResponseDTO, error)
 	List(ctx context.Context, query types.PaginationQuery) ([]SupplierResponseDTO, types.PaginationMeta, error)
+	ListByCertScheme(ctx context.Context, query types.PaginationQuery, certScheme string) ([]SupplierResponseDTO, types.PaginationMeta, error)
 	Update(ctx context.Context, id uuid.UUID, dto UpdateSupplierDTO) (*SupplierResponseDTO, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 	SetStatus(ctx context.Context, id uuid.UUID, status string) (*SupplierResponseDTO, error)
@@ -153,6 +154,28 @@ func (uc *supplierUseCase) List(ctx context.Context, query types.PaginationQuery
 		return nil, types.PaginationMeta{}, apperrors.NewInternal(err, "Failed to list suppliers")
 	}
 
+	meta := types.NewPaginationMeta(total, query.Page, query.PerPage)
+	return ToSupplierResponseList(suppliers), meta, nil
+}
+
+type certSchemeSupplierLister interface {
+	ListByCertScheme(ctx context.Context, query types.PaginationQuery, certScheme string) ([]domain.Supplier, int64, error)
+}
+
+func (uc *supplierUseCase) ListByCertScheme(ctx context.Context, query types.PaginationQuery, certScheme string) ([]SupplierResponseDTO, types.PaginationMeta, error) {
+	scheme := strings.TrimSpace(certScheme)
+	if scheme == "" {
+		return uc.List(ctx, query)
+	}
+	lister, ok := uc.repo.(certSchemeSupplierLister)
+	if !ok {
+		return uc.List(ctx, query)
+	}
+	query.SetDefaults()
+	suppliers, total, err := lister.ListByCertScheme(ctx, query, scheme)
+	if err != nil {
+		return nil, types.PaginationMeta{}, apperrors.NewInternal(err, "Failed to list suppliers")
+	}
 	meta := types.NewPaginationMeta(total, query.Page, query.PerPage)
 	return ToSupplierResponseList(suppliers), meta, nil
 }

@@ -126,12 +126,16 @@ type QCStatsResponseDTO struct {
 }
 
 type CreateHygieneCheckDTO struct {
+	DocumentCode   string `json:"documentCode,omitempty"`
+	RevisionCode   string `json:"revisionCode,omitempty"`
 	CheckDate      string `json:"checkDate" validate:"required"`
 	Shift          string `json:"shift" validate:"required"`
 	Line           string `json:"line" validate:"required"`
 	EmployeeName   string `json:"employeeName" validate:"required"`
 	WorkWearClean  bool   `json:"workWearClean"`
 	HairNet        bool   `json:"hairNet"`
+	MaskClean      *bool  `json:"maskClean,omitempty"`
+	GlovesClean    *bool  `json:"glovesClean,omitempty"`
 	NailsClean     bool   `json:"nailsClean"`
 	NoJewelry      bool   `json:"noJewelry"`
 	WorkShoesClean bool   `json:"workShoesClean"`
@@ -140,16 +144,24 @@ type CreateHygieneCheckDTO struct {
 	IsPassed       bool   `json:"isPassed"`
 	ActionTaken    string `json:"actionTaken,omitempty"`
 	InspectorName  string `json:"inspectorName" validate:"required"`
+	PICResponsible string `json:"picResponsible,omitempty"`
+	MonitorName    string `json:"monitorName,omitempty"`
+	QAVerifiedBy   string `json:"qaVerifiedBy,omitempty"`
+	QAVerifiedDate string `json:"qaVerifiedDate,omitempty"`
 	Notes          string `json:"notes,omitempty"`
 }
 
 type UpdateHygieneCheckDTO struct {
+	DocumentCode   string `json:"documentCode,omitempty"`
+	RevisionCode   string `json:"revisionCode,omitempty"`
 	CheckDate      string `json:"checkDate,omitempty"`
 	Shift          string `json:"shift,omitempty"`
 	Line           string `json:"line,omitempty"`
 	EmployeeName   string `json:"employeeName,omitempty"`
 	WorkWearClean  *bool  `json:"workWearClean,omitempty"`
 	HairNet        *bool  `json:"hairNet,omitempty"`
+	MaskClean      *bool  `json:"maskClean,omitempty"`
+	GlovesClean    *bool  `json:"glovesClean,omitempty"`
 	NailsClean     *bool  `json:"nailsClean,omitempty"`
 	NoJewelry      *bool  `json:"noJewelry,omitempty"`
 	WorkShoesClean *bool  `json:"workShoesClean,omitempty"`
@@ -157,10 +169,17 @@ type UpdateHygieneCheckDTO struct {
 	HealthFit      *bool  `json:"healthFit,omitempty"`
 	ActionTaken    string `json:"actionTaken,omitempty"`
 	InspectorName  string `json:"inspectorName,omitempty"`
+	PICResponsible string `json:"picResponsible,omitempty"`
+	MonitorName    string `json:"monitorName,omitempty"`
+	QAVerifiedBy   string `json:"qaVerifiedBy,omitempty"`
+	QAVerifiedDate string `json:"qaVerifiedDate,omitempty"`
 	Notes          string `json:"notes,omitempty"`
 }
 
 type CreatePreOpCheckDTO struct {
+	DocumentCode       string   `json:"documentCode,omitempty"`
+	RevisionCode       string   `json:"revisionCode,omitempty"`
+	FairtradeStatus    string   `json:"fairtradeStatus,omitempty"`
 	CheckDate          string   `json:"checkDate" validate:"required"`
 	CheckTime          string   `json:"checkTime" validate:"required"`
 	Shift              string   `json:"shift" validate:"required"`
@@ -171,15 +190,21 @@ type CreatePreOpCheckDTO struct {
 	TrashBinClosed     bool     `json:"trashBinClosed"`
 	LightingProtected  bool     `json:"lightingProtected"`
 	PestControlIntact  bool     `json:"pestControlIntact"`
+	ChecklistItems     string   `json:"checklistItems,omitempty"`
 	GaussReading       *float64 `json:"gaussReading,omitempty"`
 	MetalTrapClean     *bool    `json:"metalTrapClean,omitempty"`
 	Status             string   `json:"status"`
 	Notes              string   `json:"notes,omitempty"`
 	InspectorName      string   `json:"inspectorName" validate:"required"`
 	SupervisorName     string   `json:"supervisorName,omitempty"`
+	QAVerifiedBy       string   `json:"qaVerifiedBy,omitempty"`
+	QAVerifiedDate     string   `json:"qaVerifiedDate,omitempty"`
 }
 
 type UpdatePreOpCheckDTO struct {
+	DocumentCode       string   `json:"documentCode,omitempty"`
+	RevisionCode       string   `json:"revisionCode,omitempty"`
+	FairtradeStatus    string   `json:"fairtradeStatus,omitempty"`
 	CheckDate          string   `json:"checkDate,omitempty"`
 	CheckTime          string   `json:"checkTime,omitempty"`
 	Shift              string   `json:"shift,omitempty"`
@@ -190,17 +215,22 @@ type UpdatePreOpCheckDTO struct {
 	TrashBinClosed     *bool    `json:"trashBinClosed,omitempty"`
 	LightingProtected  *bool    `json:"lightingProtected,omitempty"`
 	PestControlIntact  *bool    `json:"pestControlIntact,omitempty"`
+	ChecklistItems     string   `json:"checklistItems,omitempty"`
 	GaussReading       *float64 `json:"gaussReading,omitempty"`
 	MetalTrapClean     *bool    `json:"metalTrapClean,omitempty"`
 	Status             string   `json:"status,omitempty"`
 	Notes              string   `json:"notes,omitempty"`
 	InspectorName      string   `json:"inspectorName,omitempty"`
 	SupervisorName     string   `json:"supervisorName,omitempty"`
+	QAVerifiedBy       string   `json:"qaVerifiedBy,omitempty"`
+	QAVerifiedDate     string   `json:"qaVerifiedDate,omitempty"`
 }
 
 // ─── PBK (Packaging Quality Check) DTOs ──────────────────────────────────────
 
 type CreatePackagingCheckDTO struct {
+	DocumentCode    string     `json:"documentCode,omitempty"`
+	RevisionCode    string     `json:"revisionCode,omitempty"`
 	FairtradeStatus string     `json:"fairtradeStatus,omitempty"` // FAIRTRADE, NON FAIRTRADE, or empty
 	CheckMonth      string     `json:"checkMonth" validate:"required"` // YYYY-MM
 	GoodsReceiptID  *uuid.UUID `json:"goodsReceiptId,omitempty"`
@@ -221,11 +251,15 @@ type CreatePackagingCheckDTO struct {
 	FailedQty       int        `json:"failedQty"`
 	FailedCondition string     `json:"failedCondition,omitempty"`
 	QCName          string     `json:"qcName,omitempty"`
+	QCDate          *time.Time `json:"qcDate,omitempty"`
 	QAName          string     `json:"qaName,omitempty"`
+	QADate          *time.Time `json:"qaDate,omitempty"`
 	Notes           string     `json:"notes,omitempty"`
 }
 
 type UpdatePackagingCheckDTO struct {
+	DocumentCode    *string    `json:"documentCode,omitempty"`
+	RevisionCode    *string    `json:"revisionCode,omitempty"`
 	FairtradeStatus *string    `json:"fairtradeStatus,omitempty"`
 	CheckMonth      string     `json:"checkMonth,omitempty"`
 	GoodsReceiptID  *uuid.UUID `json:"goodsReceiptId,omitempty"`
@@ -246,13 +280,17 @@ type UpdatePackagingCheckDTO struct {
 	FailedQty       int        `json:"failedQty"`
 	FailedCondition string     `json:"failedCondition,omitempty"`
 	QCName          string     `json:"qcName,omitempty"`
+	QCDate          *time.Time `json:"qcDate,omitempty"`
 	QAName          string     `json:"qaName,omitempty"`
+	QADate          *time.Time `json:"qaDate,omitempty"`
 	Notes           string     `json:"notes,omitempty"`
 }
 
 type PackagingCheckResponseDTO struct {
 	ID              uuid.UUID  `json:"id"`
 	DocumentNo      string     `json:"documentNo"`
+	DocumentCode    string     `json:"documentCode"`
+	RevisionCode    string     `json:"revisionCode"`
 	FairtradeStatus string     `json:"fairtradeStatus,omitempty"`
 	CheckMonth      string     `json:"checkMonth"`
 	GoodsReceiptID  *uuid.UUID `json:"goodsReceiptId,omitempty"`
@@ -290,9 +328,12 @@ type PackagingCheckResponseDTO struct {
 // ─── CAS (Supplier Armada Check) DTOs ────────────────────────────────────────
 
 type CreateArmadaCheckDTO struct {
+	DocumentCode      string     `json:"documentCode,omitempty"`
+	RevisionCode      string     `json:"revisionCode,omitempty"`
 	GoodsReceiptID    *uuid.UUID `json:"goodsReceiptId,omitempty"`
 	LBMNo             string     `json:"lbmNo,omitempty"`
 	CheckDate         string     `json:"checkDate" validate:"required"`
+	IDType            string     `json:"idType,omitempty"`
 	IDNumber          string     `json:"idNumber,omitempty"`
 	DriverName        string     `json:"driverName" validate:"required"`
 	BirthPlace        string     `json:"birthPlace,omitempty"`
@@ -317,14 +358,19 @@ type CreateArmadaCheckDTO struct {
 	DoorClean         bool       `json:"doorClean"`
 	RowRemarks        string     `json:"rowRemarks,omitempty"`
 	QCName            string     `json:"qcName,omitempty"`
+	QCDate            *time.Time `json:"qcDate,omitempty"`
 	QAName            string     `json:"qaName,omitempty"`
+	QADate            *time.Time `json:"qaDate,omitempty"`
 	Notes             string     `json:"notes,omitempty"`
 }
 
 type UpdateArmadaCheckDTO struct {
+	DocumentCode      *string    `json:"documentCode,omitempty"`
+	RevisionCode      *string    `json:"revisionCode,omitempty"`
 	GoodsReceiptID    *uuid.UUID `json:"goodsReceiptId,omitempty"`
 	LBMNo             string     `json:"lbmNo,omitempty"`
 	CheckDate         string     `json:"checkDate,omitempty"`
+	IDType            *string    `json:"idType,omitempty"`
 	IDNumber          string     `json:"idNumber,omitempty"`
 	DriverName        string     `json:"driverName,omitempty"`
 	BirthPlace        string     `json:"birthPlace,omitempty"`
@@ -338,27 +384,32 @@ type UpdateArmadaCheckDTO struct {
 	CargoDesc         string     `json:"cargoDesc,omitempty"`
 	LicensePlate      string     `json:"licensePlate,omitempty"`
 	VehicleType       string     `json:"vehicleType,omitempty"`
-	CabinSafe         bool       `json:"cabinSafe"`
-	UndercarriageSafe bool       `json:"undercarriageSafe"`
-	CargoAreaSafe     bool       `json:"cargoAreaSafe"`
-	FloorClean        bool       `json:"floorClean"`
-	WallRightClean    bool       `json:"wallRightClean"`
-	WallLeftClean     bool       `json:"wallLeftClean"`
-	CeilingClean      bool       `json:"ceilingClean"`
+	CabinSafe         *bool      `json:"cabinSafe,omitempty"`
+	UndercarriageSafe *bool      `json:"undercarriageSafe,omitempty"`
+	CargoAreaSafe     *bool      `json:"cargoAreaSafe,omitempty"`
+	FloorClean        *bool      `json:"floorClean,omitempty"`
+	WallRightClean    *bool      `json:"wallRightClean,omitempty"`
+	WallLeftClean     *bool      `json:"wallLeftClean,omitempty"`
+	CeilingClean      *bool      `json:"ceilingClean,omitempty"`
 	TarpCondition     string     `json:"tarpCondition,omitempty"`
-	DoorClean         bool       `json:"doorClean"`
+	DoorClean         *bool      `json:"doorClean,omitempty"`
 	RowRemarks        string     `json:"rowRemarks,omitempty"`
 	QCName            string     `json:"qcName,omitempty"`
+	QCDate            *time.Time `json:"qcDate,omitempty"`
 	QAName            string     `json:"qaName,omitempty"`
+	QADate            *time.Time `json:"qaDate,omitempty"`
 	Notes             string     `json:"notes,omitempty"`
 }
 
 type ArmadaCheckResponseDTO struct {
 	ID                uuid.UUID  `json:"id"`
 	DocumentNo        string     `json:"documentNo"`
+	DocumentCode      string     `json:"documentCode"`
+	RevisionCode      string     `json:"revisionCode"`
 	GoodsReceiptID    *uuid.UUID `json:"goodsReceiptId,omitempty"`
 	LBMNo             string     `json:"lbmNo,omitempty"`
 	CheckDate         string     `json:"checkDate"`
+	IDType            string     `json:"idType,omitempty"`
 	IDNumber          string     `json:"idNumber,omitempty"`
 	DriverName        string     `json:"driverName"`
 	BirthPlace        string     `json:"birthPlace,omitempty"`
@@ -557,6 +608,10 @@ type IncomingCheckResponseDTO struct {
 // ─── MNA (Sieving Monitoring Log) DTOs ───────────────────────────────────────
 
 type CreateSievingLogDTO struct {
+	DocumentCode      string     `json:"documentCode,omitempty"`
+	RevisionCode      string     `json:"revisionCode,omitempty"`
+	FairtradeStatus   string     `json:"fairtradeStatus,omitempty"`
+	Certifications    string     `json:"certifications,omitempty"`
 	MachineNo         string     `json:"machineNo" validate:"required"`
 	CheckMonth        string     `json:"checkMonth,omitempty"` // YYYY-MM
 	CheckDate         string     `json:"checkDate" validate:"required"` // YYYY-MM-DD
@@ -582,7 +637,7 @@ type CreateSievingLogDTO struct {
 	FinalCondition    string `json:"finalCondition,omitempty"`
 	FinalFindings     string `json:"finalFindings,omitempty"`
 	FinalAction       string `json:"finalAction,omitempty"`
-	FinalPICName      string `json:"finalPicName" validate:"required"`
+	FinalPICName      string `json:"finalPicName,omitempty"`
 	FinalQCName       string `json:"finalQcName,omitempty"`
 	FinalQCPassed     *bool  `json:"finalQcPassed,omitempty"`
 
@@ -591,6 +646,10 @@ type CreateSievingLogDTO struct {
 }
 
 type UpdateSievingLogDTO struct {
+	DocumentCode      string     `json:"documentCode,omitempty"`
+	RevisionCode      string     `json:"revisionCode,omitempty"`
+	FairtradeStatus   string     `json:"fairtradeStatus,omitempty"`
+	Certifications    string     `json:"certifications,omitempty"`
 	MachineNo         string     `json:"machineNo,omitempty"`
 	CheckMonth        string     `json:"checkMonth,omitempty"`
 	CheckDate         string     `json:"checkDate,omitempty"`
@@ -758,6 +817,8 @@ type SubmitMagnetTrapMonthlyResultDTO struct {
 
 type CreateMeshBoltLogDTO struct {
 	DocumentCode      string     `json:"documentCode,omitempty"`
+	RevisionCode      string     `json:"revisionCode,omitempty"`
+	FairtradeStatus   string     `json:"fairtradeStatus,omitempty"`
 	FormType          string     `json:"formType,omitempty"` // MNM, MNB, MBB
 	StageCategory     string     `json:"stageCategory,omitempty"` // mentah, matang, gula_cair, brontol
 	CheckMonth        string     `json:"checkMonth,omitempty"`
@@ -788,11 +849,14 @@ type CreateMeshBoltLogDTO struct {
 	FinalQCName       string `json:"finalQcName,omitempty"`
 
 	QAVerifiedBy      string `json:"qaVerifiedBy,omitempty"`
+	BoltLocationNotes string `json:"boltLocationNotes,omitempty"`
 	Notes             string `json:"notes,omitempty"`
 }
 
 type UpdateMeshBoltLogDTO struct {
 	DocumentCode      string     `json:"documentCode,omitempty"`
+	RevisionCode      string     `json:"revisionCode,omitempty"`
+	FairtradeStatus   string     `json:"fairtradeStatus,omitempty"`
 	FormType          string     `json:"formType,omitempty"`
 	StageCategory     string     `json:"stageCategory,omitempty"`
 	CheckMonth        string     `json:"checkMonth,omitempty"`
@@ -823,6 +887,7 @@ type UpdateMeshBoltLogDTO struct {
 	FinalQCName       string `json:"finalQcName,omitempty"`
 
 	QAVerifiedBy      string `json:"qaVerifiedBy,omitempty"`
+	BoltLocationNotes string `json:"boltLocationNotes,omitempty"`
 	OverallStatus     string `json:"overallStatus,omitempty"`
 	Notes             string `json:"notes,omitempty"`
 }
@@ -831,6 +896,8 @@ type UpdateMeshBoltLogDTO struct {
 
 type CreateFilterMeshLogDTO struct {
 	DocumentCode      string `json:"documentCode,omitempty"`
+	RevisionCode      string `json:"revisionCode,omitempty"`
+	FairtradeStatus   string `json:"fairtradeStatus,omitempty"`
 	FormType          string `json:"formType,omitempty"` // MNP | MMV; MMV implies category vco
 	Category          string `json:"category,omitempty"` // gula_cair, vco
 	Location          string `json:"location,omitempty"`
@@ -863,6 +930,8 @@ type CreateFilterMeshLogDTO struct {
 
 type UpdateFilterMeshLogDTO struct {
 	DocumentCode      string `json:"documentCode,omitempty"`
+	RevisionCode      string `json:"revisionCode,omitempty"`
+	FairtradeStatus   string `json:"fairtradeStatus,omitempty"`
 	Category          string `json:"category,omitempty"`
 	Location          string `json:"location,omitempty"`
 	CheckMonth        string `json:"checkMonth,omitempty"`
@@ -896,6 +965,8 @@ type UpdateFilterMeshLogDTO struct {
 
 type CreateBrontolBladeLogDTO struct {
 	DocumentCode      string `json:"documentCode,omitempty"`
+	RevisionCode      string `json:"revisionCode,omitempty"`
+	FairtradeStatus   string `json:"fairtradeStatus,omitempty"`
 	CheckMonth        string `json:"checkMonth,omitempty"`
 	CheckDate         string `json:"checkDate" validate:"required"`
 	DayOfWeek         string `json:"dayOfWeek,omitempty"`
@@ -922,6 +993,8 @@ type CreateBrontolBladeLogDTO struct {
 
 type UpdateBrontolBladeLogDTO struct {
 	DocumentCode      string `json:"documentCode,omitempty"`
+	RevisionCode      string `json:"revisionCode,omitempty"`
+	FairtradeStatus   string `json:"fairtradeStatus,omitempty"`
 	CheckMonth        string `json:"checkMonth,omitempty"`
 	CheckDate         string `json:"checkDate,omitempty"`
 	DayOfWeek         string `json:"dayOfWeek,omitempty"`
@@ -949,6 +1022,9 @@ type UpdateBrontolBladeLogDTO struct {
 // ─── MNO (Oven Monitoring Log) DTOs ─────────────────────────────────────────
 
 type CreateOvenLogDTO struct {
+	RevisionCode       string     `json:"revisionCode,omitempty"`
+	FairtradeStatus    string     `json:"fairtradeStatus,omitempty"`
+	Certifications     string     `json:"certifications,omitempty"`
 	CheckMonth         string     `json:"checkMonth,omitempty"`
 	CheckDate          string     `json:"checkDate" validate:"required"`
 	OvenNo             string     `json:"ovenNo" validate:"required"`
@@ -982,6 +1058,9 @@ type CreateOvenLogDTO struct {
 }
 
 type UpdateOvenLogDTO struct {
+	RevisionCode       string     `json:"revisionCode,omitempty"`
+	FairtradeStatus    string     `json:"fairtradeStatus,omitempty"`
+	Certifications     string     `json:"certifications,omitempty"`
 	CheckMonth         string     `json:"checkMonth,omitempty"`
 	CheckDate          string     `json:"checkDate,omitempty"`
 	OvenNo             string     `json:"ovenNo,omitempty"`
@@ -1018,6 +1097,9 @@ type UpdateOvenLogDTO struct {
 // ─── MNJ (Needle Monitoring Log) DTOs ───────────────────────────────────────
 
 type CreateNeedleLogDTO struct {
+	DocumentCode      string `json:"documentCode,omitempty"`
+	RevisionCode      string `json:"revisionCode,omitempty"`
+	FairtradeStatus   string `json:"fairtradeStatus,omitempty"`
 	CheckMonth        string `json:"checkMonth,omitempty"`
 	CheckDate         string `json:"checkDate" validate:"required"`
 	SewingMachineNo   string `json:"sewingMachineNo" validate:"required"`
@@ -1040,6 +1122,9 @@ type CreateNeedleLogDTO struct {
 }
 
 type UpdateNeedleLogDTO struct {
+	DocumentCode      string `json:"documentCode,omitempty"`
+	RevisionCode      string `json:"revisionCode,omitempty"`
+	FairtradeStatus   string `json:"fairtradeStatus,omitempty"`
 	CheckMonth        string `json:"checkMonth,omitempty"`
 	CheckDate         string `json:"checkDate,omitempty"`
 	SewingMachineNo   string `json:"sewingMachineNo,omitempty"`
@@ -1065,6 +1150,9 @@ type UpdateNeedleLogDTO struct {
 // ─── MNG (Scissor Monitoring Log) DTOs ──────────────────────────────────────
 
 type CreateScissorLogDTO struct {
+	DocumentCode     string `json:"documentCode,omitempty"`
+	RevisionCode     string `json:"revisionCode,omitempty"`
+	FairtradeStatus  string `json:"fairtradeStatus,omitempty"`
 	CheckMonth       string `json:"checkMonth,omitempty"`
 	CheckDate        string `json:"checkDate" validate:"required"`
 	Location         string `json:"location,omitempty"`
@@ -1086,6 +1174,9 @@ type CreateScissorLogDTO struct {
 }
 
 type UpdateScissorLogDTO struct {
+	DocumentCode     string `json:"documentCode,omitempty"`
+	RevisionCode     string `json:"revisionCode,omitempty"`
+	FairtradeStatus  string `json:"fairtradeStatus,omitempty"`
 	CheckMonth       string `json:"checkMonth,omitempty"`
 	CheckDate        string `json:"checkDate,omitempty"`
 	Location         string `json:"location,omitempty"`
@@ -1130,6 +1221,7 @@ type CreateMetalCleaningLogDTO struct {
 	Notes                string  `json:"notes,omitempty"`
 
 	// Form PRO-007-CPP Revisi 01
+	FairtradeStatus   string `json:"fairtradeStatus,omitempty"`
 	EquipmentName     string `json:"equipmentName,omitempty"`
 	ProductName       string `json:"productName,omitempty"`
 	BatchNo           string `json:"batchNo,omitempty"`
@@ -1140,6 +1232,7 @@ type CreateMetalCleaningLogDTO struct {
 	CorrectiveAction  string `json:"correctiveAction,omitempty"`
 	CleaningStartTime string `json:"cleaningStartTime,omitempty"`
 	CleaningEndTime   string `json:"cleaningEndTime,omitempty"`
+	QAVerifiedBy      string `json:"qaVerifiedBy,omitempty"`
 	QAVerifiedDate    string `json:"qaVerifiedDate,omitempty"`
 }
 
@@ -1165,6 +1258,7 @@ type UpdateMetalCleaningLogDTO struct {
 	Notes                string   `json:"notes,omitempty"`
 
 	// Form PRO-007-CPP Revisi 01 (pointer agar dapat dikosongkan secara eksplisit)
+	FairtradeStatus   *string `json:"fairtradeStatus,omitempty"`
 	EquipmentName     *string `json:"equipmentName,omitempty"`
 	ProductName       *string `json:"productName,omitempty"`
 	BatchNo           *string `json:"batchNo,omitempty"`
@@ -1175,12 +1269,16 @@ type UpdateMetalCleaningLogDTO struct {
 	CorrectiveAction  *string `json:"correctiveAction,omitempty"`
 	CleaningStartTime *string `json:"cleaningStartTime,omitempty"`
 	CleaningEndTime   *string `json:"cleaningEndTime,omitempty"`
+	QAVerifiedBy      *string `json:"qaVerifiedBy,omitempty"`
 	QAVerifiedDate    *string `json:"qaVerifiedDate,omitempty"`
 }
 
 // ─── VMD (Metal Detector Verification Log) DTOs ─────────────────────────────
 
 type CreateMetalVerificationLogDTO struct {
+	DocumentCode         string `json:"documentCode,omitempty"`
+	RevisionCode         string `json:"revisionCode,omitempty"`
+	FairtradeStatus      string `json:"fairtradeStatus,omitempty"`
 	CheckMonth           string `json:"checkMonth,omitempty"`
 	CheckDate            string `json:"checkDate" validate:"required"`
 	ProductType          string `json:"productType,omitempty"`
@@ -1205,10 +1303,15 @@ type CreateMetalVerificationLogDTO struct {
 	CorrectiveAction     string `json:"correctiveAction,omitempty"`
 	PICName              string `json:"picName" validate:"required"`
 	QCVerifierName       string `json:"qcVerifierName,omitempty"`
+	QAVerifiedBy         string `json:"qaVerifiedBy,omitempty"`
+	QAVerifiedDate       string `json:"qaVerifiedDate,omitempty"`
 	Notes                string `json:"notes,omitempty"`
 }
 
 type UpdateMetalVerificationLogDTO struct {
+	DocumentCode         string `json:"documentCode,omitempty"`
+	RevisionCode         string `json:"revisionCode,omitempty"`
+	FairtradeStatus      string `json:"fairtradeStatus,omitempty"`
 	CheckMonth           string `json:"checkMonth,omitempty"`
 	CheckDate            string `json:"checkDate,omitempty"`
 	ProductType          string `json:"productType,omitempty"`
@@ -1233,6 +1336,8 @@ type UpdateMetalVerificationLogDTO struct {
 	CorrectiveAction     string `json:"correctiveAction,omitempty"`
 	PICName              string `json:"picName,omitempty"`
 	QCVerifierName       string `json:"qcVerifierName,omitempty"`
+	QAVerifiedBy         string `json:"qaVerifiedBy,omitempty"`
+	QAVerifiedDate       string `json:"qaVerifiedDate,omitempty"`
 	OverallStatus        string `json:"overallStatus,omitempty"`
 	Notes                string `json:"notes,omitempty"`
 }
@@ -1240,6 +1345,10 @@ type UpdateMetalVerificationLogDTO struct {
 // ─── PJD (Finished Goods Inspection Log) DTOs ───────────────────────────────
 
 type CreateFinishedGoodsDTO struct {
+	DocumentCode        string     `json:"documentCode,omitempty"`
+	RevisionCode        string     `json:"revisionCode,omitempty"`
+	FairtradeStatus     string     `json:"fairtradeStatus,omitempty"`
+	Certifications      string     `json:"certifications,omitempty"`
 	CheckMonth          string     `json:"checkMonth,omitempty"`
 	CheckDate           string     `json:"checkDate" validate:"required"`
 	ProductName         string     `json:"productName" validate:"required"`
@@ -1266,9 +1375,14 @@ type CreateFinishedGoodsDTO struct {
 	Notes               string     `json:"notes,omitempty"`
 	QCPersonnelName     string     `json:"qcPersonnelName" validate:"required"`
 	QAVerifiedBy        string     `json:"qaVerifiedBy,omitempty"`
+	QAVerifiedDate      string     `json:"qaVerifiedDate,omitempty"`
 }
 
 type UpdateFinishedGoodsDTO struct {
+	DocumentCode        string     `json:"documentCode,omitempty"`
+	RevisionCode        string     `json:"revisionCode,omitempty"`
+	FairtradeStatus     string     `json:"fairtradeStatus,omitempty"`
+	Certifications      string     `json:"certifications,omitempty"`
 	CheckMonth          string     `json:"checkMonth,omitempty"`
 	CheckDate           string     `json:"checkDate,omitempty"`
 	ProductName         string     `json:"productName,omitempty"`
@@ -1295,5 +1409,6 @@ type UpdateFinishedGoodsDTO struct {
 	Notes               string     `json:"notes,omitempty"`
 	QCPersonnelName     string     `json:"qcPersonnelName,omitempty"`
 	QAVerifiedBy        string     `json:"qaVerifiedBy,omitempty"`
+	QAVerifiedDate      string     `json:"qaVerifiedDate,omitempty"`
 }
 

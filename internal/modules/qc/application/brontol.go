@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/qc/domain"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	"github.com/divinecoid/one-backend/internal/shared/doclock"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
@@ -314,7 +315,19 @@ func (uc *qcUseCase) CreateRejectReturn(ctx context.Context, brontolID uuid.UUID
 	brontol.Status = "returned"
 	_ = uc.repo.UpdateBrontolReport(ctx, brontol)
 
-	return ret, nil
+	return copyMaskedRejectReturn(ctx, ret), nil
+}
+
+func copyMaskedRejectReturn(ctx context.Context, ret *domain.RejectReturnReport) *domain.RejectReturnReport {
+	if ret == nil {
+		return nil
+	}
+	cp := *ret
+	if !actor.CanViewPricesFrom(ctx) {
+		cp.UnitPrice = 0
+		cp.EstimatedValue = 0
+	}
+	return &cp
 }
 
 // GetRejectReturnByID retrieves a reject return report by ID
@@ -323,12 +336,22 @@ func (uc *qcUseCase) GetRejectReturnByID(ctx context.Context, id uuid.UUID) (*do
 	if err != nil {
 		return nil, apperrors.NewNotFound("Laporan retur barang reject tidak ditemukan")
 	}
-	return ret, nil
+	return copyMaskedRejectReturn(ctx, ret), nil
 }
 
 // ListRejectReturns retrieves reject return reports matching filters
 func (uc *qcUseCase) ListRejectReturns(ctx context.Context, month, status, search string) ([]domain.RejectReturnReport, error) {
-	return uc.repo.ListRejectReturnReports(ctx, month, status, search)
+	items, err := uc.repo.ListRejectReturnReports(ctx, month, status, search)
+	if err != nil {
+		return nil, err
+	}
+	if !actor.CanViewPricesFrom(ctx) {
+		for i := range items {
+			items[i].UnitPrice = 0
+			items[i].EstimatedValue = 0
+		}
+	}
+	return items, nil
 }
 
 // UpdateRejectReturn updates shipping/status info on a return report
@@ -407,7 +430,7 @@ func (uc *qcUseCase) UpdateRejectReturn(ctx context.Context, id uuid.UUID, dto U
 	if err := uc.repo.UpdateRejectReturnReport(ctx, ret); err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal memperbarui laporan retur")
 	}
-	return ret, nil
+	return copyMaskedRejectReturn(ctx, ret), nil
 }
 
 // DeleteRejectReturn removes a return report

@@ -24,11 +24,8 @@ func (h *Handler) ApproveRequisitionByWarehouse(c *fiber.Ctx) error {
 	_ = c.BodyParser(&dto)
 
 	if dto.WarehouseApprovedBy == "" {
-		claims := middleware.CurrentUser(c)
-		if claims != nil && claims.Email != "" {
+		if claims := middleware.CurrentUser(c); claims != nil && claims.Email != "" {
 			dto.WarehouseApprovedBy = claims.Email
-		} else {
-			dto.WarehouseApprovedBy = "Manager Gudang"
 		}
 	}
 
@@ -54,11 +51,8 @@ func (h *Handler) EnterProductionFromRequisition(c *fiber.Ctx) error {
 	_ = c.BodyParser(&dto)
 
 	if dto.EnteredProductionBy == "" {
-		claims := middleware.CurrentUser(c)
-		if claims != nil && claims.Email != "" {
+		if claims := middleware.CurrentUser(c); claims != nil && claims.Email != "" {
 			dto.EnteredProductionBy = claims.Email
-		} else {
-			dto.EnteredProductionBy = "Produksi"
 		}
 	}
 
@@ -93,7 +87,7 @@ func (h *Handler) RejectRequisition(c *fiber.Ctx) error {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// LBB (Laporan Permintaan Bahan Baku — GDG-013-LBB) Handlers
+// LBB (Laporan Permintaan Bahan Baku — GDG-007-LBB) Handlers
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ListLBBReports handles GET /api/v1/manufacturing/lbb

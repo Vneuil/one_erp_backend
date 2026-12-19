@@ -184,3 +184,44 @@ func TestUpdateBlocksStaffFromChangingStatus(t *testing.T) {
 	}
 }
 
+type memCertSchemeSupplierRepo struct {
+	*memSupplierRepo
+	lastScheme string
+	filteredID uuid.UUID
+}
+
+func (m *memCertSchemeSupplierRepo) ListByCertScheme(_ context.Context, _ types.PaginationQuery, certScheme string) ([]domain.Supplier, int64, error) {
+	m.lastScheme = certScheme
+	if s, ok := m.items[m.filteredID]; ok {
+		return []domain.Supplier{*s}, 1, nil
+	}
+	return nil, 0, nil
+}
+
+func TestListByCertSchemeDelegation(t *testing.T) {
+	base := newMemSupplierRepo()
+	repo := &memCertSchemeSupplierRepo{memSupplierRepo: base}
+	uc := NewSupplierUseCase(repo)
+	ctx := context.Background()
+
+	s1, err := uc.Create(ctx, CreateSupplierDTO{VendorType: "PRD", Name: "PT Organik Jaya"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := uc.Create(ctx, CreateSupplierDTO{VendorType: "PRD", Name: "PT Non Organik"}); err != nil {
+		t.Fatal(err)
+	}
+	repo.filteredID = s1.ID
+
+	res, meta, err := uc.ListByCertScheme(ctx, types.PaginationQuery{}, " Organic EU ")
+	if err != nil {
+		t.Fatalf("ListByCertScheme failed: %v", err)
+	}
+	if repo.lastScheme != "Organic EU" {
+		t.Fatalf("lastScheme = %q, want Organic EU", repo.lastScheme)
+	}
+	if len(res) != 1 || res[0].ID != s1.ID || meta.TotalItems != 1 {
+		t.Fatalf("unexpected filtered result: len=%d total=%d", len(res), meta.TotalItems)
+	}
+}
+
