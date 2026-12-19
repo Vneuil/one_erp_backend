@@ -169,7 +169,11 @@ func (uc *procurementUseCase) CreatePurchaseRequest(ctx context.Context, dto Cre
 		if l.ProductID == uuid.Nil || l.Quantity <= 0 {
 			return nil, apperrors.NewBadRequest("Each line requires a productId and a positive quantity")
 		}
-		lines[i] = domain.PurchaseRequestLine{ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes}
+		unit, factor, uerr := normalizeLineUnit(l.Unit, l.UnitFactor)
+		if uerr != nil {
+			return nil, uerr
+		}
+		lines[i] = domain.PurchaseRequestLine{ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes, Unit: unit, UnitFactor: factor}
 	}
 
 	category := dto.Category
@@ -231,7 +235,7 @@ func (uc *procurementUseCase) CreatePurchaseRequest(ctx context.Context, dto Cre
 	if uc.productRepo != nil {
 		for _, l := range lines {
 			if prod, err := uc.productRepo.GetByID(ctx, l.ProductID); err == nil && prod != nil {
-				totalAmount += float64(l.Quantity) * prod.CostPrice
+				totalAmount += float64(l.Quantity) * lineFactor(l.UnitFactor) * prod.CostPrice
 			}
 		}
 	}
@@ -323,7 +327,11 @@ func (uc *procurementUseCase) UpdatePurchaseRequest(ctx context.Context, id uuid
 		if l.ProductID == uuid.Nil || l.Quantity <= 0 {
 			return nil, apperrors.NewBadRequest("Each line requires a productId and a positive quantity")
 		}
-		lines[i] = domain.PurchaseRequestLine{ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes}
+		unit, factor, uerr := normalizeLineUnit(l.Unit, l.UnitFactor)
+		if uerr != nil {
+			return nil, uerr
+		}
+		lines[i] = domain.PurchaseRequestLine{ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes, Unit: unit, UnitFactor: factor}
 	}
 	if dto.Department != "" {
 		pr.Department = dto.Department
@@ -393,7 +401,7 @@ func (uc *procurementUseCase) SubmitPurchaseRequest(ctx context.Context, id uuid
 	if uc.productRepo != nil {
 		for _, l := range pr.Lines {
 			if prod, err := uc.productRepo.GetByID(ctx, l.ProductID); err == nil && prod != nil {
-				totalAmount += float64(l.Quantity) * prod.CostPrice
+				totalAmount += float64(l.Quantity) * lineFactor(l.UnitFactor) * prod.CostPrice
 			}
 		}
 	}
@@ -449,7 +457,7 @@ func (uc *procurementUseCase) ApprovePurchaseRequest(ctx context.Context, id uui
 			if uc.productRepo != nil {
 				for _, l := range pr.Lines {
 					if prod, err := uc.productRepo.GetByID(ctx, l.ProductID); err == nil && prod != nil {
-						totalAmount += float64(l.Quantity) * prod.CostPrice
+						totalAmount += float64(l.Quantity) * lineFactor(l.UnitFactor) * prod.CostPrice
 					}
 				}
 			}
@@ -519,7 +527,7 @@ func (uc *procurementUseCase) RejectPurchaseRequest(ctx context.Context, id uuid
 			if uc.productRepo != nil {
 				for _, l := range pr.Lines {
 					if prod, err := uc.productRepo.GetByID(ctx, l.ProductID); err == nil && prod != nil {
-						totalAmount += float64(l.Quantity) * prod.CostPrice
+						totalAmount += float64(l.Quantity) * lineFactor(l.UnitFactor) * prod.CostPrice
 					}
 				}
 			}
@@ -713,7 +721,11 @@ func (uc *procurementUseCase) CreatePurchaseOrder(ctx context.Context, dto Creat
 		}
 		subtotal := l.Quantity * l.UnitPrice
 		total += subtotal
-		lines[i] = domain.PurchaseOrderLine{ProductID: l.ProductID, Quantity: l.Quantity, UnitPrice: l.UnitPrice, Subtotal: subtotal}
+		unit, factor, uerr := normalizeLineUnit(l.Unit, l.UnitFactor)
+		if uerr != nil {
+			return nil, uerr
+		}
+		lines[i] = domain.PurchaseOrderLine{ProductID: l.ProductID, Quantity: l.Quantity, UnitPrice: l.UnitPrice, Subtotal: subtotal, Unit: unit, UnitFactor: factor}
 	}
 
 	var inheritedSalesOrderID *uuid.UUID = dto.SalesOrderID
@@ -851,7 +863,11 @@ func (uc *procurementUseCase) UpdatePurchaseOrder(ctx context.Context, id uuid.U
 		}
 		subtotal := l.Quantity * l.UnitPrice
 		total += subtotal
-		lines[i] = domain.PurchaseOrderLine{ProductID: l.ProductID, Quantity: l.Quantity, UnitPrice: l.UnitPrice, Subtotal: subtotal}
+		unit, factor, uerr := normalizeLineUnit(l.Unit, l.UnitFactor)
+		if uerr != nil {
+			return nil, uerr
+		}
+		lines[i] = domain.PurchaseOrderLine{ProductID: l.ProductID, Quantity: l.Quantity, UnitPrice: l.UnitPrice, Subtotal: subtotal, Unit: unit, UnitFactor: factor}
 	}
 	if dto.SupplierID != uuid.Nil {
 		if dto.SupplierID != po.SupplierID {
@@ -1228,11 +1244,15 @@ func (uc *procurementUseCase) CreateGoodsReceipt(ctx context.Context, dto Create
 		if l.WeightAdjustment != 0 && strings.TrimSpace(l.AdjustmentReason) == "" {
 			return nil, apperrors.NewBadRequest("A manual weight adjustment requires a reason (needed for the organic audit trail)")
 		}
+		factor := lineFactor(poLine.UnitFactor)
 		remaining := poLine.Quantity - poLine.QuantityReceived
-		if l.QuantityReceived > remaining {
+		toleranceReason := strings.TrimSpace(l.ToleranceReason)
+		if !isConvertedLine(factor) && l.QuantityReceived > remaining {
 			return nil, apperrors.NewBadRequest(fmt.Sprintf("Received quantity exceeds remaining ordered quantity (%.2f) for product", remaining))
 		}
-		net := l.QuantityReceived
+		// QuantityReceived is entered in the PO line's unit; the stored figure
+		// (stock, QC) is always in the product's base unit.
+		net := l.QuantityReceived * factor
 		if l.WeightNet != nil && *l.WeightNet > 0 {
 			net = *l.WeightNet
 		} else if l.WeightGross != nil && l.WeightTare != nil {
@@ -1240,15 +1260,32 @@ func (uc *procurementUseCase) CreateGoodsReceipt(ctx context.Context, dto Create
 			net = calcNet
 			l.WeightNet = &calcNet
 		}
+		if isConvertedLine(factor) {
+			limit := receiptLimit(poLine.Quantity, factor) - poLine.QuantityReceived
+			if net/factor > limit+1e-9 && toleranceReason == "" {
+				unitName := poLine.Unit
+				if unitName == "" {
+					unitName = "satuan pesanan"
+				}
+				return nil, apperrors.NewBadRequest(fmt.Sprintf(
+					"Received quantity %.2f %s exceeds remaining ordered quantity (%.2f %s) plus the %.0f%% tolerance. Fill in a tolerance reason to continue",
+					net/factor, unitName, remaining, unitName, receiptTolerancePct))
+			}
+		} else {
+			toleranceReason = ""
+		}
 		var diffPO *float64
 		if poLine.Quantity > 0 {
-			diff := net - poLine.Quantity
+			diff := net - poLine.Quantity*factor
 			diffPO = &diff
 		}
 		lines[i] = domain.GoodsReceiptLine{
 			ProductID:          l.ProductID,
 			QuantityReceived:   net,
-			QuantityOrderedRef: poLine.Quantity,
+			QuantityOrderedRef: poLine.Quantity * factor,
+			Unit:               poLine.Unit,
+			UnitFactor:         factor,
+			ToleranceReason:    toleranceReason,
 			WeightGross:        l.WeightGross,
 			WeightTare:         l.WeightTare,
 			WeightNet:          l.WeightNet,
@@ -1511,7 +1548,7 @@ func (uc *procurementUseCase) ConfirmGoodsReceipt(ctx context.Context, id uuid.U
 	}
 	for _, l := range gr.Lines {
 		if poLine, ok := poLineByProduct[l.ProductID]; ok {
-			poLine.QuantityReceived += l.QuantityReceived
+			poLine.QuantityReceived += l.QuantityReceived / lineFactor(poLine.UnitFactor)
 		}
 	}
 
@@ -1521,7 +1558,7 @@ func (uc *procurementUseCase) ConfirmGoodsReceipt(ctx context.Context, id uuid.U
 		if l.QuantityReceived > 0 {
 			anyReceived = true
 		}
-		if l.QuantityReceived < l.Quantity {
+		if !receiptFulfilled(l.Quantity, l.QuantityReceived, l.UnitFactor) {
 			allReceived = false
 		}
 	}

@@ -8,56 +8,62 @@ import (
 )
 
 type CreateProductDTO struct {
-	Barcode         string  `json:"barcode"`
-	SKU             string  `json:"sku"`
-	Name            string  `json:"name"`
-	Category        string  `json:"category"`
-	Unit            string  `json:"unit"`
-	Stock           int     `json:"stock"`
-	CostPrice       float64 `json:"costPrice"`
-	SellingPrice    float64 `json:"sellingPrice"`
-	Currency        string  `json:"currency,omitempty"`
-	Status          string  `json:"status"`
-	Grade           string  `json:"grade,omitempty"`
-	SafetyStock     float64 `json:"safetyStock"`
-	OrganicType     string  `json:"organicType,omitempty"`
-	Certifications  string  `json:"certifications,omitempty"`
-	DimensionLength float64 `json:"dimensionLength,omitempty"`
-	DimensionWidth  float64 `json:"dimensionWidth,omitempty"`
-	DimensionHeight float64 `json:"dimensionHeight,omitempty"`
-	PackagingType   string  `json:"packagingType,omitempty"`
-	PackagingSpec   string  `json:"packagingSpec,omitempty"`
-	HSCode          string  `json:"hsCode,omitempty"`
-	CountryOfOrigin string  `json:"countryOfOrigin,omitempty"`
-	Remarks         string  `json:"remarks,omitempty"`
+	Barcode          string  `json:"barcode"`
+	SKU              string  `json:"sku"`
+	Name             string  `json:"name"`
+	Category         string  `json:"category"`
+	Unit             string  `json:"unit"`
+	Stock            int     `json:"stock"`
+	CostPrice        float64 `json:"costPrice"`
+	SellingPrice     float64 `json:"sellingPrice"`
+	Currency         string  `json:"currency,omitempty"`
+	Status           string  `json:"status"`
+	Grade            string  `json:"grade,omitempty"`
+	SafetyStock      float64 `json:"safetyStock"`
+	Density          float64 `json:"density,omitempty"`
+	PurchaseUnit     string  `json:"purchaseUnit,omitempty"`
+	PurchaseUnitSize float64 `json:"purchaseUnitSize,omitempty"`
+	OrganicType      string  `json:"organicType,omitempty"`
+	Certifications   string  `json:"certifications,omitempty"`
+	DimensionLength  float64 `json:"dimensionLength,omitempty"`
+	DimensionWidth   float64 `json:"dimensionWidth,omitempty"`
+	DimensionHeight  float64 `json:"dimensionHeight,omitempty"`
+	PackagingType    string  `json:"packagingType,omitempty"`
+	PackagingSpec    string  `json:"packagingSpec,omitempty"`
+	HSCode           string  `json:"hsCode,omitempty"`
+	CountryOfOrigin  string  `json:"countryOfOrigin,omitempty"`
+	Remarks          string  `json:"remarks,omitempty"`
 	// VariantOf/VariantLabel make this product a variant of another.
 	VariantOf    *uuid.UUID `json:"variantOf,omitempty"`
 	VariantLabel string     `json:"variantLabel,omitempty"`
 }
 
 type UpdateProductDTO struct {
-	SKU             *string  `json:"sku,omitempty"`
-	Barcode         *string  `json:"barcode,omitempty"`
-	Name            *string  `json:"name,omitempty"`
-	Category        *string  `json:"category,omitempty"`
-	Unit            *string  `json:"unit,omitempty"`
-	Stock           *int     `json:"stock,omitempty"`
-	CostPrice       *float64 `json:"costPrice,omitempty"`
-	SellingPrice    *float64 `json:"sellingPrice,omitempty"`
-	Currency        *string  `json:"currency,omitempty"`
-	Status          *string  `json:"status,omitempty"`
-	Grade           *string  `json:"grade,omitempty"`
-	SafetyStock     *float64 `json:"safetyStock,omitempty"`
-	OrganicType     *string  `json:"organicType,omitempty"`
-	Certifications  *string  `json:"certifications,omitempty"`
-	DimensionLength *float64 `json:"dimensionLength,omitempty"`
-	DimensionWidth  *float64 `json:"dimensionWidth,omitempty"`
-	DimensionHeight *float64 `json:"dimensionHeight,omitempty"`
-	PackagingType   *string  `json:"packagingType,omitempty"`
-	PackagingSpec   *string  `json:"packagingSpec,omitempty"`
-	HSCode          *string  `json:"hsCode,omitempty"`
-	CountryOfOrigin *string  `json:"countryOfOrigin,omitempty"`
-	Remarks         *string  `json:"remarks,omitempty"`
+	SKU              *string  `json:"sku,omitempty"`
+	Barcode          *string  `json:"barcode,omitempty"`
+	Name             *string  `json:"name,omitempty"`
+	Category         *string  `json:"category,omitempty"`
+	Unit             *string  `json:"unit,omitempty"`
+	Stock            *int     `json:"stock,omitempty"`
+	CostPrice        *float64 `json:"costPrice,omitempty"`
+	SellingPrice     *float64 `json:"sellingPrice,omitempty"`
+	Currency         *string  `json:"currency,omitempty"`
+	Status           *string  `json:"status,omitempty"`
+	Grade            *string  `json:"grade,omitempty"`
+	SafetyStock      *float64 `json:"safetyStock,omitempty"`
+	Density          *float64 `json:"density,omitempty"`
+	PurchaseUnit     *string  `json:"purchaseUnit,omitempty"`
+	PurchaseUnitSize *float64 `json:"purchaseUnitSize,omitempty"`
+	OrganicType      *string  `json:"organicType,omitempty"`
+	Certifications   *string  `json:"certifications,omitempty"`
+	DimensionLength  *float64 `json:"dimensionLength,omitempty"`
+	DimensionWidth   *float64 `json:"dimensionWidth,omitempty"`
+	DimensionHeight  *float64 `json:"dimensionHeight,omitempty"`
+	PackagingType    *string  `json:"packagingType,omitempty"`
+	PackagingSpec    *string  `json:"packagingSpec,omitempty"`
+	HSCode           *string  `json:"hsCode,omitempty"`
+	CountryOfOrigin  *string  `json:"countryOfOrigin,omitempty"`
+	Remarks          *string  `json:"remarks,omitempty"`
 	// VariantOf: send the base product id to make this a variant; send the nil
 	// uuid (all zeros) to turn a variant back into an ordinary product.
 	VariantOf    *uuid.UUID `json:"variantOf,omitempty"`
@@ -78,6 +84,9 @@ type ProductResponseDTO struct {
 	Status               string     `json:"status"`
 	Grade                string     `json:"grade,omitempty"`
 	SafetyStock          float64    `json:"safetyStock"`
+	Density              float64    `json:"density,omitempty"`
+	PurchaseUnit         string     `json:"purchaseUnit,omitempty"`
+	PurchaseUnitSize     float64    `json:"purchaseUnitSize,omitempty"`
 	OrganicType          string     `json:"organicType,omitempty"`
 	Certifications       string     `json:"certifications,omitempty"`
 	DimensionLength      float64    `json:"dimensionLength,omitempty"`
@@ -115,6 +124,9 @@ func ToProductResponse(p *domain.Product) *ProductResponseDTO {
 		Status:               p.Status,
 		Grade:                p.Grade,
 		SafetyStock:          p.SafetyStock,
+		Density:              p.Density,
+		PurchaseUnit:         p.PurchaseUnit,
+		PurchaseUnitSize:     p.PurchaseUnitSize,
 		OrganicType:          p.OrganicType,
 		Certifications:       p.Certifications,
 		DimensionLength:      p.DimensionLength,

@@ -10,9 +10,11 @@ import (
 // Purchase requests
 
 type PurchaseRequestLineDTO struct {
-	ProductID uuid.UUID `json:"productId"`
-	Quantity  float64   `json:"quantity"`
-	Notes     string    `json:"notes"`
+	ProductID  uuid.UUID `json:"productId"`
+	Quantity   float64   `json:"quantity"`
+	Notes      string    `json:"notes"`
+	Unit       string    `json:"unit,omitempty"`
+	UnitFactor float64   `json:"unitFactor,omitempty"`
 }
 
 type CreatePurchaseRequestDTO struct {
@@ -43,10 +45,12 @@ type UpdatePurchaseRequestDTO struct {
 }
 
 type PurchaseRequestLineResponseDTO struct {
-	ID        uuid.UUID `json:"id"`
-	ProductID uuid.UUID `json:"productId"`
-	Quantity  float64   `json:"quantity"`
-	Notes     string    `json:"notes"`
+	ID         uuid.UUID `json:"id"`
+	ProductID  uuid.UUID `json:"productId"`
+	Quantity   float64   `json:"quantity"`
+	Notes      string    `json:"notes"`
+	Unit       string    `json:"unit,omitempty"`
+	UnitFactor float64   `json:"unitFactor"`
 }
 
 type PurchaseRequestResponseDTO struct {
@@ -77,7 +81,7 @@ func ToPurchaseRequestResponse(pr *domain.PurchaseRequest) *PurchaseRequestRespo
 	}
 	lines := make([]PurchaseRequestLineResponseDTO, len(pr.Lines))
 	for i, l := range pr.Lines {
-		lines[i] = PurchaseRequestLineResponseDTO{ID: l.ID, ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes}
+		lines[i] = PurchaseRequestLineResponseDTO{ID: l.ID, ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes, Unit: l.Unit, UnitFactor: lineFactor(l.UnitFactor)}
 	}
 	return &PurchaseRequestResponseDTO{
 		ID: pr.ID, RequestNo: pr.RequestNo, RequestedBy: pr.RequestedBy, Department: pr.Department,
@@ -100,9 +104,11 @@ func ToPurchaseRequestResponseList(items []domain.PurchaseRequest) []PurchaseReq
 // Purchase orders
 
 type PurchaseOrderLineDTO struct {
-	ProductID uuid.UUID `json:"productId"`
-	Quantity  float64   `json:"quantity"`
-	UnitPrice float64   `json:"unitPrice"`
+	ProductID  uuid.UUID `json:"productId"`
+	Quantity   float64   `json:"quantity"`
+	UnitPrice  float64   `json:"unitPrice"`
+	Unit       string    `json:"unit,omitempty"`
+	UnitFactor float64   `json:"unitFactor,omitempty"`
 }
 
 type CreatePurchaseOrderDTO struct {
@@ -164,6 +170,8 @@ type PurchaseOrderLineResponseDTO struct {
 	UnitPrice        float64   `json:"unitPrice"`
 	Subtotal         float64   `json:"subtotal"`
 	QuantityReceived float64   `json:"quantityReceived"`
+	Unit             string    `json:"unit,omitempty"`
+	UnitFactor       float64   `json:"unitFactor"`
 }
 
 type PurchaseOrderResponseDTO struct {
@@ -202,6 +210,7 @@ func ToPurchaseOrderResponse(po *domain.PurchaseOrder) *PurchaseOrderResponseDTO
 		lines[i] = PurchaseOrderLineResponseDTO{
 			ID: l.ID, ProductID: l.ProductID, Quantity: l.Quantity, UnitPrice: l.UnitPrice,
 			Subtotal: l.Subtotal, QuantityReceived: l.QuantityReceived,
+			Unit: l.Unit, UnitFactor: lineFactor(l.UnitFactor),
 		}
 	}
 	return &PurchaseOrderResponseDTO{
@@ -249,6 +258,9 @@ type GoodsReceiptLineDTO struct {
 	WeightNet        *float64  `json:"weightNet,omitempty"`
 	WeightDiffPO     *float64  `json:"weightDiffPo,omitempty"`
 	BagWeights       string    `json:"bagWeights,omitempty"`
+	// ToleranceReason is required when the quantity exceeds the remaining
+	// ordered quantity plus the receipt tolerance.
+	ToleranceReason string `json:"toleranceReason,omitempty"`
 	// LotNumber is optional: generated (LOT-YYMMDD-<receipt>-<line>) when empty.
 	LotNumber string `json:"lotNumber,omitempty"`
 	// Manual adjustment on top of the per-sak total (kg, signed) + mandatory reason.
@@ -326,6 +338,12 @@ type GoodsReceiptLineResponseDTO struct {
 	AdjustmentReason         string                `json:"adjustmentReason,omitempty"`
 	PackageSize              float64               `json:"packageSize,omitempty"`
 	BagEntries               []BagEntryResponseDTO `json:"bagEntries,omitempty"`
+	Unit                     string                `json:"unit,omitempty"`
+	UnitFactor               float64               `json:"unitFactor"`
+	ToleranceReason          string                `json:"toleranceReason,omitempty"`
+	// QuantityReceivedInUnit / QuantityOrderedInUnit are the same figures in the PO line's unit.
+	QuantityReceivedInUnit float64 `json:"quantityReceivedInUnit"`
+	QuantityOrderedInUnit  float64 `json:"quantityOrderedInUnit"`
 }
 
 type GoodsReceiptResponseDTO struct {
@@ -378,6 +396,11 @@ func ToGoodsReceiptResponse(gr *domain.GoodsReceipt) *GoodsReceiptResponseDTO {
 			AdjustmentReason:         l.AdjustmentReason,
 			PackageSize:              l.PackageSize,
 			BagEntries:               bagEntries,
+			Unit:                     l.Unit,
+			UnitFactor:               lineFactor(l.UnitFactor),
+			ToleranceReason:          l.ToleranceReason,
+			QuantityReceivedInUnit:   l.QuantityReceived / lineFactor(l.UnitFactor),
+			QuantityOrderedInUnit:    l.QuantityOrderedRef / lineFactor(l.UnitFactor),
 		}
 	}
 	rev := gr.RevisionCode

@@ -45,6 +45,10 @@ type PurchaseRequestLine struct {
 	ProductID         uuid.UUID `gorm:"type:uuid;not null;index" json:"productId"`
 	Quantity          float64   `gorm:"type:decimal(15,2);not null" json:"quantity"`
 	Notes             string    `gorm:"type:varchar(255)" json:"notes"`
+	// Unit/UnitFactor: satuan pesanan baris ini (mis. Jerigen) dan nilai 1 satuan itu
+	// dalam satuan dasar produk (mis. 1 Jerigen = 20 Kg). Kosong/1 = satuan dasar produk.
+	Unit       string  `gorm:"type:varchar(20)" json:"unit,omitempty"`
+	UnitFactor float64 `gorm:"type:decimal(15,6);default:1" json:"unitFactor"`
 }
 
 func (PurchaseRequestLine) TableName() string {
@@ -101,6 +105,10 @@ type PurchaseOrderLine struct {
 	UnitPrice        float64   `gorm:"type:decimal(15,2);not null" json:"unitPrice"`
 	Subtotal         float64   `gorm:"type:decimal(15,2);not null" json:"subtotal"`
 	QuantityReceived float64   `gorm:"type:decimal(15,2);default:0" json:"quantityReceived"`
+	// Unit/UnitFactor: satuan pesanan baris ini (mis. Jerigen) dan nilai 1 satuan itu
+	// dalam satuan dasar produk (mis. 1 Jerigen = 20 Kg). Kosong/1 = satuan dasar produk.
+	Unit       string  `gorm:"type:varchar(20)" json:"unit,omitempty"`
+	UnitFactor float64 `gorm:"type:decimal(15,6);default:1" json:"unitFactor"`
 }
 
 func (PurchaseOrderLine) TableName() string {
@@ -155,11 +163,16 @@ type GoodsReceiptLine struct {
 	// it is non-zero.
 	// LotNumber follows this material from receipt through production to the COI;
 	// it is also the stock batch number the received quantity is booked under.
-	LotNumber        string                 `gorm:"type:varchar(60);index" json:"lotNumber,omitempty"`
-	WeightAdjustment float64                `gorm:"type:decimal(15,3);default:0" json:"weightAdjustment,omitempty"`
-	AdjustmentReason string                 `gorm:"type:varchar(255)" json:"adjustmentReason,omitempty"`
-	PackageSize      float64                `gorm:"type:decimal(10,3);default:0" json:"packageSize,omitempty"`
-	BagEntries       []GoodsReceiptBagEntry `gorm:"foreignKey:GoodsReceiptLineID;constraint:OnDelete:CASCADE" json:"bagEntries,omitempty"`
+	LotNumber        string  `gorm:"type:varchar(60);index" json:"lotNumber,omitempty"`
+	WeightAdjustment float64 `gorm:"type:decimal(15,3);default:0" json:"weightAdjustment,omitempty"`
+	AdjustmentReason string  `gorm:"type:varchar(255)" json:"adjustmentReason,omitempty"`
+	PackageSize      float64 `gorm:"type:decimal(10,3);default:0" json:"packageSize,omitempty"`
+	// Unit/UnitFactor disalin dari baris PO. QuantityReceived tetap dalam satuan dasar produk (stok, QC).
+	Unit       string  `gorm:"type:varchar(20)" json:"unit,omitempty"`
+	UnitFactor float64 `gorm:"type:decimal(15,6);default:1" json:"unitFactor"`
+	// ToleranceReason diisi bila penerimaan melebihi sisa pesanan + toleransi.
+	ToleranceReason string                 `gorm:"type:varchar(255)" json:"toleranceReason,omitempty"`
+	BagEntries      []GoodsReceiptBagEntry `gorm:"foreignKey:GoodsReceiptLineID;constraint:OnDelete:CASCADE" json:"bagEntries,omitempty"`
 }
 
 func (GoodsReceiptLine) TableName() string {
