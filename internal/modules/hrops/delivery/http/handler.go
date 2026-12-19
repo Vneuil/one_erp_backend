@@ -2,7 +2,9 @@ package http
 
 import (
 	"context"
+	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
@@ -546,6 +548,11 @@ func (h *Handler) ListNotifications(c *fiber.Ctx) error {
 	svc, caller, err := h.resolve(c)
 	if err != nil {
 		return err
+	}
+	if db := middleware.TenantDB(c); db != nil {
+		if syncErr := infrastructure.SyncCertificationReminders(h.ctx(c), db, caller.Email, time.Now()); syncErr != nil {
+			slog.Warn("hrops: sync certification reminders failed", "error", syncErr)
+		}
 	}
 	items, unread, err := svc.ListNotifications(h.ctx(c), caller.Email, c.Query("unread") == "true")
 	if err != nil {

@@ -145,6 +145,7 @@ type Notification struct {
 	Title          string     `gorm:"type:varchar(255);not null" json:"title"`
 	Body           string     `gorm:"type:text" json:"body"`
 	Link           string     `gorm:"type:varchar(500)" json:"link,omitempty"`
+	DedupeKey      string     `gorm:"type:varchar(255);index" json:"-"`
 	ReadAt         *time.Time `json:"readAt,omitempty"`
 }
 

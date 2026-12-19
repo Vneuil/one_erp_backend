@@ -168,8 +168,11 @@ func TestCertificationStatusAndValidityPeriod(t *testing.T) {
 	if s := ComputeCertificationEffectiveStatus(true, "2027-01-01", "2028-01-01", ref); s != "not_yet_valid" {
 		t.Fatalf("expected not_yet_valid, got %s", s)
 	}
-	if s := ComputeCertificationEffectiveStatus(true, "2026-01-01", "2027-01-10", ref); s != "expiring_soon" {
-		t.Fatalf("expected expiring_soon, got %s", s)
+	if s := ComputeCertificationEffectiveStatus(true, "2026-01-01", "2027-01-17", ref); s != "expiring_soon" {
+		t.Fatalf("expected expiring_soon at exact 1-month boundary, got %s", s)
+	}
+	if s := ComputeCertificationEffectiveStatus(true, "2026-01-01", "2027-01-18", ref); s != "active" {
+		t.Fatalf("expected active 1 day after 1-month boundary, got %s", s)
 	}
 	if s := ComputeCertificationEffectiveStatus(true, "2026-01-01", "2027-06-01", ref); s != "active" {
 		t.Fatalf("expected active, got %s", s)

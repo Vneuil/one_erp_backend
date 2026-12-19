@@ -117,3 +117,22 @@ func (h *Handler) SwitchCompany(c *fiber.Ctx) error {
 
 	return response.OK(c, "Company switched successfully", result)
 }
+
+func (h *Handler) UpdatePreferences(c *fiber.Ctx) error {
+	claims := middleware.CurrentUser(c)
+	if claims == nil {
+		return apperrors.NewUnauthorized("Authentication required")
+	}
+
+	var dto application.UpdateThemePreferencesDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+
+	result, err := h.uc.UpdateThemePreferences(c.UserContext(), claims.UserID, dto)
+	if err != nil {
+		return err
+	}
+
+	return response.OK(c, "Theme preferences updated successfully", result)
+}

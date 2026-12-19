@@ -53,6 +53,8 @@ func TestCertificateEffectiveStatus(t *testing.T) {
 		{"open ended", "active", "", "", CertEffActive},
 		{"valid far", "active", "2026-01-01", "2027-12-31", CertEffActive},
 		{"expiring in 30d", "active", "2026-01-01", "2027-01-17", CertEffExpiringSoon},
+		{"expiring at exact 1-month boundary", "active", "2026-01-01", "2027-01-18", CertEffExpiringSoon},
+		{"active 1 day after 1-month boundary", "active", "2026-01-01", "2027-01-19", CertEffActive},
 		{"expires today still valid", "active", "", "2026-12-18", CertEffExpiringSoon},
 		{"expired yesterday", "active", "", "2026-12-17", CertEffExpired},
 		{"not yet valid", "active", "2027-01-01", "2028-01-01", CertEffNotYetValid},

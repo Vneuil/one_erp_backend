@@ -66,3 +66,14 @@ type ResetPasswordDTO struct {
 	Token       string `json:"token"`
 	NewPassword string `json:"newPassword"`
 }
+
+type UpdateThemePreferencesDTO struct {
+	ColorPreset      string `json:"colorPreset"`
+	Appearance       string `json:"appearance"`
+	SidebarStyle     string `json:"sidebarStyle"`
+	NavViewMode      string `json:"navViewMode"`
+	LauncherViewMode string `json:"launcherViewMode"`
+	Density          string `json:"density"`
+	Radius           string `json:"radius"`
+	ShowDashboardHub *bool  `json:"showDashboardHub,omitempty"`
+}

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -33,6 +34,7 @@ type AuthUseCase interface {
 	SwitchCompany(ctx context.Context, userID uuid.UUID, companyID uuid.UUID) (*TokenResponseDTO, error)
 	ForgotPassword(ctx context.Context, dto ForgotPasswordDTO) error
 	ResetPassword(ctx context.Context, dto ResetPasswordDTO) error
+	UpdateThemePreferences(ctx context.Context, userID uuid.UUID, dto UpdateThemePreferencesDTO) (*UpdateThemePreferencesDTO, error)
 }
 
 type authUseCase struct {
@@ -309,6 +311,66 @@ func (uc *authUseCase) GetMe(ctx context.Context, userID uuid.UUID) (*MeResponse
 	}
 
 	return response, nil
+}
+
+func pickAllowed(val, fallback string, allowed map[string]bool) string {
+	v := strings.ToLower(strings.TrimSpace(val))
+	if allowed[v] {
+		return v
+	}
+	return fallback
+}
+
+func normalizeThemePreferences(dto UpdateThemePreferencesDTO) UpdateThemePreferencesDTO {
+	showHub := true
+	if dto.ShowDashboardHub != nil {
+		showHub = *dto.ShowDashboardHub
+	}
+	return UpdateThemePreferencesDTO{
+		ColorPreset: pickAllowed(dto.ColorPreset, "manna", map[string]bool{
+			"manna": true, "ocean": true, "indigo": true, "violet": true,
+			"rose": true, "amber": true, "teal": true, "slate": true,
+		}),
+		Appearance: pickAllowed(dto.Appearance, "light", map[string]bool{
+			"light": true, "soft": true, "dark": true,
+		}),
+		SidebarStyle: pickAllowed(dto.SidebarStyle, "light", map[string]bool{
+			"light": true, "tinted": true, "dark": true,
+		}),
+		NavViewMode: pickAllowed(dto.NavViewMode, "list", map[string]bool{
+			"list": true, "tiles": true, "icons": true, "compact": true,
+		}),
+		LauncherViewMode: pickAllowed(dto.LauncherViewMode, "tiles", map[string]bool{
+			"tiles": true, "icons": true, "list": true, "compact": true,
+		}),
+		Density: pickAllowed(dto.Density, "comfortable", map[string]bool{
+			"comfortable": true, "compact": true, "spacious": true,
+		}),
+		Radius: pickAllowed(dto.Radius, "default", map[string]bool{
+			"default": true, "sharp": true, "rounded": true,
+		}),
+		ShowDashboardHub: &showHub,
+	}
+}
+
+func (uc *authUseCase) UpdateThemePreferences(ctx context.Context, userID uuid.UUID, dto UpdateThemePreferencesDTO) (*UpdateThemePreferencesDTO, error) {
+	user, err := uc.userRepo.GetByID(ctx, userID)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to retrieve user profile")
+	}
+	if user == nil {
+		return nil, apperrors.NewNotFound("User not found")
+	}
+	normalized := normalizeThemePreferences(dto)
+	raw, err := json.Marshal(normalized)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to encode theme preferences")
+	}
+	user.ThemePreferences = string(raw)
+	if err := uc.userRepo.Update(ctx, user); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to save theme preferences")
+	}
+	return &normalized, nil
 }
 
 func (uc *authUseCase) ListCompanies(ctx context.Context, userID uuid.UUID) ([]CompanyMembershipDTO, error) {

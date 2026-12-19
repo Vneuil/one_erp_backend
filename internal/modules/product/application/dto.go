@@ -210,6 +210,10 @@ type UpdateCertificationDTO struct {
 	ValidUntil     *string `json:"validUntil,omitempty"`
 }
 
+// CertificationExpiringSoonMonths: a valid certification is flagged
+// "expiring_soon" this many calendar months before ValidUntil.
+const CertificationExpiringSoonMonths = 1
+
 type CertificationResponseDTO struct {
 	ID              uuid.UUID `json:"id"`
 	Code            string    `json:"code"`
@@ -221,6 +225,8 @@ type CertificationResponseDTO struct {
 	ValidFrom       string    `json:"validFrom,omitempty"`
 	ValidUntil      string    `json:"validUntil,omitempty"`
 	EffectiveStatus string    `json:"effectiveStatus"`
+	// DaysLeft is days until ValidUntil (negative once expired); nil when open-ended.
+	DaysLeft *int `json:"daysLeft,omitempty"`
 }
 
 func ComputeCertificationEffectiveStatus(isActive bool, validFrom, validUntil string, now time.Time) string {
@@ -235,7 +241,7 @@ func ComputeCertificationEffectiveStatus(isActive bool, validFrom, validUntil st
 		return "not_yet_valid"
 	}
 	if validUntil != "" {
-		soonThreshold := now.AddDate(0, 0, 30).Format("2006-01-02")
+		soonThreshold := now.AddDate(0, CertificationExpiringSoonMonths, 0).Format("2006-01-02")
 		if validUntil <= soonThreshold {
 			return "expiring_soon"
 		}
@@ -247,7 +253,8 @@ func ToCertificationResponse(c *domain.Certification) CertificationResponseDTO {
 	if c == nil {
 		return CertificationResponseDTO{}
 	}
-	return CertificationResponseDTO{
+	now := time.Now()
+	resp := CertificationResponseDTO{
 		ID:              c.ID,
 		Code:            c.Code,
 		Name:            c.Name,
@@ -257,8 +264,16 @@ func ToCertificationResponse(c *domain.Certification) CertificationResponseDTO {
 		IsActive:        c.IsActive,
 		ValidFrom:       c.ValidFrom,
 		ValidUntil:      c.ValidUntil,
-		EffectiveStatus: ComputeCertificationEffectiveStatus(c.IsActive, c.ValidFrom, c.ValidUntil, time.Now()),
+		EffectiveStatus: ComputeCertificationEffectiveStatus(c.IsActive, c.ValidFrom, c.ValidUntil, now),
 	}
+	if c.ValidUntil != "" {
+		if end, err := time.ParseInLocation("2006-01-02", c.ValidUntil, now.Location()); err == nil {
+			today, _ := time.ParseInLocation("2006-01-02", now.Format("2006-01-02"), now.Location())
+			days := int(end.Sub(today).Hours() / 24)
+			resp.DaysLeft = &days
+		}
+	}
+	return resp
 }
 
 func ToCertificationResponseList(items []domain.Certification) []CertificationResponseDTO {

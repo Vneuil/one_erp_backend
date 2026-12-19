@@ -28,8 +28,9 @@ type User struct {
 	// behavior exactly, so assigning custom roles is strictly opt-in and
 	// never locks out an existing account on deploy).
 	RoleID      *uuid.UUID `gorm:"type:uuid;index" json:"roleId,omitempty"`
-	IsActive    bool       `gorm:"default:true" json:"isActive"`
-	HasLoggedIn bool       `gorm:"default:false;not null" json:"hasLoggedIn"`
+	IsActive         bool       `gorm:"default:true" json:"isActive"`
+	HasLoggedIn      bool       `gorm:"default:false;not null" json:"hasLoggedIn"`
+	ThemePreferences string     `gorm:"type:text" json:"themePreferences,omitempty"`
 }
 
 func (User) TableName() string {

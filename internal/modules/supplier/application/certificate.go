@@ -12,9 +12,9 @@ import (
 
 const certDateLayout = "2006-01-02"
 
-// certExpiringSoonDays: a valid certificate is flagged "expiring_soon" this
-// many days before ValidUntil.
-const certExpiringSoonDays = 60
+// certExpiringSoonMonths: a valid certificate is flagged "expiring_soon" this
+// many calendar months before ValidUntil.
+const certExpiringSoonMonths = 1
 
 // Effective statuses returned to clients.
 const (
@@ -91,7 +91,7 @@ func CertificateEffectiveStatus(status, validFrom, validUntil string, now time.T
 	if validFrom != "" && validFrom > today {
 		return CertEffNotYetValid
 	}
-	if validUntil != "" && validUntil <= now.AddDate(0, 0, certExpiringSoonDays).Format(certDateLayout) {
+	if validUntil != "" && validUntil <= now.AddDate(0, certExpiringSoonMonths, 0).Format(certDateLayout) {
 		return CertEffExpiringSoon
 	}
 	return CertEffActive
