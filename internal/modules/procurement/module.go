@@ -33,6 +33,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 			return tenantDB.AutoMigrate(
 				&domain.PurchaseRequest{},
 				&domain.PurchaseRequestLine{},
+				&domain.SupplierUnitSize{},
 				&domain.PurchaseOrder{},
 				&domain.PurchaseOrderLine{},
 				&domain.GoodsReceipt{},

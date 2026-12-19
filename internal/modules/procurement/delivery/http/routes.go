@@ -33,6 +33,11 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	orders.Post("/:id/reject", h.RejectPurchaseOrder)
 	orders.Post("/:id/cancel", h.CancelPurchaseOrder)
 
+	unitSizes := procurement.Group("/supplier-unit-sizes")
+	unitSizes.Get("/", h.ListSupplierUnitSizes)
+	unitSizes.Put("/", h.SaveSupplierUnitSize)
+	unitSizes.Delete("/", h.DeleteSupplierUnitSize)
+
 	receipts := procurement.Group("/receipts")
 	receipts.Post("/", h.CreateGoodsReceipt)
 	receipts.Get("/", h.ListGoodsReceipts)

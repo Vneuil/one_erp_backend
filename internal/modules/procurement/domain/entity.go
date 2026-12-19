@@ -49,6 +49,9 @@ type PurchaseRequestLine struct {
 	// dalam satuan dasar produk (mis. 1 Jerigen = 20 Kg). Kosong/1 = satuan dasar produk.
 	Unit       string  `gorm:"type:varchar(20)" json:"unit,omitempty"`
 	UnitFactor float64 `gorm:"type:decimal(15,6);default:1" json:"unitFactor"`
+	// SupplierID/SupplierName: vendor per baris barang (opsional), untuk mempercepat pencarian.
+	SupplierID   *uuid.UUID `gorm:"type:uuid;index" json:"supplierId,omitempty"`
+	SupplierName string     `gorm:"type:varchar(255)" json:"supplierName,omitempty"`
 }
 
 func (PurchaseRequestLine) TableName() string {
@@ -340,7 +343,25 @@ func (InvoiceReceiptLine) TableName() string {
 	return "procurement_invoice_receipt_lines"
 }
 
+// SupplierUnitSize: ukuran standar satuan beli (mis. 1 Jerigen = 20 L) untuk pasangan vendor + produk.
+type SupplierUnitSize struct {
+	types.BaseEntity
+	SupplierID uuid.UUID `gorm:"type:uuid;not null;uniqueIndex:idx_supplier_unit_size" json:"supplierId"`
+	ProductID  uuid.UUID `gorm:"type:uuid;not null;uniqueIndex:idx_supplier_unit_size" json:"productId"`
+	Unit       string    `gorm:"type:varchar(20);not null" json:"unit"`
+	UnitFactor float64   `gorm:"type:decimal(15,6);not null" json:"unitFactor"`
+}
+
+func (SupplierUnitSize) TableName() string {
+	return "procurement_supplier_unit_sizes"
+}
+
 type ProcurementRepository interface {
+	// Supplier unit sizes
+	ListSupplierUnitSizes(ctx context.Context, supplierID uuid.UUID) ([]SupplierUnitSize, error)
+	UpsertSupplierUnitSize(ctx context.Context, s *SupplierUnitSize) error
+	DeleteSupplierUnitSize(ctx context.Context, supplierID, productID uuid.UUID) error
+
 	// Purchase requests
 	CreatePurchaseRequest(ctx context.Context, pr *PurchaseRequest) error
 	GetPurchaseRequestByID(ctx context.Context, id uuid.UUID) (*PurchaseRequest, error)

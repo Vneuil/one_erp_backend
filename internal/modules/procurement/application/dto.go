@@ -10,11 +10,12 @@ import (
 // Purchase requests
 
 type PurchaseRequestLineDTO struct {
-	ProductID  uuid.UUID `json:"productId"`
-	Quantity   float64   `json:"quantity"`
-	Notes      string    `json:"notes"`
-	Unit       string    `json:"unit,omitempty"`
-	UnitFactor float64   `json:"unitFactor,omitempty"`
+	ProductID  uuid.UUID  `json:"productId"`
+	Quantity   float64    `json:"quantity"`
+	Notes      string     `json:"notes"`
+	Unit       string     `json:"unit,omitempty"`
+	UnitFactor float64    `json:"unitFactor,omitempty"`
+	SupplierID *uuid.UUID `json:"supplierId,omitempty"`
 }
 
 type CreatePurchaseRequestDTO struct {
@@ -45,12 +46,14 @@ type UpdatePurchaseRequestDTO struct {
 }
 
 type PurchaseRequestLineResponseDTO struct {
-	ID         uuid.UUID `json:"id"`
-	ProductID  uuid.UUID `json:"productId"`
-	Quantity   float64   `json:"quantity"`
-	Notes      string    `json:"notes"`
-	Unit       string    `json:"unit,omitempty"`
-	UnitFactor float64   `json:"unitFactor"`
+	ID           uuid.UUID  `json:"id"`
+	ProductID    uuid.UUID  `json:"productId"`
+	Quantity     float64    `json:"quantity"`
+	Notes        string     `json:"notes"`
+	Unit         string     `json:"unit,omitempty"`
+	UnitFactor   float64    `json:"unitFactor"`
+	SupplierID   *uuid.UUID `json:"supplierId,omitempty"`
+	SupplierName string     `json:"supplierName,omitempty"`
 }
 
 type PurchaseRequestResponseDTO struct {
@@ -81,7 +84,7 @@ func ToPurchaseRequestResponse(pr *domain.PurchaseRequest) *PurchaseRequestRespo
 	}
 	lines := make([]PurchaseRequestLineResponseDTO, len(pr.Lines))
 	for i, l := range pr.Lines {
-		lines[i] = PurchaseRequestLineResponseDTO{ID: l.ID, ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes, Unit: l.Unit, UnitFactor: lineFactor(l.UnitFactor)}
+		lines[i] = PurchaseRequestLineResponseDTO{ID: l.ID, ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes, Unit: l.Unit, UnitFactor: lineFactor(l.UnitFactor), SupplierID: l.SupplierID, SupplierName: l.SupplierName}
 	}
 	return &PurchaseRequestResponseDTO{
 		ID: pr.ID, RequestNo: pr.RequestNo, RequestedBy: pr.RequestedBy, Department: pr.Department,
@@ -112,23 +115,23 @@ type PurchaseOrderLineDTO struct {
 }
 
 type CreatePurchaseOrderDTO struct {
-	SupplierID        uuid.UUID  `json:"supplierId"`
-	SupplierName      string     `json:"supplierName"`
-	PaymentTermID     *uuid.UUID `json:"paymentTermId,omitempty"`
-	PaymentTerm       string     `json:"paymentTerm,omitempty"`
-	TaxRateID         *uuid.UUID `json:"taxRateId,omitempty"`
-	VATRate           float64    `json:"vatRate,omitempty"`
-	VATAmount         float64    `json:"vatAmount,omitempty"`
-	PurchaseRequestID *uuid.UUID `json:"purchaseRequestId,omitempty"`
-	SalesOrderID      *uuid.UUID `json:"salesOrderId,omitempty"`
-	SalesOrderNo      string     `json:"salesOrderNo,omitempty"`
-	OrderDate         string     `json:"orderDate"`
-	ExpectedDate      string     `json:"expectedDate"`
-	RequestedBy       string     `json:"requestedBy"`
-	FreightScheme      string                 `json:"freightScheme"` // franco | loco
-	FreightCost        float64                `json:"freightCost"`
-	QualityNotes       string                 `json:"qualityNotes"`
-	RequiredCertScheme string                 `json:"requiredCertScheme,omitempty"`
+	SupplierID         uuid.UUID  `json:"supplierId"`
+	SupplierName       string     `json:"supplierName"`
+	PaymentTermID      *uuid.UUID `json:"paymentTermId,omitempty"`
+	PaymentTerm        string     `json:"paymentTerm,omitempty"`
+	TaxRateID          *uuid.UUID `json:"taxRateId,omitempty"`
+	VATRate            float64    `json:"vatRate,omitempty"`
+	VATAmount          float64    `json:"vatAmount,omitempty"`
+	PurchaseRequestID  *uuid.UUID `json:"purchaseRequestId,omitempty"`
+	SalesOrderID       *uuid.UUID `json:"salesOrderId,omitempty"`
+	SalesOrderNo       string     `json:"salesOrderNo,omitempty"`
+	OrderDate          string     `json:"orderDate"`
+	ExpectedDate       string     `json:"expectedDate"`
+	RequestedBy        string     `json:"requestedBy"`
+	FreightScheme      string     `json:"freightScheme"` // franco | loco
+	FreightCost        float64    `json:"freightCost"`
+	QualityNotes       string     `json:"qualityNotes"`
+	RequiredCertScheme string     `json:"requiredCertScheme,omitempty"`
 	// Currency is the code TotalAmount is denominated in. Empty/IDR (the
 	// base currency) skips conversion entirely - see application/usecase.go
 	// CreatePurchaseOrder.
@@ -761,4 +764,11 @@ func ToInvoiceReceiptResponseList(items []domain.InvoiceReceipt) []InvoiceReceip
 		result[i] = *ToInvoiceReceiptResponse(&ir)
 	}
 	return result
+}
+
+type SupplierUnitSizeDTO struct {
+	SupplierID uuid.UUID `json:"supplierId"`
+	ProductID  uuid.UUID `json:"productId"`
+	Unit       string    `json:"unit"`
+	UnitFactor float64   `json:"unitFactor"`
 }

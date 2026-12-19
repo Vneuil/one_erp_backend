@@ -56,6 +56,9 @@ type ProcurementUseCase interface {
 	RejectPurchaseOrder(ctx context.Context, id uuid.UUID, dto ApprovalActionDTO) (*PurchaseOrderResponseDTO, error)
 	CancelPurchaseOrder(ctx context.Context, id uuid.UUID) (*PurchaseOrderResponseDTO, error)
 	GetLastPOPrice(ctx context.Context, supplierID, productID uuid.UUID) (float64, error)
+	ListSupplierUnitSizes(ctx context.Context, supplierID uuid.UUID) ([]domain.SupplierUnitSize, error)
+	SaveSupplierUnitSize(ctx context.Context, dto SupplierUnitSizeDTO) (*domain.SupplierUnitSize, error)
+	DeleteSupplierUnitSize(ctx context.Context, supplierID, productID uuid.UUID) error
 
 	// FinalizePurchaseOrderApproved/Rejected are the single place that
 	// applies the effect of a Purchase Order's approval workflow reaching a
@@ -173,7 +176,11 @@ func (uc *procurementUseCase) CreatePurchaseRequest(ctx context.Context, dto Cre
 		if uerr != nil {
 			return nil, uerr
 		}
-		lines[i] = domain.PurchaseRequestLine{ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes, Unit: unit, UnitFactor: factor}
+		lineSupID, lineSupName, serr := uc.resolvePRSupplier(ctx, l.SupplierID)
+		if serr != nil {
+			return nil, serr
+		}
+		lines[i] = domain.PurchaseRequestLine{ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes, Unit: unit, UnitFactor: factor, SupplierID: lineSupID, SupplierName: lineSupName}
 	}
 
 	category := dto.Category
@@ -331,7 +338,11 @@ func (uc *procurementUseCase) UpdatePurchaseRequest(ctx context.Context, id uuid
 		if uerr != nil {
 			return nil, uerr
 		}
-		lines[i] = domain.PurchaseRequestLine{ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes, Unit: unit, UnitFactor: factor}
+		lineSupID, lineSupName, serr := uc.resolvePRSupplier(ctx, l.SupplierID)
+		if serr != nil {
+			return nil, serr
+		}
+		lines[i] = domain.PurchaseRequestLine{ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes, Unit: unit, UnitFactor: factor, SupplierID: lineSupID, SupplierName: lineSupName}
 	}
 	if dto.Department != "" {
 		pr.Department = dto.Department
@@ -1220,7 +1231,9 @@ func (uc *procurementUseCase) CreateGoodsReceipt(ctx context.Context, dto Create
 		return nil, apperrors.NewBadRequest("A destination warehouse is required to receive goods")
 	}
 	if uc.inventoryUC != nil {
-		if checker, ok := uc.inventoryUC.(interface{ EnsureActiveWarehouse(context.Context, uuid.UUID) error }); ok {
+		if checker, ok := uc.inventoryUC.(interface {
+			EnsureActiveWarehouse(context.Context, uuid.UUID) error
+		}); ok {
 			if err := checker.EnsureActiveWarehouse(ctx, *dto.WarehouseID); err != nil {
 				return nil, err
 			}
@@ -2292,5 +2305,37 @@ func (uc *procurementUseCase) SeedInitialData(ctx context.Context) error {
 		Status:       "draft",
 	}
 	_ = uc.repo.CreatePurchaseRequest(ctx, pr)
+	return nil
+}
+
+func (uc *procurementUseCase) ListSupplierUnitSizes(ctx context.Context, supplierID uuid.UUID) ([]domain.SupplierUnitSize, error) {
+	return uc.repo.ListSupplierUnitSizes(ctx, supplierID)
+}
+
+func (uc *procurementUseCase) SaveSupplierUnitSize(ctx context.Context, dto SupplierUnitSizeDTO) (*domain.SupplierUnitSize, error) {
+	if dto.SupplierID == uuid.Nil || dto.ProductID == uuid.Nil {
+		return nil, apperrors.NewBadRequest("supplierId and productId are required")
+	}
+	unit, factor, err := normalizeLineUnit(dto.Unit, dto.UnitFactor)
+	if err != nil {
+		return nil, err
+	}
+	if unit == "" || factor <= 0 {
+		return nil, apperrors.NewBadRequest("Unit name and a positive unit factor are required")
+	}
+	if err := uc.ensureSupplierActive(ctx, dto.SupplierID); err != nil {
+		return nil, err
+	}
+	item := &domain.SupplierUnitSize{SupplierID: dto.SupplierID, ProductID: dto.ProductID, Unit: unit, UnitFactor: factor}
+	if err := uc.repo.UpsertSupplierUnitSize(ctx, item); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to save supplier unit size")
+	}
+	return item, nil
+}
+
+func (uc *procurementUseCase) DeleteSupplierUnitSize(ctx context.Context, supplierID, productID uuid.UUID) error {
+	if err := uc.repo.DeleteSupplierUnitSize(ctx, supplierID, productID); err != nil {
+		return apperrors.NewInternal(err, "Failed to delete supplier unit size")
+	}
 	return nil
 }

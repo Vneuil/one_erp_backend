@@ -481,3 +481,26 @@ func (r *procurementRepository) ListPurchaseInvoicesByOrder(ctx context.Context,
 	err := r.db.WithContext(ctx).Where("purchase_order_id = ?", orderID).Order("invoice_date asc, created_at asc").Find(&out).Error
 	return out, err
 }
+
+func (r *procurementRepository) ListSupplierUnitSizes(ctx context.Context, supplierID uuid.UUID) ([]domain.SupplierUnitSize, error) {
+	var items []domain.SupplierUnitSize
+	err := r.db.WithContext(ctx).Where("supplier_id = ?", supplierID).Order("updated_at DESC").Find(&items).Error
+	return items, err
+}
+
+func (r *procurementRepository) UpsertSupplierUnitSize(ctx context.Context, s *domain.SupplierUnitSize) error {
+	var existing domain.SupplierUnitSize
+	err := r.db.WithContext(ctx).Where("supplier_id = ? AND product_id = ?", s.SupplierID, s.ProductID).First(&existing).Error
+	if err == nil {
+		existing.Unit, existing.UnitFactor = s.Unit, s.UnitFactor
+		return r.db.WithContext(ctx).Save(&existing).Error
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	return r.db.WithContext(ctx).Create(s).Error
+}
+
+func (r *procurementRepository) DeleteSupplierUnitSize(ctx context.Context, supplierID, productID uuid.UUID) error {
+	return r.db.WithContext(ctx).Where("supplier_id = ? AND product_id = ?", supplierID, productID).Delete(&domain.SupplierUnitSize{}).Error
+}
