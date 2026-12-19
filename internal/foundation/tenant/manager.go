@@ -36,8 +36,29 @@ type Manager struct {
 	mu        sync.Mutex
 	pools     map[uuid.UUID]*pooledConn
 	restoring map[uuid.UUID]bool
+	dbHooks   []func(*gorm.DB)
 
 	stopCh chan struct{}
+}
+
+// RegisterDBHook registers a callback invoked once for every tenant *gorm.DB
+// connection pool (including any already-open pools).
+func (m *Manager) RegisterDBHook(fn func(*gorm.DB)) {
+	if fn == nil {
+		return
+	}
+	m.mu.Lock()
+	m.dbHooks = append(m.dbHooks, fn)
+	existing := make([]*gorm.DB, 0, len(m.pools))
+	for _, pc := range m.pools {
+		if pc != nil && pc.db != nil {
+			existing = append(existing, pc.db)
+		}
+	}
+	m.mu.Unlock()
+	for _, db := range existing {
+		fn(db)
+	}
 }
 
 func NewManager(dbCfg *config.DatabaseConfig, repo tenantDomain.TenantDatabaseRepository) *Manager {
@@ -119,6 +140,15 @@ func (m *Manager) GetDB(ctx context.Context, companyID uuid.UUID) (*gorm.DB, err
 	// Ensure tenant schema is up-to-date with all registered modules
 	if err := MigrateAll(db); err != nil {
 		slog.Warn("tenant schema auto-migration encountered error", "companyId", companyID, "database", record.DatabaseName, "error", err)
+	}
+
+	m.mu.Lock()
+	hooks := make([]func(*gorm.DB), len(m.dbHooks))
+	copy(hooks, m.dbHooks)
+	m.mu.Unlock()
+
+	for _, hook := range hooks {
+		hook(db)
 	}
 
 	m.mu.Lock()

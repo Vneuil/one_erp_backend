@@ -141,7 +141,9 @@ func Enforce(db *gorm.DB) fiber.Handler {
 		var perm domain.Permission
 		err := db.Where("role_id = ? AND module = ?", *user.RoleID, module).First(&perm).Error
 		if err != nil && stderrors.Is(err, gorm.ErrRecordNotFound) {
-			if parent, ok := moduleParentFallback[module]; ok {
+			if module == "activity-logs" && (c.Method() == fiber.MethodGet || c.Method() == fiber.MethodHead) {
+				err = db.Where("role_id = ? AND module = ?", *user.RoleID, "report").First(&perm).Error
+			} else if parent, ok := moduleParentFallback[module]; ok {
 				err = db.Where("role_id = ? AND module = ?", *user.RoleID, parent).First(&perm).Error
 			}
 		}

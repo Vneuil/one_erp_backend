@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/divinecoid/one-backend/internal/foundation/ai"
+	"github.com/divinecoid/one-backend/internal/foundation/audit"
 	"github.com/divinecoid/one-backend/internal/foundation/config"
 	"github.com/divinecoid/one-backend/internal/foundation/database"
 	"github.com/divinecoid/one-backend/internal/foundation/http"
@@ -140,10 +141,19 @@ func main() {
 	// 4. Create HTTP Server
 	server := http.NewServer(cfg, db)
 
+	if err := db.Use(audit.NewGORMPlugin()); err != nil {
+		slog.Warn("failed to register audit GORM plugin on control-plane db", "error", err)
+	}
+
 	// Tenant registry (control-plane) + per-tenant connection pool manager. Created
 	// before the middleware below because member onboarding needs it.
 	tenantRegistryRepo := tenantInfra.NewTenantDatabaseRepository(db)
 	tenantManager := tenantMgr.NewManager(&cfg.Database, tenantRegistryRepo)
+	tenantManager.RegisterDBHook(func(tdb *gorm.DB) {
+		if err := tdb.Use(audit.NewGORMPlugin()); err != nil {
+			slog.Warn("failed to register audit GORM plugin on tenant db", "error", err)
+		}
+	})
 
 	// Auto-migrate platform subscriptions schema for license & billing
 	if err := license.AutoMigrate(db); err != nil {
@@ -173,7 +183,7 @@ func main() {
 	}, tenantMgr.RunUserOnboarding))
 	// First-Login Jobdesc Audit Gate: EMPLOYEE users must acknowledge their Job Description first.
 	server.V1.Use(hrm.JobdescAckGate(tenantManager))
-	server.V1.Use(activitylog.Logger())
+	server.V1.Use(activitylog.Logger(db, tenantManager))
 
 	// 5. Initialize Modules (Modular Monolith Dependency Injection)
 	objectStore := storage.NewWithLocalFallback(cfg.R2, cfg.Storage.LocalDir)
@@ -213,7 +223,7 @@ func main() {
 	customer.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	salesman.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	pricing.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
-	activitylog.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
+	activitylog.NewModule(server.V1, cfg.JWT.Secret, tenantManager, db)
 	approval.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	currency.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	aiassistant.NewModule(server.V1, cfg.JWT.Secret, tenantManager, db)

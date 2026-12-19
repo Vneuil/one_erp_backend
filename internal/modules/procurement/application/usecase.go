@@ -814,26 +814,6 @@ func (uc *procurementUseCase) CreatePurchaseOrder(ctx context.Context, dto Creat
 		return nil, apperrors.NewInternal(err, "Failed to create purchase order")
 	}
 
-	requiresApproval := false
-	if uc.approvalUC != nil {
-		result, err := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
-			DocumentType:   purchaseOrderDocumentType,
-			DocumentID:     po.ID,
-			DocumentNumber: po.OrderNo,
-			Amount:         po.TotalAmount,
-			RequesterName:  po.CreatedByEmail,
-		})
-		if err == nil && result != nil && result.RequiresApproval {
-			requiresApproval = true
-			po.Status = "pending_approval"
-			_ = uc.repo.UpdatePurchaseOrder(ctx, po)
-		}
-	}
-	if !requiresApproval {
-		po.Status = "approved"
-		_ = uc.repo.UpdatePurchaseOrder(ctx, po)
-	}
-
 	resp := ToPurchaseOrderResponse(po)
 	if !actor.CanViewPricesFrom(ctx) {
 		MaskPurchaseOrderPrices(resp)

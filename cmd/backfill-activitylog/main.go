@@ -38,7 +38,7 @@ func main() {
 			continue
 		}
 
-		if err := tdb.AutoMigrate(&domain.ActivityLog{}); err != nil {
+		if err := tdb.AutoMigrate(&domain.ActivityLog{}, &domain.DataChangeNotificationRule{}); err != nil {
 			log.Printf("%s: automigrate failed: %v", dbName, err)
 			continue
 		}
