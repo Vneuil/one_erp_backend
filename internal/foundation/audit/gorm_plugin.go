@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"gorm.io/gorm"
@@ -13,10 +14,12 @@ import (
 )
 
 const (
-	pluginName         = "one_erp:data_change_audit"
-	beforeInstanceKey  = "one_erp_audit:before"
-	maxCapturedRows    = 50
+	pluginName        = "one_erp:data_change_audit"
+	beforeInstanceKey = "one_erp_audit:before"
+	maxCapturedRows   = 50
 )
+
+var auditSavepointSeq atomic.Uint64
 
 type beforeSnapshot struct {
 	table      string
@@ -58,7 +61,7 @@ func (p *gormAuditPlugin) Initialize(db *gorm.DB) error {
 }
 
 func shouldCapture(db *gorm.DB) (*Collector, string, bool) {
-	if db == nil || db.Statement == nil || db.Statement.Context == nil {
+	if db == nil || db.Statement == nil || db.Statement.Context == nil || db.DryRun || db.Error != nil {
 		return nil, "", false
 	}
 	ctx := db.Statement.Context
@@ -82,6 +85,38 @@ func shouldCapture(db *gorm.DB) (*Collector, string, bool) {
 
 func newReadSession(db *gorm.DB) *gorm.DB {
 	return db.Session(&gorm.Session{NewDB: true, SkipHooks: true}).WithContext(WithSkip(db.Statement.Context))
+}
+
+func runAuditRead(db *gorm.DB, fn func(readDB *gorm.DB) error) (err error) {
+	inTx := false
+	if db.Statement != nil && db.Statement.ConnPool != nil {
+		if committer, ok := db.Statement.ConnPool.(gorm.TxCommitter); ok && committer != nil {
+			if _, isSP := db.Dialector.(gorm.SavePointerDialectorInterface); isSP {
+				inTx = true
+			}
+		}
+	}
+
+	if !inTx {
+		return fn(newReadSession(db))
+	}
+
+	sp := fmt.Sprintf("audit_sp_%d", auditSavepointSeq.Add(1))
+	if spErr := newReadSession(db).SavePoint(sp).Error; spErr != nil {
+		return spErr
+	}
+
+	panicked := true
+	defer func() {
+		if panicked || err != nil {
+			_ = newReadSession(db).RollbackTo(sp).Error
+		}
+		_ = newReadSession(db).Exec("RELEASE SAVEPOINT " + sp).Error
+	}()
+
+	err = fn(newReadSession(db))
+	panicked = false
+	return err
 }
 
 func primaryKeyInfo(db *gorm.DB) (string, []any) {
@@ -137,17 +172,18 @@ func primaryKeyInfo(db *gorm.DB) (string, []any) {
 	return pkCol, pks
 }
 
-func hasNonEmptyWhere(db *gorm.DB) (clause.Clause, bool) {
+func extractWhereClause(db *gorm.DB) (clause.Where, bool) {
 	wc, ok := db.Statement.Clauses["WHERE"]
 	if !ok || wc.Expression == nil {
-		return clause.Clause{}, false
+		return clause.Where{}, false
 	}
-	if w, ok := wc.Expression.(clause.Where); ok {
-		if len(w.Exprs) == 0 {
-			return clause.Clause{}, false
-		}
+	w, ok := wc.Expression.(clause.Where)
+	if !ok || len(w.Exprs) == 0 {
+		return clause.Where{}, false
 	}
-	return wc, true
+	exprs := make([]clause.Expression, len(w.Exprs))
+	copy(exprs, w.Exprs)
+	return clause.Where{Exprs: exprs}, true
 }
 
 func beforeModify(db *gorm.DB) {
@@ -163,18 +199,30 @@ func beforeModify(db *gorm.DB) {
 	}
 
 	pkCol, pks := primaryKeyInfo(db)
-	readDB := newReadSession(db)
+	var whereClause clause.Where
+	var hasWhere bool
+	if len(pks) == 0 {
+		whereClause, hasWhere = extractWhereClause(db)
+		if !hasWhere {
+			// Never execute an unbounded SELECT * when neither PKs nor WHERE are present.
+			return
+		}
+	}
 
 	var rows []map[string]any
-	var err error
-	if len(pks) > 0 {
-		err = readDB.Table(table).Where(pkCol+" IN ?", pks).Limit(maxCapturedRows).Find(&rows).Error
-	} else if wc, hasWhere := hasNonEmptyWhere(db); hasWhere {
-		err = readDB.Table(table).Clauses(wc).Limit(maxCapturedRows).Find(&rows).Error
-	} else {
-		// Never execute an unbounded SELECT * when neither PKs nor WHERE are present.
-		return
-	}
+	err := runAuditRead(db, func(readDB *gorm.DB) error {
+		if len(pks) > 0 {
+			return readDB.Table(table).Where(pkCol+" IN ?", pks).Limit(maxCapturedRows).Find(&rows).Error
+		}
+		q := readDB
+		if db.Statement.Model != nil {
+			q = q.Model(db.Statement.Model)
+		}
+		if db.Statement.Unscoped {
+			q = q.Unscoped()
+		}
+		return q.Table(table).Clauses(whereClause).Limit(maxCapturedRows).Find(&rows).Error
+	})
 
 	if err != nil || len(rows) == 0 {
 		return
@@ -223,8 +271,9 @@ func afterCreate(db *gorm.DB) {
 	var rows []map[string]any
 
 	if len(pks) > 0 {
-		readDB := newReadSession(db)
-		_ = readDB.Table(table).Where(pkCol+" IN ?", pks).Limit(maxCapturedRows).Find(&rows).Error
+		_ = runAuditRead(db, func(readDB *gorm.DB) error {
+			return readDB.Table(table).Where(pkCol+" IN ?", pks).Limit(maxCapturedRows).Find(&rows).Error
+		})
 	}
 
 	if len(rows) > 0 {
@@ -287,9 +336,10 @@ func afterUpdate(db *gorm.DB) {
 	snap, snapOK := snapAny.(*beforeSnapshot)
 
 	if hasSnap && snapOK && snap != nil && len(snap.orderedRaw) > 0 {
-		readDB := newReadSession(db)
 		var afterRows []map[string]any
-		err := readDB.Table(snap.table).Where(snap.pkCol+" IN ?", snap.orderedRaw).Limit(maxCapturedRows).Find(&afterRows).Error
+		err := runAuditRead(db, func(readDB *gorm.DB) error {
+			return readDB.Table(snap.table).Where(snap.pkCol+" IN ?", snap.orderedRaw).Limit(maxCapturedRows).Find(&afterRows).Error
+		})
 		if err == nil && len(afterRows) > 0 {
 			afterByID := make(map[string]map[string]any, len(afterRows))
 			for _, row := range afterRows {

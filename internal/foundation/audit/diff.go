@@ -26,6 +26,7 @@ var IgnoredTables = map[string]bool{
 	"data_change_notification_rules": true,
 	"hrops_notifications":            true,
 	"doc_sequences":                  true,
+	"document_sequences":             true,
 	"schema_migrations":              true,
 	"tenant_databases":               true,
 	"platform_subscriptions":         true,

@@ -10,6 +10,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type procurementRepository struct {
@@ -72,7 +73,7 @@ func (r *procurementRepository) UpdatePurchaseRequest(ctx context.Context, pr *d
 				return err
 			}
 		}
-		return tx.Save(pr).Error
+		return tx.Omit(clause.Associations).Save(pr).Error
 	})
 }
 
@@ -143,7 +144,7 @@ func (r *procurementRepository) UpdatePurchaseOrder(ctx context.Context, po *dom
 				return err
 			}
 		}
-		return tx.Save(po).Error
+		return tx.Omit(clause.Associations).Save(po).Error
 	})
 }
 
