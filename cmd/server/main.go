@@ -54,6 +54,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/manufacturing"
 	"github.com/divinecoid/one-backend/internal/modules/marketplace"
 	"github.com/divinecoid/one-backend/internal/modules/omnichannel"
+	omnichannelHttp "github.com/divinecoid/one-backend/internal/modules/omnichannel/delivery/http"
 	"github.com/divinecoid/one-backend/internal/modules/payroll"
 	"github.com/divinecoid/one-backend/internal/modules/platform"
 	"github.com/divinecoid/one-backend/internal/modules/pos"
@@ -280,6 +281,17 @@ func main() {
 	approval.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	currency.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	aiassistant.NewModule(server.V1, cfg.JWT.Secret, tenantManager, db)
+	// Confirmed AI actions run through the real REST API in-process (RBAC, activity log apply).
+	aiassistant.SetLoopback(server.App, cfg.JWT.Secret)
+	aiassistant.SetPublicURL(cfg.App.PublicAPIURL)
+	// The AI shares the platform WhatsApp number. It must fail closed: without the
+	// app secret the webhook signature is not verified and messages could be forged.
+	if cfg.WhatsApp.Enabled() && cfg.WhatsApp.AppSecret != "" {
+		aiassistant.SetWhatsApp(cfg.WhatsApp.PhoneNumberID, cfg.WhatsApp.AccessToken, cfg.WhatsApp.APIVersion, cfg.WhatsApp.DisplayNumber)
+		omnichannelHttp.AIInbound = aiassistant.WhatsAppInboundHook()
+	} else if cfg.WhatsApp.Enabled() {
+		slog.Warn("AI assistant WhatsApp channel disabled: set WHATSAPP_APP_SECRET to verify webhook signatures")
+	}
 	shipping.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	supplier.NewModule(server.V1, cfg.JWT.Secret, tenantManager, objectStore)
 	sales.NewModule(server.V1, cfg.JWT.Secret, tenantManager, objectStore)

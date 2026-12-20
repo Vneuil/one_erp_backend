@@ -129,6 +129,7 @@ func Logger(controlDB *gorm.DB, tenantManager *tenantMgr.Manager) fiber.Handler 
 
 		events := collector.Events()
 		var logs []domain.ActivityLog
+		viaAI := claims.Via == "ai"
 
 		if len(events) > 0 {
 			logs = make([]domain.ActivityLog, 0, len(events))
@@ -183,6 +184,13 @@ func Logger(controlDB *gorm.DB, tenantManager *tenantMgr.Manager) fiber.Handler 
 			}
 			row.ID = uuid.New()
 			logs = append(logs, row)
+		}
+
+		if viaAI {
+			for i := range logs {
+				logs[i].ViaAI, logs[i].AIActionID, logs[i].AIChannel = true, claims.AIActionID, claims.AIChannel
+				logs[i].Summary = "[via AI] " + logs[i].Summary
+			}
 		}
 
 		bgCtx := audit.WithSkip(tenantctx.WithTenantID(context.Background(), claims.TenantID))

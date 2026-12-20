@@ -279,7 +279,7 @@ func Enforce(db *gorm.DB, opts ...Option) fiber.Handler {
 				hasAnyCandidate = true
 			}
 			// Special rule for AI Assistant chat: any role with ai-assistant CanView may chat.
-			if mod == "ai-assistant" && c.Method() == fiber.MethodPost && strings.HasSuffix(strings.TrimRight(path, "/"), "/ai/chat") {
+			if mod == "ai-assistant" && isAISelfServiceCall(c.Method(), path) {
 				if p.CanView || p.CanCreate || p.CanManage {
 					matchedPerm = p
 					methodAllowed = true
@@ -485,4 +485,24 @@ func moduleFromPath(path string) string {
 		return alias
 	}
 	return seg
+}
+
+// isAISelfServiceCall lists the AI endpoints every chat user needs even though
+// they are POST/DELETE: chatting, creating a channel link code, unlinking one's
+// own chat account, and deleting one's own conversation. Each handler still
+// restricts the call to the caller's own records.
+func isAISelfServiceCall(method, path string) bool {
+	clean := strings.TrimRight(path, "/")
+	switch method {
+	case fiber.MethodPost:
+		if strings.HasSuffix(clean, "/ai/chat") {
+			return true
+		}
+		if strings.Contains(clean, "/ai/channels/") && (strings.HasSuffix(clean, "/link-code") || strings.HasSuffix(clean, "/revoke")) {
+			return true
+		}
+	case fiber.MethodDelete:
+		return strings.Contains(clean, "/ai/conversations/")
+	}
+	return false
 }

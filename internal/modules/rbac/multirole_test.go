@@ -235,3 +235,32 @@ func TestWorkflowDocumentFromPathAndCrossModuleRules(t *testing.T) {
 		t.Fatal("pure approver must NOT be allowed PUT on regular edit endpoint")
 	}
 }
+
+func TestAISelfServiceCalls(t *testing.T) {
+	yes := [][2]string{
+		{"POST", "/api/v1/ai/chat"},
+		{"POST", "/api/v1/ai/channels/telegram/link-code"},
+		{"POST", "/api/v1/ai/channels/3f2a/revoke"},
+		{"DELETE", "/api/v1/ai/conversations/3f2a"},
+	}
+	no := [][2]string{
+		{"PUT", "/api/v1/ai/settings"},
+		{"POST", "/api/v1/ai/settings/test"},
+		{"PUT", "/api/v1/ai/telegram"},
+		{"POST", "/api/v1/ai/mcp-tokens"},
+		{"DELETE", "/api/v1/ai/mcp-tokens/3f2a"},
+		{"POST", "/api/v1/ai/actions/3f2a/confirm"},
+		{"POST", "/api/v1/ai/actions/3f2a/cancel"},
+		{"GET", "/api/v1/ai/chat"},
+	}
+	for _, c := range yes {
+		if !isAISelfServiceCall(c[0], c[1]) {
+			t.Errorf("%v should be allowed for view-only chat users", c)
+		}
+	}
+	for _, c := range no {
+		if isAISelfServiceCall(c[0], c[1]) {
+			t.Errorf("%v must still need its normal permission", c)
+		}
+	}
+}

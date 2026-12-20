@@ -298,6 +298,11 @@ func (h *Handler) WhatsAppWebhook(c *fiber.Ctx) error {
 	}
 
 	rawBody := c.Body()
+	// The AI assistant shares this number: it takes messages from linked staff
+	// (and link codes) before the Inbox sees them. Only active when a hook is set.
+	if AIInbound != nil {
+		rawBody = filterAIMessages(c.UserContext(), rawBody)
+	}
 
 	var peek webhookPhoneNumberIDPeek
 	_ = json.Unmarshal(rawBody, &peek) // best-effort; falls through to default-company below on failure
@@ -344,4 +349,45 @@ func (h *Handler) WhatsAppWebhook(c *fiber.Ctx) error {
 		return err
 	}
 	return c.SendStatus(fiber.StatusOK)
+}
+
+// AIInbound, when set (see cmd/server), is offered every inbound WhatsApp message
+// and returns true if the AI assistant consumed it. Fields: phone_number_id,
+// sender wa_id, profile name, message id, type, text body, pressed button id.
+var AIInbound func(ctx context.Context, phoneNumberID, from, name, msgID, msgType, text, buttonID string) bool
+
+// filterAIMessages removes the messages the AI consumed and returns the body to
+// continue with. If nothing was consumed the original bytes are returned untouched.
+func filterAIMessages(ctx context.Context, raw []byte) []byte {
+	var p application.WhatsAppWebhookPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return raw
+	}
+	consumed := false
+	for ei := range p.Entry {
+		for ci := range p.Entry[ei].Changes {
+			v := &p.Entry[ei].Changes[ci].Value
+			names := map[string]string{}
+			for _, ct := range v.Contacts {
+				names[ct.WaID] = ct.Profile.Name
+			}
+			kept := v.Messages[:0]
+			for _, m := range v.Messages {
+				if AIInbound(ctx, v.Metadata.PhoneNumberID, m.From, names[m.From], m.ID, m.Type, m.Text.Body, m.Interactive.ButtonReply.ID) {
+					consumed = true
+					continue
+				}
+				kept = append(kept, m)
+			}
+			v.Messages = kept
+		}
+	}
+	if !consumed {
+		return raw
+	}
+	out, err := json.Marshal(p)
+	if err != nil {
+		return raw
+	}
+	return out
 }
