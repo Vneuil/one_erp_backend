@@ -81,6 +81,7 @@ type PurchaseOrder struct {
 	TotalAmount       float64    `gorm:"type:decimal(15,2);default:0" json:"totalAmount"`
 	FreightScheme     string     `gorm:"type:varchar(50);default:'franco'" json:"freightScheme"` // franco | loco
 	FreightCost       float64    `gorm:"type:decimal(15,2);default:0" json:"freightCost"`
+	AdditionalCost    float64    `gorm:"type:decimal(15,2);default:0" json:"additionalCost"`
 	QualityNotes      string     `gorm:"type:text" json:"qualityNotes,omitempty"`
 	// Currency/BaseAmount support multi-currency purchase orders (see
 	// modules/currency): Currency is the code TotalAmount is denominated
@@ -404,6 +405,7 @@ type ProcurementRepository interface {
 	CreateDownPayment(ctx context.Context, dp *PurchaseDownPayment) error
 	GetDownPaymentByID(ctx context.Context, id uuid.UUID) (*PurchaseDownPayment, error)
 	ListDownPayments(ctx context.Context, query types.PaginationQuery) ([]PurchaseDownPayment, int64, error)
+	ListDownPaymentsByOrder(ctx context.Context, poID uuid.UUID) ([]PurchaseDownPayment, error)
 	UpdateDownPayment(ctx context.Context, dp *PurchaseDownPayment) error
 	CountDownPayments(ctx context.Context) (int64, error)
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"strings"
 	"time"
 
 	financeApp "github.com/divinecoid/one-backend/internal/modules/finance/application"
@@ -90,6 +91,10 @@ func (uc *procurementUseCase) CreatePurchaseReturn(ctx context.Context, dto Crea
 	if gr == nil {
 		return nil, apperrors.NewNotFound("Goods receipt not found")
 	}
+	grStatus := strings.ToLower(strings.TrimSpace(gr.Status))
+	if grStatus == "draft" || grStatus == "cancelled" || grStatus == "rejected" {
+		return nil, apperrors.NewBadRequest(fmt.Sprintf("Penerimaan barang berstatus %s tidak dapat diretur.", gr.Status))
+	}
 	po, err := uc.repo.GetPurchaseOrderByID(ctx, gr.PurchaseOrderID)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to get purchase order")
@@ -137,7 +142,13 @@ func (uc *procurementUseCase) CreatePurchaseReturn(ctx context.Context, dto Crea
 		}
 		asked[l.ProductID] += l.Quantity
 		if asked[l.ProductID] > available[l.ProductID] {
-			return nil, apperrors.NewBadRequest(fmt.Sprintf("Product %s: returning %.0f but only %.0f of the receipt can still be returned", l.ProductID, asked[l.ProductID], math.Max(available[l.ProductID], 0)))
+			prodLabel := l.ProductID.String()
+			if uc.productRepo != nil {
+				if prod, perr := uc.productRepo.GetByID(ctx, l.ProductID); perr == nil && prod != nil && strings.TrimSpace(prod.Name) != "" {
+					prodLabel = prod.Name
+				}
+			}
+			return nil, apperrors.NewBadRequest(fmt.Sprintf("Produk \"%s\": jumlah retur (%.0f) melebihi sisa yang dapat diretur (%.0f).", prodLabel, asked[l.ProductID], math.Max(available[l.ProductID], 0)))
 		}
 		price := l.UnitPrice
 		if price == 0 {
