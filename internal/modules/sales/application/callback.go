@@ -36,3 +36,26 @@ func (c *salesOrderApprovalCallback) OnRejected(ctx context.Context, documentID 
 // module.go (RegisterCallbackFactory needs the exact string SubmitDocument
 // used).
 const SalesOrderDocumentType = salesOrderDocumentType
+
+// customerPOApprovalCallback implements approvalApp.DocumentStatusCallback
+// for the "customer_po" document type (PO Masuk): approved -> Menunggu
+// Review, rejected -> Rejected.
+type customerPOApprovalCallback struct {
+	uc SalesUseCase
+}
+
+func NewCustomerPOApprovalCallback(uc SalesUseCase) approvalApp.DocumentStatusCallback {
+	return &customerPOApprovalCallback{uc: uc}
+}
+
+func (c *customerPOApprovalCallback) OnApproved(ctx context.Context, documentID uuid.UUID) error {
+	return c.uc.FinalizeCustomerPOApproved(ctx, documentID)
+}
+
+func (c *customerPOApprovalCallback) OnRejected(ctx context.Context, documentID uuid.UUID) error {
+	return c.uc.FinalizeCustomerPORejected(ctx, documentID)
+}
+
+// CustomerPODocumentType exposes customerPODocumentType for registration in
+// module.go.
+const CustomerPODocumentType = customerPODocumentType

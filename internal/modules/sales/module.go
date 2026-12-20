@@ -85,6 +85,28 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 		return application.NewSalesOrderApprovalCallback(uc)
 	})
 
+	approvalApp.RegisterDocumentType(approvalApp.DocumentTypeDescriptor{
+		Code:                application.CustomerPODocumentType,
+		Module:              "sales",
+		Label:               "PO Masuk dari Pelanggan",
+		ShortCode:           "POM",
+		RequiresAmountRange: true,
+		BadgeTone:           "amber",
+		DetailRoute:         "/sales/customer-pos?id={id}",
+	})
+
+	approvalApp.RegisterCallbackFactory(application.CustomerPODocumentType, func(tenantDB *gorm.DB) approvalApp.DocumentStatusCallback {
+		repo := infrastructure.NewSalesRepository(tenantDB)
+		approvalRepo := approvalInfra.NewApprovalRepository(tenantDB)
+		uc := application.NewSalesUseCase(
+			repo,
+			currencyApp.NewCurrencyUseCase(currencyInfra.NewCurrencyRepository(tenantDB)),
+			inventoryApp.NewInventoryUseCase(inventoryInfra.NewInventoryRepository(tenantDB), productInfra.NewProductRepository(tenantDB)),
+			approvalApp.NewApprovalUseCase(approvalRepo),
+		)
+		return application.NewCustomerPOApprovalCallback(uc)
+	})
+
 	handler := http.NewHandler(store)
 	handler.RegisterRoutes(router, jwtSecret, manager)
 

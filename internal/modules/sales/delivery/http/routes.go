@@ -44,6 +44,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	sales.Get("/customer-pos/:id", h.GetCustomerPOByID)
 	sales.Put("/customer-pos/:id", h.UpdateCustomerPO)
 	sales.Delete("/customer-pos/:id", h.DeleteCustomerPO)
+	sales.Post("/customer-pos/:id/submit", h.SubmitCustomerPO)
 	sales.Post("/customer-pos/:id/agree", h.AgreeCustomerPO)
 	sales.Post("/customer-pos/:id/negotiate", h.NegotiateCustomerPO)
 	sales.Post("/customer-pos/:id/cancel", h.CancelCustomerPO)

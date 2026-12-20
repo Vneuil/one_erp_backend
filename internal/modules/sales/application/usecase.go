@@ -34,6 +34,19 @@ import (
 // exactly as it did before this feature existed.
 const salesOrderDocumentType = "sales_order"
 
+// customerPODocumentType is the document type submitted to modules/approval
+// when a Draft PO Masuk (customer purchase order) is sent for approval.
+const customerPODocumentType = "customer_po"
+
+// PO Masuk statuses. "Pending" is the legacy label for "Menunggu Review"
+// (the business Agree/Disagree decision); Draft -> PendingApproval precede it.
+const (
+	customerPOStatusDraft           = "Draft"
+	customerPOStatusPendingApproval = "PendingApproval"
+	customerPOStatusPending         = "Pending"
+	customerPOStatusRejected        = "Rejected"
+)
+
 type SalesUseCase interface {
 	CreateOrder(ctx context.Context, dto CreateSalesOrderDTO) (*SalesOrderResponseDTO, error)
 	GetOrderByID(ctx context.Context, id uuid.UUID) (*SalesOrderResponseDTO, error)
@@ -97,6 +110,13 @@ type SalesUseCase interface {
 	ListCustomerPOs(ctx context.Context, query types.PaginationQuery) ([]CustomerPOResponseDTO, types.PaginationMeta, error)
 	DeleteCustomerPO(ctx context.Context, id uuid.UUID) error
 	MarkCustomerPOStatus(ctx context.Context, id uuid.UUID, status string) (*CustomerPOResponseDTO, error)
+	// SubmitCustomerPO sends a Draft PO Masuk to the approval workflow. With
+	// no matching workflow it goes straight to "Pending" (Menunggu Review).
+	SubmitCustomerPO(ctx context.Context, id uuid.UUID) (*CustomerPOResponseDTO, error)
+	// FinalizeCustomerPOApproved / Rejected apply a final approval decision
+	// (called by the approval module's callback).
+	FinalizeCustomerPOApproved(ctx context.Context, id uuid.UUID) error
+	FinalizeCustomerPORejected(ctx context.Context, id uuid.UUID) error
 
 	SeedInitialData(ctx context.Context) error
 }
@@ -2347,7 +2367,7 @@ func (uc *salesUseCase) CreateCustomerPO(ctx context.Context, dto CreateCustomer
 		Attachment:    strings.TrimSpace(dto.Attachment),
 		Currency:      cur,
 		TotalAmount:   math.Round(total*100) / 100,
-		Status:        "Pending",
+		Status:        customerPOStatusDraft,
 		PaymentTermID: dto.PaymentTermID,
 		PaymentTerm:   strings.TrimSpace(dto.PaymentTerm),
 		TaxRateID:     dto.TaxRateID,
@@ -2382,6 +2402,9 @@ func (uc *salesUseCase) UpdateCustomerPO(ctx context.Context, id uuid.UUID, dto 
 	}
 	if po == nil {
 		return nil, apperrors.NewNotFound("PO Masuk tidak ditemukan")
+	}
+	if po.Status != customerPOStatusDraft {
+		return nil, apperrors.NewConflict("PO Masuk hanya dapat diubah saat berstatus Draft")
 	}
 
 	if dto.PoNumber != "" {
@@ -2494,9 +2517,88 @@ func (uc *salesUseCase) MarkCustomerPOStatus(ctx context.Context, id uuid.UUID, 
 	if po == nil {
 		return nil, apperrors.NewNotFound("PO Masuk tidak ditemukan")
 	}
+	// A decision (Agree / Negotiate) is only valid once the PO has passed
+	// approval; Draft, PendingApproval and Rejected POs cannot be decided.
+	if status == "Agreed" || status == "Negotiating" {
+		switch po.Status {
+		case customerPOStatusDraft, customerPOStatusPendingApproval, customerPOStatusRejected:
+			return nil, apperrors.NewConflict("PO Masuk belum lolos approval, keputusan Agree/Tidak Setuju belum dapat diambil")
+		}
+	}
 	po.Status = status
 	if err := uc.repo.UpdateCustomerPO(ctx, po); err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal memperbarui status PO Masuk")
 	}
 	return ToCustomerPOResponse(po), nil
+}
+
+func (uc *salesUseCase) SubmitCustomerPO(ctx context.Context, id uuid.UUID) (*CustomerPOResponseDTO, error) {
+	po, err := uc.repo.GetCustomerPOByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal mengambil data PO Masuk")
+	}
+	if po == nil {
+		return nil, apperrors.NewNotFound("PO Masuk tidak ditemukan")
+	}
+	if po.Status != customerPOStatusDraft {
+		return nil, apperrors.NewConflict("Hanya PO Masuk berstatus Draft yang dapat dikirim untuk approval")
+	}
+	if len(po.Lines) == 0 {
+		return nil, apperrors.NewBadRequest("PO Masuk belum memiliki barang")
+	}
+
+	requiresApproval := false
+	if uc.approvalUC != nil {
+		result, err := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
+			DocumentType:   customerPODocumentType,
+			DocumentID:     po.ID,
+			DocumentNumber: po.PoNumber,
+			Amount:         po.TotalAmount,
+			RequesterName:  po.CustomerName,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if result != nil && result.RequiresApproval {
+			requiresApproval = true
+		}
+	}
+	if requiresApproval {
+		po.Status = customerPOStatusPendingApproval
+	} else {
+		po.Status = customerPOStatusPending
+	}
+	if err := uc.repo.UpdateCustomerPO(ctx, po); err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal mengirim PO Masuk untuk approval")
+	}
+	return ToCustomerPOResponse(po), nil
+}
+
+// FinalizeCustomerPOApproved moves an approved PO Masuk to "Pending"
+// (Menunggu Review). The PendingApproval guard keeps it idempotent.
+func (uc *salesUseCase) FinalizeCustomerPOApproved(ctx context.Context, id uuid.UUID) error {
+	return uc.finalizeCustomerPO(ctx, id, customerPOStatusPending)
+}
+
+// FinalizeCustomerPORejected marks a rejected PO Masuk as "Rejected".
+func (uc *salesUseCase) FinalizeCustomerPORejected(ctx context.Context, id uuid.UUID) error {
+	return uc.finalizeCustomerPO(ctx, id, customerPOStatusRejected)
+}
+
+func (uc *salesUseCase) finalizeCustomerPO(ctx context.Context, id uuid.UUID, status string) error {
+	po, err := uc.repo.GetCustomerPOByID(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Gagal mengambil data PO Masuk")
+	}
+	if po == nil {
+		return apperrors.NewNotFound("PO Masuk tidak ditemukan")
+	}
+	if po.Status != customerPOStatusPendingApproval {
+		return nil
+	}
+	po.Status = status
+	if err := uc.repo.UpdateCustomerPO(ctx, po); err != nil {
+		return apperrors.NewInternal(err, "Gagal memperbarui status PO Masuk")
+	}
+	return nil
 }

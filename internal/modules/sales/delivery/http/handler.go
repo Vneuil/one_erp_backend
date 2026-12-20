@@ -965,6 +965,22 @@ func (h *Handler) DeleteCustomerPO(c *fiber.Ctx) error {
 	return response.OK(c, "PO Masuk berhasil dihapus", nil)
 }
 
+func (h *Handler) SubmitCustomerPO(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("ID PO Masuk tidak valid")
+	}
+	po, err := uc.SubmitCustomerPO(h.ctx(c), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "PO Masuk dikirim untuk approval", po)
+}
+
 func (h *Handler) AgreeCustomerPO(c *fiber.Ctx) error {
 	uc, err := h.resolve(c)
 	if err != nil {
