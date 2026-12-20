@@ -236,7 +236,9 @@ type PurchaseInvoice struct {
 	Currency       string  `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
 	ExchangeRate   float64 `gorm:"type:decimal(18,6);default:1" json:"exchangeRate"`
 	BaseTotal      float64 `gorm:"type:decimal(18,2);default:0" json:"baseTotal"`
-	Status         string  `gorm:"type:varchar(50);default:'unpaid'" json:"status"`
+	Status          string `gorm:"type:varchar(50);default:'draft'" json:"status"`
+	CreatedByEmail  string `gorm:"type:varchar(150)" json:"createdByEmail,omitempty"`
+	RejectionReason string `gorm:"type:text" json:"rejectionReason,omitempty"`
 }
 
 func (PurchaseInvoice) TableName() string {

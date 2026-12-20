@@ -33,6 +33,16 @@ import (
 // SubmitDocument returns RequiresApproval=false and CreateOrder proceeds
 // exactly as it did before this feature existed.
 const salesOrderDocumentType = "sales_order"
+const salesInvoiceDocumentType = "sales_invoice"
+
+func isUnapprovedOrderStatus(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "draft", "revised", "pending_approval", "rejected", "cancelled":
+		return true
+	default:
+		return false
+	}
+}
 
 // customerPODocumentType is the document type submitted to modules/approval
 // when a Draft PO Masuk (customer purchase order) is sent for approval.
@@ -42,6 +52,7 @@ const customerPODocumentType = "customer_po"
 // (the business Agree/Disagree decision); Draft -> PendingApproval precede it.
 const (
 	customerPOStatusDraft           = "Draft"
+	customerPOStatusRevised         = "Revised"
 	customerPOStatusPendingApproval = "PendingApproval"
 	customerPOStatusPending         = "Pending"
 	customerPOStatusRejected        = "Rejected"
@@ -80,6 +91,12 @@ type SalesUseCase interface {
 	ConvertQuotationToOrder(ctx context.Context, id uuid.UUID) (*SalesOrderResponseDTO, error)
 
 	CreateInvoice(ctx context.Context, dto CreateInvoiceDTO) (*InvoiceResponseDTO, error)
+	UpdateInvoice(ctx context.Context, id uuid.UUID, dto UpdateInvoiceDTO) (*InvoiceResponseDTO, error)
+	SubmitInvoice(ctx context.Context, id uuid.UUID) (*InvoiceResponseDTO, error)
+	ApproveInvoice(ctx context.Context, id uuid.UUID, dto SalesApprovalActionDTO) (*InvoiceResponseDTO, error)
+	RejectInvoice(ctx context.Context, id uuid.UUID, dto SalesApprovalActionDTO) (*InvoiceResponseDTO, error)
+	FinalizeInvoiceApproved(ctx context.Context, id uuid.UUID) error
+	FinalizeInvoiceRejected(ctx context.Context, id uuid.UUID, reason string) error
 	GetInvoiceByID(ctx context.Context, id uuid.UUID) (*InvoiceResponseDTO, error)
 	SetBillingSchedule(ctx context.Context, orderID uuid.UUID, terms []BillingTermInput) ([]domain.BillingTerm, error)
 	ListBillingSchedule(ctx context.Context, orderID uuid.UUID) ([]domain.BillingTerm, error)
@@ -230,17 +247,21 @@ func (uc *salesUseCase) CreateOrder(ctx context.Context, dto CreateSalesOrderDTO
 		}
 	}
 
-	status := dto.Status
-	if status == "" {
-		status = "Confirmed"
+	channel := dto.Channel
+	if channel == "" {
+		channel = "Direct B2B"
+	}
+	isExternalAuto := dto.MarketplacePlatform != "" || strings.EqualFold(channel, "POS")
+	status := "draft"
+	if isExternalAuto {
+		status = dto.Status
+		if status == "" {
+			status = "Confirmed"
+		}
 	}
 	paymentStatus := dto.PaymentStatus
 	if paymentStatus == "" {
 		paymentStatus = "Unpaid"
-	}
-	channel := dto.Channel
-	if channel == "" {
-		channel = "Direct B2B"
 	}
 
 	dueDate := dto.DueDate
@@ -346,51 +367,14 @@ func (uc *salesUseCase) CreateOrder(ctx context.Context, dto CreateSalesOrderDTO
 		return nil, apperrors.NewInternal(err, "Failed to create sales order")
 	}
 
-	// If an admin has configured an approval workflow matching this document
-	// type/amount, route it through the workflow instead of deducting stock
-	// immediately - see modules/approval. If no workflow rule matched, but
-	// DP was not paid, the order still enters pending_approval awaiting approval.
-	requiresApproval := false
-	if uc.approvalUC != nil {
-		result, err := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
-			DocumentType:   salesOrderDocumentType,
-			DocumentID:     order.ID,
-			DocumentNumber: order.OrderNumber,
-			Amount:         order.TotalAmount,
-			RequesterName:  order.CustomerName,
-		})
-		if err == nil && result != nil && result.RequiresApproval {
-			requiresApproval = true
-			order.Status = "pending_approval"
-			if err := uc.repo.UpdateOrder(ctx, order); err != nil {
-				return nil, apperrors.NewInternal(err, "Failed to update sales order approval status")
-			}
-		}
-	}
-	if !requiresApproval {
-		if !dto.DPPaid {
-			requiresApproval = true
-			order.Status = "pending_approval"
-			if err := uc.repo.UpdateOrder(ctx, order); err != nil {
-				return nil, apperrors.NewInternal(err, "Failed to update sales order approval status")
-			}
-		} else {
-			order.Status = "Confirmed"
-			if err := uc.repo.UpdateOrder(ctx, order); err != nil {
-				return nil, apperrors.NewInternal(err, "Failed to update sales order status")
-			}
-		}
+	// Standard B2B / manual / converted Sales Orders always stay in draft
+	// until SubmitOrder sends them to the Approval Engine. Only automated
+	// external channels (Marketplace sync, POS) proceed directly.
+	if !isExternalAuto {
+		return presentOrder(ctx, order), nil
 	}
 
-	// Availability was already confirmed above; deduct now that the order
-	// document itself exists - unless the order is still awaiting approval,
-	// in which case committing stock against a not-yet-approved order would
-	// be wrong; deduction happens instead when the order is approved (see
-	// ApproveOrder). A failure here is logged on the returned error but the
-	// order is not rolled back - matching how POS/loyalty treat inventory as
-	// a best-effort side effect of a sale, not a precondition for the sale
-	// existing.
-	if dto.WarehouseID != nil && !requiresApproval && uc.inventoryUC != nil {
+	if dto.WarehouseID != nil && uc.inventoryUC != nil {
 		for _, l := range lines {
 			available, err := uc.inventoryUC.GetAvailability(ctx, l.ProductID, *dto.WarehouseID)
 			if err == nil && float64(available) >= l.Quantity {
@@ -414,11 +398,8 @@ func (uc *salesUseCase) SubmitOrder(ctx context.Context, id uuid.UUID) (*SalesOr
 	if order == nil {
 		return nil, apperrors.NewNotFound("Sales order not found")
 	}
-	if !strings.EqualFold(order.Status, "draft") && !strings.EqualFold(order.Status, "rejected") {
+	if !strings.EqualFold(order.Status, "draft") && !strings.EqualFold(order.Status, "revised") {
 		return nil, apperrors.NewConflict(fmt.Sprintf("Sales order in status %s cannot be submitted", order.Status))
-	}
-	if strings.EqualFold(order.Status, "rejected") {
-		order.RejectionReason = ""
 	}
 	requiresApproval := false
 	if uc.approvalUC != nil {
@@ -439,7 +420,7 @@ func (uc *salesUseCase) SubmitOrder(ctx context.Context, id uuid.UUID) (*SalesOr
 	if requiresApproval || !order.DPPaid {
 		order.Status = "pending_approval"
 	} else {
-		order.Status = "Confirmed"
+		order.Status = "approved"
 		if order.WarehouseID != nil && uc.inventoryUC != nil {
 			for _, l := range order.Lines {
 				available, err := uc.inventoryUC.GetAvailability(ctx, l.ProductID, *order.WarehouseID)
@@ -488,7 +469,7 @@ func (uc *salesUseCase) ApproveOrder(ctx context.Context, id uuid.UUID, dto Sale
 		if err != nil {
 			return nil, apperrors.NewInternal(err, "Failed to check approval status")
 		}
-		if activeReq == nil && (order.Status == "pending_approval" || order.Status == "submitted" || strings.EqualFold(order.Status, "draft")) {
+		if activeReq == nil && (order.Status == "pending_approval" || order.Status == "submitted") {
 			submitRes, submitErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
 				DocumentType:   salesOrderDocumentType,
 				DocumentID:     order.ID,
@@ -521,11 +502,11 @@ func (uc *salesUseCase) ApproveOrder(ctx context.Context, id uuid.UUID, dto Sale
 		}
 	}
 
-	if !strings.EqualFold(order.Status, "draft") && order.Status != "submitted" && order.Status != "pending_approval" {
+	if order.Status != "submitted" && order.Status != "pending_approval" {
 		return nil, apperrors.NewConflict("This sales order is not awaiting approval")
 	}
 
-	order.Status = "Confirmed"
+	order.Status = "approved"
 	if order.WarehouseID != nil && uc.inventoryUC != nil {
 		for _, l := range order.Lines {
 			available, err := uc.inventoryUC.GetAvailability(ctx, l.ProductID, *order.WarehouseID)
@@ -563,7 +544,7 @@ func (uc *salesUseCase) FinalizeOrderApproved(ctx context.Context, id uuid.UUID)
 		return nil
 	}
 
-	order.Status = "Confirmed"
+	order.Status = "approved"
 
 	if order.WarehouseID != nil && uc.inventoryUC != nil {
 		for _, l := range order.Lines {
@@ -601,7 +582,7 @@ func (uc *salesUseCase) RejectOrder(ctx context.Context, id uuid.UUID, dto Sales
 		if err != nil {
 			return nil, apperrors.NewInternal(err, "Failed to check approval status")
 		}
-		if activeReq == nil && (order.Status == "pending_approval" || order.Status == "submitted" || strings.EqualFold(order.Status, "draft")) {
+		if activeReq == nil && (order.Status == "pending_approval" || order.Status == "submitted") {
 			submitRes, submitErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
 				DocumentType:   salesOrderDocumentType,
 				DocumentID:     order.ID,
@@ -631,7 +612,7 @@ func (uc *salesUseCase) RejectOrder(ctx context.Context, id uuid.UUID, dto Sales
 		}
 	}
 
-	if !strings.EqualFold(order.Status, "draft") && order.Status != "submitted" && order.Status != "pending_approval" {
+	if order.Status != "submitted" && order.Status != "pending_approval" {
 		return nil, apperrors.NewConflict("This sales order cannot be rejected")
 	}
 	order.Status = "rejected"
@@ -700,44 +681,54 @@ func (uc *salesUseCase) UpdateOrder(ctx context.Context, id uuid.UUID, dto Updat
 	if order.Channel == "POS" {
 		return nil, apperrors.NewBadRequest("POS transactions cannot be edited")
 	}
-	if order.Status == "pending_approval" {
-		if !isReadinessOrDPOnlyUpdate(ctx, order, dto) {
+	normStatus := strings.ToLower(strings.TrimSpace(order.Status))
+	if normStatus == "pending_approval" || normStatus == "approved" || normStatus == "confirmed" {
+		if isReadinessOrDPOnlyUpdate(ctx, order, dto) {
+			if dto.PackagingAvailability != nil {
+				v, err := normalizeState("packagingAvailability", *dto.PackagingAvailability, "pending", packagingStates)
+				if err != nil {
+					return nil, err
+				}
+				order.PackagingAvailability = v
+			}
+			if dto.COAStatus != nil {
+				v, err := normalizeState("coaStatus", *dto.COAStatus, "pending", coaStates)
+				if err != nil {
+					return nil, err
+				}
+				order.COAStatus = v
+			}
+			if dto.ProductionStatus != nil {
+				v, err := normalizeState("productionStatus", *dto.ProductionStatus, "not_started", productionStates)
+				if err != nil {
+					return nil, err
+				}
+				order.ProductionStatus = v
+			}
+			if dto.DPPaid != nil {
+				order.DPPaid = *dto.DPPaid
+			}
+			if dto.DPPercent != nil {
+				order.DPPercent = *dto.DPPercent
+			}
+			if dto.DPAmount != nil {
+				order.DPAmount = *dto.DPAmount
+			}
+			if err := uc.repo.UpdateOrder(ctx, order); err != nil {
+				return nil, apperrors.NewInternal(err, "Failed to update sales order")
+			}
+			return presentOrder(ctx, order), nil
+		}
+		if normStatus == "pending_approval" {
 			return nil, apperrors.NewBadRequest("Order is awaiting approval and cannot be edited")
 		}
-		if dto.PackagingAvailability != nil {
-			v, err := normalizeState("packagingAvailability", *dto.PackagingAvailability, "pending", packagingStates)
-			if err != nil {
-				return nil, err
-			}
-			order.PackagingAvailability = v
+		if !actor.IsOwner(ctx) {
+			return nil, apperrors.NewForbidden("Sales Order yang sudah disetujui dikunci penuh dan hanya dapat diedit oleh Owner")
 		}
-		if dto.COAStatus != nil {
-			v, err := normalizeState("coaStatus", *dto.COAStatus, "pending", coaStates)
-			if err != nil {
-				return nil, err
-			}
-			order.COAStatus = v
+	} else if normStatus != "draft" && normStatus != "rejected" && normStatus != "revised" {
+		if !actor.IsOwner(ctx) {
+			return nil, apperrors.NewConflict(fmt.Sprintf("Sales Order dengan status %s tidak dapat diubah", order.Status))
 		}
-		if dto.ProductionStatus != nil {
-			v, err := normalizeState("productionStatus", *dto.ProductionStatus, "not_started", productionStates)
-			if err != nil {
-				return nil, err
-			}
-			order.ProductionStatus = v
-		}
-		if dto.DPPaid != nil {
-			order.DPPaid = *dto.DPPaid
-		}
-		if dto.DPPercent != nil {
-			order.DPPercent = *dto.DPPercent
-		}
-		if dto.DPAmount != nil {
-			order.DPAmount = *dto.DPAmount
-		}
-		if err := uc.repo.UpdateOrder(ctx, order); err != nil {
-			return nil, apperrors.NewInternal(err, "Failed to update sales order")
-		}
-		return presentOrder(ctx, order), nil
 	}
 	if strings.TrimSpace(dto.CustomerName) == "" {
 		return nil, apperrors.NewBadRequest("Customer name is required")
@@ -790,8 +781,10 @@ func (uc *salesUseCase) UpdateOrder(ctx context.Context, id uuid.UUID, dto Updat
 
 	order.CustomerName = strings.TrimSpace(dto.CustomerName)
 	if strings.EqualFold(order.Status, "rejected") {
-		order.Status = "draft"
+		order.Status = "revised"
 		order.RejectionReason = ""
+		order.RejectedBy = ""
+		order.RejectedAt = nil
 	}
 	order.TotalAmount = total
 	order.BaseAmount = baseAmount
@@ -1244,7 +1237,7 @@ func (uc *salesUseCase) ConvertQuotationToOrder(ctx context.Context, id uuid.UUI
 		TotalAmount:      quo.TotalAmount,
 		Currency:         quo.Currency,
 		CustomerPONumber: quo.CustomerPONumber,
-		Status:           "Confirmed",
+		Status:           "draft",
 		PaymentTermID:    quo.PaymentTermID,
 		PaymentTerm:      quo.PaymentTerm,
 		TaxRateID:        quo.TaxRateID,
@@ -1314,6 +1307,9 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 		}
 		if order == nil {
 			return nil, apperrors.NewNotFound("Sales order not found")
+		}
+		if isUnapprovedOrderStatus(order.Status) {
+			return nil, apperrors.NewConflict(fmt.Sprintf("Sales Order %s belum disetujui (status: %s) sehingga tidak dapat dibuatkan faktur", order.OrderNumber, order.Status))
 		}
 		// PPN switched off on the order (e.g. export): never add VAT to its invoices.
 		if order.VATExempt {
@@ -1405,7 +1401,8 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 		InvoiceDate:       invDate,
 		DueDate:           dueDate,
 		PaidAmount:        0,
-		Status:            "pending",
+		Status:            "draft",
+		CreatedByEmail:    actor.EmailFrom(ctx),
 		SalesOrderID:      dto.SalesOrderID,
 		BankAccountID:     dto.BankAccountID,
 		ShippingCourier:   shippingCourier,
@@ -1416,6 +1413,10 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 		return nil, apperrors.NewInternal(err, "Failed to create invoice")
 	}
 
+	return ToInvoiceResponse(inv), nil
+}
+
+func (uc *salesUseCase) postInvoiceAccounting(ctx context.Context, inv *domain.Invoice) {
 	e := InvoiceLedgerEntry(inv)
 	if dp, ok := uc.ledger.(financeApp.DetailedLedgerPoster); ok {
 		srcID := inv.ID
@@ -1435,8 +1436,299 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 		uc.postLedger(ctx, e.SourceDoc, e.Memo, e.Lines)
 	}
 	uc.syncReceivable(ctx, inv)
+}
 
+func (uc *salesUseCase) UpdateInvoice(ctx context.Context, id uuid.UUID, dto UpdateInvoiceDTO) (*InvoiceResponseDTO, error) {
+	inv, err := uc.repo.GetInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to retrieve invoice")
+	}
+	if inv == nil {
+		return nil, apperrors.NewNotFound("Sales invoice not found")
+	}
+	norm := strings.ToLower(strings.TrimSpace(inv.Status))
+	if norm != "draft" && norm != "rejected" && norm != "revised" {
+		return nil, apperrors.NewConflict(fmt.Sprintf("Faktur penjualan berstatus %s tidak dapat diubah", inv.Status))
+	}
+	if strings.TrimSpace(dto.CustomerName) == "" {
+		return nil, apperrors.NewBadRequest("Customer name is required")
+	}
+
+	invDate := strings.TrimSpace(dto.InvoiceDate)
+	if invDate == "" {
+		invDate = inv.InvoiceDate
+	}
+	if invDate == "" {
+		invDate = time.Now().Format("2006-01-02")
+	}
+	if pg, ok := uc.ledger.(financeApp.PeriodGuard); ok {
+		if err := pg.EnsureOpen(ctx, invDate); err != nil {
+			return nil, err
+		}
+	}
+
+	curr := strings.ToUpper(strings.TrimSpace(dto.Currency))
+	if curr == "" {
+		curr = inv.Currency
+	}
+	if curr == "" {
+		curr = "IDR"
+	}
+	rate := dto.ExchangeRate
+	if curr == "IDR" {
+		rate = 1
+	} else if rate <= 0 {
+		if uc.currencyUC != nil {
+			conv, err := uc.currencyUC.Convert(ctx, 1, curr, invDate)
+			if err == nil && conv != nil && conv.RateToBase > 0 {
+				rate = conv.RateToBase
+			}
+		}
+		if rate <= 0 {
+			rate = inv.ExchangeRate
+		}
+		if rate <= 0 {
+			return nil, apperrors.NewBadRequest("Kurs " + curr + " wajib diisi atau diatur di modul Mata Uang")
+		}
+	}
+
+	paymentTerm := strings.TrimSpace(dto.PaymentTerm)
+	if paymentTerm == "" {
+		paymentTerm = inv.PaymentTerm
+	}
+	dueDate := strings.TrimSpace(dto.DueDate)
+	if dueDate == "" {
+		dueDate = inv.DueDate
+	}
+
+	amounts, err := financeApp.ComputeInvoiceAmounts(financeApp.InvoiceAdjustmentInput{
+		Subtotal: dto.TotalAmount, DiscountPercent: dto.DiscountPercent, DiscountAmount: dto.DiscountAmount,
+		AdditionalCost: dto.AdditionalCost, RoundTo: dto.RoundTo,
+		VAT: financeApp.VATInput{Apply: dto.ApplyVAT, Rate: dto.VATRate, OtherValueBase: dto.VATOtherValueBase == nil || *dto.VATOtherValueBase},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	inv.CustomerID = dto.CustomerID
+	inv.CustomerName = strings.TrimSpace(dto.CustomerName)
+	inv.PaymentTermID = dto.PaymentTermID
+	inv.PaymentTerm = paymentTerm
+	inv.TaxRateID = dto.TaxRateID
+	inv.InvoiceDate = invDate
+	inv.DueDate = dueDate
+	inv.Currency = curr
+	inv.ExchangeRate = rate
+	inv.BaseTotal = math.Round(amounts.Total*rate*100) / 100
+	inv.TotalAmount = amounts.Total
+	inv.Subtotal = amounts.Subtotal
+	inv.DiscountAmount = amounts.Discount
+	inv.AdditionalCost = amounts.AdditionalCost
+	inv.RoundingAmount = amounts.Rounding
+	inv.TaxBase = amounts.VAT.TaxBase
+	inv.DPPOtherValue = amounts.VAT.DPPOtherValue
+	inv.VATRate = amounts.VAT.Rate
+	inv.VATOtherValueBase = amounts.VAT.OtherValueBase
+	inv.VATAmount = amounts.VAT.Amount
+	inv.SalesOrderID = dto.SalesOrderID
+	inv.BankAccountID = dto.BankAccountID
+	inv.ShippingCourier = strings.TrimSpace(dto.ShippingCourier)
+	inv.Notes = strings.TrimSpace(dto.Notes)
+
+	if norm == "rejected" {
+		inv.Status = "revised"
+		inv.RejectionReason = ""
+	}
+	if err := uc.repo.UpdateInvoice(ctx, inv); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update sales invoice")
+	}
 	return ToInvoiceResponse(inv), nil
+}
+
+func (uc *salesUseCase) SubmitInvoice(ctx context.Context, id uuid.UUID) (*InvoiceResponseDTO, error) {
+	inv, err := uc.repo.GetInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to retrieve invoice")
+	}
+	if inv == nil {
+		return nil, apperrors.NewNotFound("Sales invoice not found")
+	}
+	norm := strings.ToLower(strings.TrimSpace(inv.Status))
+	if norm != "draft" && norm != "revised" {
+		return nil, apperrors.NewConflict(fmt.Sprintf("Faktur penjualan berstatus %s tidak dapat dikirim untuk approval", inv.Status))
+	}
+
+	requiresApproval := false
+	if uc.approvalUC != nil {
+		amt := inv.BaseTotal
+		if amt <= 0 {
+			amt = inv.TotalAmount
+		}
+		res, err := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
+			DocumentType:   salesInvoiceDocumentType,
+			DocumentID:     inv.ID,
+			DocumentNumber: inv.InvoiceNumber,
+			Amount:         amt,
+			RequesterName:  inv.CreatedByEmail,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if res != nil && res.RequiresApproval {
+			requiresApproval = true
+		}
+	}
+
+	if requiresApproval {
+		inv.Status = "pending_approval"
+		if err := uc.repo.UpdateInvoice(ctx, inv); err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to update invoice status")
+		}
+		return ToInvoiceResponse(inv), nil
+	}
+
+	if err := uc.FinalizeInvoiceApproved(ctx, inv.ID); err != nil {
+		return nil, err
+	}
+	updated, err := uc.repo.GetInvoiceByID(ctx, inv.ID)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to retrieve invoice")
+	}
+	return ToInvoiceResponse(updated), nil
+}
+
+func (uc *salesUseCase) ApproveInvoice(ctx context.Context, id uuid.UUID, dto SalesApprovalActionDTO) (*InvoiceResponseDTO, error) {
+	inv, err := uc.repo.GetInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to retrieve invoice")
+	}
+	if inv == nil {
+		return nil, apperrors.NewNotFound("Sales invoice not found")
+	}
+	if err := sod.ForbidSelfApproval(ctx, inv.CreatedByEmail); err != nil {
+		return nil, err
+	}
+	if strings.ToLower(strings.TrimSpace(inv.Status)) != "pending_approval" {
+		return nil, apperrors.NewConflict("Faktur penjualan ini tidak sedang menunggu approval")
+	}
+
+	if uc.approvalUC != nil {
+		activeReq, err := uc.approvalUC.GetActiveRequestForDocument(ctx, salesInvoiceDocumentType, inv.ID)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to check approval status")
+		}
+		if activeReq != nil && activeReq.Status == "pending" {
+			if _, err := uc.approvalUC.ApproveStep(ctx, activeReq.ID, approvalApp.ActOnStepDTO{
+				ActorName: dto.ActorName, ActorRole: dto.ActorRole, Comments: dto.Comments,
+			}); err != nil {
+				return nil, err
+			}
+			updated, err := uc.repo.GetInvoiceByID(ctx, id)
+			if err != nil {
+				return nil, apperrors.NewInternal(err, "Failed to retrieve invoice")
+			}
+			return ToInvoiceResponse(updated), nil
+		}
+	}
+
+	if err := uc.FinalizeInvoiceApproved(ctx, id); err != nil {
+		return nil, err
+	}
+	updated, err := uc.repo.GetInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to retrieve invoice")
+	}
+	return ToInvoiceResponse(updated), nil
+}
+
+func (uc *salesUseCase) RejectInvoice(ctx context.Context, id uuid.UUID, dto SalesApprovalActionDTO) (*InvoiceResponseDTO, error) {
+	inv, err := uc.repo.GetInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to retrieve invoice")
+	}
+	if inv == nil {
+		return nil, apperrors.NewNotFound("Sales invoice not found")
+	}
+	if strings.ToLower(strings.TrimSpace(inv.Status)) != "pending_approval" {
+		return nil, apperrors.NewConflict("Faktur penjualan ini tidak sedang menunggu approval")
+	}
+
+	if uc.approvalUC != nil {
+		activeReq, err := uc.approvalUC.GetActiveRequestForDocument(ctx, salesInvoiceDocumentType, inv.ID)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to check approval status")
+		}
+		if activeReq != nil && activeReq.Status == "pending" {
+			if _, err := uc.approvalUC.RejectStep(ctx, activeReq.ID, approvalApp.ActOnStepDTO{
+				ActorName: dto.ActorName, ActorRole: dto.ActorRole, Comments: dto.Comments,
+			}); err != nil {
+				return nil, err
+			}
+			updated, err := uc.repo.GetInvoiceByID(ctx, id)
+			if err != nil {
+				return nil, apperrors.NewInternal(err, "Failed to retrieve invoice")
+			}
+			return ToInvoiceResponse(updated), nil
+		}
+	}
+
+	if err := uc.FinalizeInvoiceRejected(ctx, id, dto.Comments); err != nil {
+		return nil, err
+	}
+	updated, err := uc.repo.GetInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to retrieve invoice")
+	}
+	return ToInvoiceResponse(updated), nil
+}
+
+func (uc *salesUseCase) FinalizeInvoiceApproved(ctx context.Context, id uuid.UUID) error {
+	inv, err := uc.repo.GetInvoiceByID(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to retrieve invoice")
+	}
+	if inv == nil {
+		return apperrors.NewNotFound("Sales invoice not found")
+	}
+	norm := strings.ToLower(strings.TrimSpace(inv.Status))
+	if norm == "approved" || norm == "paid" || norm == "partial" || norm == "pending" {
+		return nil
+	}
+	if norm != "pending_approval" && norm != "draft" && norm != "revised" {
+		return nil
+	}
+	if pg, ok := uc.ledger.(financeApp.PeriodGuard); ok {
+		if err := pg.EnsureOpen(ctx, inv.InvoiceDate); err != nil {
+			return err
+		}
+	}
+	inv.Status = "approved"
+	if err := uc.repo.UpdateInvoice(ctx, inv); err != nil {
+		return apperrors.NewInternal(err, "Failed to approve sales invoice")
+	}
+	uc.postInvoiceAccounting(ctx, inv)
+	return nil
+}
+
+func (uc *salesUseCase) FinalizeInvoiceRejected(ctx context.Context, id uuid.UUID, reason string) error {
+	inv, err := uc.repo.GetInvoiceByID(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to retrieve invoice")
+	}
+	if inv == nil {
+		return apperrors.NewNotFound("Sales invoice not found")
+	}
+	if strings.ToLower(strings.TrimSpace(inv.Status)) != "pending_approval" {
+		return nil
+	}
+	inv.Status = "rejected"
+	if strings.TrimSpace(reason) != "" {
+		inv.RejectionReason = strings.TrimSpace(reason)
+	}
+	if err := uc.repo.UpdateInvoice(ctx, inv); err != nil {
+		return apperrors.NewInternal(err, "Failed to reject sales invoice")
+	}
+	return nil
 }
 
 func (uc *salesUseCase) GetInvoiceByID(ctx context.Context, id uuid.UUID) (*InvoiceResponseDTO, error) {
@@ -1498,6 +1790,10 @@ func (uc *salesUseCase) RecordInvoicePayment(ctx context.Context, id uuid.UUID, 
 	}
 	if inv == nil {
 		return nil, apperrors.NewNotFound("Sales invoice not found")
+	}
+	switch strings.ToLower(strings.TrimSpace(inv.Status)) {
+	case "draft", "revised", "pending_approval", "rejected", "cancelled":
+		return nil, apperrors.NewConflict(fmt.Sprintf("Faktur penjualan berstatus %s belum disetujui sehingga tidak dapat menerima pembayaran", inv.Status))
 	}
 	remaining := math.Round((inv.TotalAmount-inv.CreditedAmount-inv.PaidAmount)*100) / 100
 	if dto.Amount > remaining+0.005 {
@@ -1730,6 +2026,9 @@ func (uc *salesUseCase) CreateDelivery(ctx context.Context, dto CreateDeliveryDT
 	}
 	if order == nil {
 		return nil, apperrors.NewNotFound("Sales order not found")
+	}
+	if isUnapprovedOrderStatus(order.Status) {
+		return nil, apperrors.NewConflict(fmt.Sprintf("Sales Order %s belum disetujui (status: %s) sehingga tidak dapat dibuatkan Surat Jalan", order.OrderNumber, order.Status))
 	}
 
 	// orderedQty/shippedQty are keyed by ProductID so a Sales Order that
@@ -2403,8 +2702,8 @@ func (uc *salesUseCase) UpdateCustomerPO(ctx context.Context, id uuid.UUID, dto 
 	if po == nil {
 		return nil, apperrors.NewNotFound("PO Masuk tidak ditemukan")
 	}
-	if po.Status != customerPOStatusDraft {
-		return nil, apperrors.NewConflict("PO Masuk hanya dapat diubah saat berstatus Draft")
+	if po.Status != customerPOStatusDraft && po.Status != customerPOStatusRejected && po.Status != customerPOStatusRevised {
+		return nil, apperrors.NewConflict("PO Masuk hanya dapat diubah saat berstatus Draft, Rejected, atau Revised")
 	}
 
 	if dto.PoNumber != "" {
@@ -2428,8 +2727,8 @@ func (uc *salesUseCase) UpdateCustomerPO(ctx context.Context, id uuid.UUID, dto 
 	if dto.Notes != "" {
 		po.Notes = strings.TrimSpace(dto.Notes)
 	}
-	if dto.Status != "" {
-		po.Status = strings.TrimSpace(dto.Status)
+	if po.Status == customerPOStatusRejected {
+		po.Status = customerPOStatusRevised
 	}
 	if dto.PaymentTermID != nil {
 		po.PaymentTermID = dto.PaymentTermID
@@ -2506,6 +2805,9 @@ func (uc *salesUseCase) DeleteCustomerPO(ctx context.Context, id uuid.UUID) erro
 	if po == nil {
 		return apperrors.NewNotFound("PO Masuk tidak ditemukan")
 	}
+	if po.Status != customerPOStatusDraft && po.Status != customerPOStatusRejected {
+		return apperrors.NewConflict("PO Masuk hanya dapat dihapus saat berstatus Draft atau Rejected")
+	}
 	return uc.repo.DeleteCustomerPO(ctx, id)
 }
 
@@ -2521,7 +2823,7 @@ func (uc *salesUseCase) MarkCustomerPOStatus(ctx context.Context, id uuid.UUID, 
 	// approval; Draft, PendingApproval and Rejected POs cannot be decided.
 	if status == "Agreed" || status == "Negotiating" {
 		switch po.Status {
-		case customerPOStatusDraft, customerPOStatusPendingApproval, customerPOStatusRejected:
+		case customerPOStatusDraft, customerPOStatusRevised, customerPOStatusPendingApproval, customerPOStatusRejected:
 			return nil, apperrors.NewConflict("PO Masuk belum lolos approval, keputusan Agree/Tidak Setuju belum dapat diambil")
 		}
 	}
@@ -2540,8 +2842,8 @@ func (uc *salesUseCase) SubmitCustomerPO(ctx context.Context, id uuid.UUID) (*Cu
 	if po == nil {
 		return nil, apperrors.NewNotFound("PO Masuk tidak ditemukan")
 	}
-	if po.Status != customerPOStatusDraft {
-		return nil, apperrors.NewConflict("Hanya PO Masuk berstatus Draft yang dapat dikirim untuk approval")
+	if po.Status != customerPOStatusDraft && po.Status != customerPOStatusRevised {
+		return nil, apperrors.NewConflict("Hanya PO Masuk berstatus Draft atau Revised yang dapat dikirim untuk approval")
 	}
 	if len(po.Lines) == 0 {
 		return nil, apperrors.NewBadRequest("PO Masuk belum memiliki barang")

@@ -59,3 +59,28 @@ func (c *customerPOApprovalCallback) OnRejected(ctx context.Context, documentID 
 // CustomerPODocumentType exposes customerPODocumentType for registration in
 // module.go.
 const CustomerPODocumentType = customerPODocumentType
+
+// salesInvoiceApprovalCallback implements DocumentStatusCallback (plus
+// RejectWithReasonCallback) for "sales_invoice".
+type salesInvoiceApprovalCallback struct {
+	uc SalesUseCase
+}
+
+func NewSalesInvoiceApprovalCallback(uc SalesUseCase) approvalApp.DocumentStatusCallback {
+	return &salesInvoiceApprovalCallback{uc: uc}
+}
+
+func (c *salesInvoiceApprovalCallback) OnApproved(ctx context.Context, documentID uuid.UUID) error {
+	return c.uc.FinalizeInvoiceApproved(ctx, documentID)
+}
+
+func (c *salesInvoiceApprovalCallback) OnRejected(ctx context.Context, documentID uuid.UUID) error {
+	return c.uc.FinalizeInvoiceRejected(ctx, documentID, "")
+}
+
+func (c *salesInvoiceApprovalCallback) OnRejectedWithReason(ctx context.Context, documentID uuid.UUID, reason string, _ string) error {
+	return c.uc.FinalizeInvoiceRejected(ctx, documentID, reason)
+}
+
+// SalesInvoiceDocumentType exposes salesInvoiceDocumentType for registration in module.go.
+const SalesInvoiceDocumentType = salesInvoiceDocumentType

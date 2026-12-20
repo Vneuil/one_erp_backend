@@ -97,7 +97,7 @@ func TestCustomerPO_ApprovalFlow(t *testing.T) {
 		}
 	})
 
-	t.Run("rejected PO ends as Rejected", func(t *testing.T) {
+	t.Run("rejected PO ends as Rejected, then edit moves to Revised and can resubmit", func(t *testing.T) {
 		uc, repo, _, id := newDraftCustomerPO(t, true)
 		_, _ = uc.SubmitCustomerPO(ctx, id)
 		if err := uc.FinalizeCustomerPORejected(ctx, id); err != nil {
@@ -105,6 +105,24 @@ func TestCustomerPO_ApprovalFlow(t *testing.T) {
 		}
 		if repo.po.Status != "Rejected" {
 			t.Fatalf("status = %q, want Rejected", repo.po.Status)
+		}
+		if _, err := uc.SubmitCustomerPO(ctx, id); err == nil {
+			t.Fatal("direct resubmit from Rejected must fail")
+		}
+		if _, err := uc.UpdateCustomerPO(ctx, id, UpdateCustomerPODTO{Notes: "revisi harga", Status: "Agreed"}); err != nil {
+			t.Fatalf("UpdateCustomerPO on Rejected failed: %v", err)
+		}
+		if repo.po.Status != "Revised" {
+			t.Fatalf("status = %q, want Revised (and ignore dto.Status bypass)", repo.po.Status)
+		}
+		if err := uc.DeleteCustomerPO(ctx, id); err == nil {
+			t.Fatal("delete on Revised must be rejected")
+		}
+		if _, err := uc.SubmitCustomerPO(ctx, id); err != nil {
+			t.Fatalf("SubmitCustomerPO on Revised failed: %v", err)
+		}
+		if repo.po.Status != "PendingApproval" {
+			t.Fatalf("status = %q, want PendingApproval", repo.po.Status)
 		}
 	})
 

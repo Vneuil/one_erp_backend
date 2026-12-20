@@ -145,7 +145,7 @@ func TestTermsAreInvoicedInOrderAndOnlyOnce(t *testing.T) {
 }
 
 func TestUnapprovedOrdersCannotBeBilled(t *testing.T) {
-	for _, status := range []string{"pending_approval", "rejected"} {
+	for _, status := range []string{"draft", "revised", "pending_approval", "rejected", "cancelled"} {
 		uc, repo := newBillingUC("Confirmed")
 		terms, _ := uc.SetBillingSchedule(context.Background(), repo.order.ID, []BillingTermInput{{Percent: 100}})
 		repo.order.Status = status

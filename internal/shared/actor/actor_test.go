@@ -26,3 +26,20 @@ func TestCanViewPricesFrom(t *testing.T) {
 		t.Fatal("expected owner role to bypass price restriction")
 	}
 }
+
+func TestIsOwner(t *testing.T) {
+	if actor.IsOwner(context.Background()) {
+		t.Fatal("expected empty context not to be owner")
+	}
+	if !actor.IsOwner(actor.WithRoles(context.Background(), []string{"owner"})) {
+		t.Fatal("expected owner role to return true")
+	}
+	if !actor.IsOwner(actor.WithRoles(context.Background(), []string{"staff", "Owner"})) {
+		t.Fatal("expected mixed roles containing Owner to return true")
+	}
+	for _, role := range []string{"admin", "superadmin", "super_admin", "manager", "staff"} {
+		if actor.IsOwner(actor.WithRoles(context.Background(), []string{role})) {
+			t.Fatalf("expected role %q not to be owner", role)
+		}
+	}
+}

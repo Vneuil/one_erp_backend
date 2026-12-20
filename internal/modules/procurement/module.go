@@ -10,6 +10,8 @@ import (
 	approvalInfra "github.com/divinecoid/one-backend/internal/modules/approval/infrastructure"
 	currencyApp "github.com/divinecoid/one-backend/internal/modules/currency/application"
 	currencyInfra "github.com/divinecoid/one-backend/internal/modules/currency/infrastructure"
+	financeApp "github.com/divinecoid/one-backend/internal/modules/finance/application"
+	financeInfra "github.com/divinecoid/one-backend/internal/modules/finance/infrastructure"
 	inventoryApp "github.com/divinecoid/one-backend/internal/modules/inventory/application"
 	inventoryInfra "github.com/divinecoid/one-backend/internal/modules/inventory/infrastructure"
 	"github.com/divinecoid/one-backend/internal/modules/procurement/application"
@@ -82,6 +84,15 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 		BadgeTone:           "blue",
 		DetailRoute:         "/procurement/purchase-requests?id={id}",
 	})
+	approvalApp.RegisterDocumentType(approvalApp.DocumentTypeDescriptor{
+		Code:                application.PurchaseInvoiceDocumentType,
+		Module:              "procurement",
+		Label:               "Faktur Pembelian (Purchase Invoice)",
+		ShortCode:           "PINV",
+		RequiresAmountRange: true,
+		BadgeTone:           "teal",
+		DetailRoute:         "/procurement/purchase-invoices?id={id}",
+	})
 
 	approvalApp.RegisterCallbackFactory(application.PurchaseOrderDocumentType, func(tenantDB *gorm.DB) approvalApp.DocumentStatusCallback {
 		repo := infrastructure.NewProcurementRepository(tenantDB)
@@ -101,6 +112,17 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 		currencyRepo := currencyInfra.NewCurrencyRepository(tenantDB)
 		uc := application.NewProcurementUseCase(repo, approvalApp.NewApprovalUseCase(approvalRepo), inventoryApp.NewInventoryUseCase(inventoryRepo, productRepo), currencyApp.NewCurrencyUseCase(currencyRepo), application.WithProductRepo(productRepo))
 		return application.NewPurchaseRequestApprovalCallback(uc)
+	})
+
+	approvalApp.RegisterCallbackFactory(application.PurchaseInvoiceDocumentType, func(tenantDB *gorm.DB) approvalApp.DocumentStatusCallback {
+		repo := infrastructure.NewProcurementRepository(tenantDB)
+		approvalRepo := approvalInfra.NewApprovalRepository(tenantDB)
+		inventoryRepo := inventoryInfra.NewInventoryRepository(tenantDB)
+		productRepo := productInfra.NewProductRepository(tenantDB)
+		currencyRepo := currencyInfra.NewCurrencyRepository(tenantDB)
+		ledger := financeApp.NewLedgerPoster(financeInfra.NewFinanceRepository(tenantDB))
+		uc := application.NewProcurementUseCase(repo, approvalApp.NewApprovalUseCase(approvalRepo), inventoryApp.NewInventoryUseCase(inventoryRepo, productRepo), currencyApp.NewCurrencyUseCase(currencyRepo), application.WithLedger(ledger))
+		return application.NewPurchaseInvoiceApprovalCallback(uc)
 	})
 
 	handler := http.NewHandler()

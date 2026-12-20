@@ -82,6 +82,9 @@ func (m *mockApprovalRepo) CreateRequest(ctx context.Context, req *domain.Approv
 	if req.ID == uuid.Nil {
 		req.ID = uuid.New()
 	}
+	if req.CreatedAt.IsZero() {
+		req.CreatedAt = time.Now()
+	}
 	for i := range req.Steps {
 		if req.Steps[i].ID == uuid.Nil {
 			req.Steps[i].ID = uuid.New()
@@ -90,6 +93,18 @@ func (m *mockApprovalRepo) CreateRequest(ctx context.Context, req *domain.Approv
 	}
 	m.requests[req.ID] = req
 	return nil
+}
+
+func (m *mockApprovalRepo) GetActiveRequestForDocument(ctx context.Context, documentType string, documentID uuid.UUID) (*domain.ApprovalRequest, error) {
+	var latest *domain.ApprovalRequest
+	for _, r := range m.requests {
+		if r.DocumentType == documentType && r.DocumentID == documentID {
+			if latest == nil || r.CreatedAt.After(latest.CreatedAt) || r.CreatedAt.Equal(latest.CreatedAt) {
+				latest = r
+			}
+		}
+	}
+	return latest, nil
 }
 
 func (m *mockApprovalRepo) GetRequestByID(ctx context.Context, id uuid.UUID) (*domain.ApprovalRequest, error) {
@@ -725,5 +740,74 @@ func TestBulkRejectSteps_Success(t *testing.T) {
 		if r.Status != domain.StatusRejected || r.Steps[0].Comments != "Anggaran ditunda" {
 			t.Fatalf("expected rejected status with comments, got %+v", r)
 		}
+	}
+}
+
+func TestSubmitDocumentRejectsDuplicatePendingAndAllowsResubmitAfterRejection(t *testing.T) {
+	repo := newMockApprovalRepo()
+	uc := NewApprovalUseCase(repo)
+	ctx := context.Background()
+
+	_, err := uc.CreateWorkflow(ctx, CreateWorkflowDTO{
+		DocumentType: "purchase_request",
+		Name:         "Two-Level PR",
+		MinAmount:    0,
+		Levels: []WorkflowLevelDTO{
+			{LevelOrder: 1, ApproverRole: "manager"},
+			{LevelOrder: 2, ApproverRole: "owner"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkflow failed: %v", err)
+	}
+
+	docID := uuid.New()
+	sub1, err := uc.SubmitDocument(ctx, SubmitDocumentDTO{
+		DocumentType:   "purchase_request",
+		DocumentID:     docID,
+		DocumentNumber: "PR-001",
+		Amount:         100000,
+		RequesterName:  "staff@x.com",
+	})
+	if err != nil || !sub1.RequiresApproval || sub1.Request == nil {
+		t.Fatalf("first submit failed: %v %+v", err, sub1)
+	}
+
+	// Duplicate submit while pending must fail.
+	if _, err := uc.SubmitDocument(ctx, SubmitDocumentDTO{
+		DocumentType:   "purchase_request",
+		DocumentID:     docID,
+		DocumentNumber: "PR-001",
+		Amount:         100000,
+		RequesterName:  "staff@x.com",
+	}); err == nil {
+		t.Fatal("expected conflict on duplicate pending submission")
+	}
+
+	// Approve level 1 -> still pending at level 2.
+	step1, err := uc.ApproveStep(ctx, sub1.Request.ID, ActOnStepDTO{ActorName: "mgr", ActorRole: "manager"})
+	if err != nil || step1.Status != domain.StatusPending || step1.CurrentLevel != 2 {
+		t.Fatalf("expected pending at level 2, got %+v err=%v", step1, err)
+	}
+
+	// Reject at level 2 -> rejected.
+	rej, err := uc.RejectStep(ctx, sub1.Request.ID, ActOnStepDTO{ActorName: "owner", ActorRole: "owner", Comments: "kurang jelas"})
+	if err != nil || rej.Status != domain.StatusRejected {
+		t.Fatalf("expected rejected, got %+v err=%v", rej, err)
+	}
+
+	// Resubmit after rejection creates a brand new request starting at level 1.
+	sub2, err := uc.SubmitDocument(ctx, SubmitDocumentDTO{
+		DocumentType:   "purchase_request",
+		DocumentID:     docID,
+		DocumentNumber: "PR-001",
+		Amount:         100000,
+		RequesterName:  "staff@x.com",
+	})
+	if err != nil || !sub2.RequiresApproval || sub2.Request == nil {
+		t.Fatalf("resubmit after rejection failed: %v %+v", err, sub2)
+	}
+	if sub2.Request.ID == sub1.Request.ID || sub2.Request.CurrentLevel != 1 || sub2.Request.Status != domain.StatusPending {
+		t.Fatalf("expected fresh request at level 1, got %+v", sub2.Request)
 	}
 }

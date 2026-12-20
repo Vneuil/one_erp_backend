@@ -263,6 +263,14 @@ func (uc *approvalUseCase) HasActiveWorkflow(ctx context.Context, documentType s
 }
 
 func (uc *approvalUseCase) SubmitDocument(ctx context.Context, dto SubmitDocumentDTO) (*SubmitResultDTO, error) {
+	existing, err := uc.repo.GetActiveRequestForDocument(ctx, dto.DocumentType, dto.DocumentID)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to check existing approval request")
+	}
+	if existing != nil && existing.Status == domain.StatusPending {
+		return nil, apperrors.NewConflict("Dokumen ini sudah memiliki permintaan approval yang sedang berjalan")
+	}
+
 	matches, err := uc.repo.ListMatchingWorkflows(ctx, dto.DocumentType, dto.Amount)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to match approval workflow")

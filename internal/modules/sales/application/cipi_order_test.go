@@ -35,7 +35,7 @@ func (f *fakeSalesCIPIRepo) UpdateOrder(ctx context.Context, order *domain.Sales
 func TestSalesOrder_CIPILogic(t *testing.T) {
 	prodID := uuid.New()
 
-	t.Run("CreateOrder without DP routes to pending_approval", func(t *testing.T) {
+	t.Run("CreateOrder stays draft and SubmitOrder without DP routes to pending_approval", func(t *testing.T) {
 		repo := &fakeSalesCIPIRepo{}
 		uc := NewSalesUseCase(repo, nil, nil, nil)
 
@@ -53,8 +53,15 @@ func TestSalesOrder_CIPILogic(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if res.Status != "pending_approval" {
-			t.Fatalf("expected order without DP to have status pending_approval, got %s", res.Status)
+		if res.Status != "draft" {
+			t.Fatalf("expected newly created order to have status draft, got %s", res.Status)
+		}
+		submitted, err := uc.SubmitOrder(context.Background(), res.ID)
+		if err != nil {
+			t.Fatalf("unexpected error submitting order: %v", err)
+		}
+		if submitted.Status != "pending_approval" {
+			t.Fatalf("expected submitted order without DP to have status pending_approval, got %s", submitted.Status)
 		}
 	})
 

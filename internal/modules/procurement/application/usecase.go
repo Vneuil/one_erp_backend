@@ -31,6 +31,7 @@ import (
 const (
 	purchaseOrderDocumentType   = "purchase_order"
 	purchaseRequestDocumentType = "purchase_request"
+	purchaseInvoiceDocumentType = "purchase_invoice"
 )
 
 type ProcurementUseCase interface {
@@ -81,6 +82,12 @@ type ProcurementUseCase interface {
 
 	// Purchase invoices
 	CreatePurchaseInvoice(ctx context.Context, dto CreatePurchaseInvoiceDTO) (*PurchaseInvoiceResponseDTO, error)
+	UpdatePurchaseInvoice(ctx context.Context, id uuid.UUID, dto UpdatePurchaseInvoiceDTO) (*PurchaseInvoiceResponseDTO, error)
+	SubmitPurchaseInvoice(ctx context.Context, id uuid.UUID) (*PurchaseInvoiceResponseDTO, error)
+	ApprovePurchaseInvoice(ctx context.Context, id uuid.UUID, dto ApprovalActionDTO) (*PurchaseInvoiceResponseDTO, error)
+	RejectPurchaseInvoice(ctx context.Context, id uuid.UUID, dto ApprovalActionDTO) (*PurchaseInvoiceResponseDTO, error)
+	FinalizePurchaseInvoiceApproved(ctx context.Context, id uuid.UUID) error
+	FinalizePurchaseInvoiceRejected(ctx context.Context, id uuid.UUID, reason string) error
 	GetPurchaseInvoiceByID(ctx context.Context, id uuid.UUID) (*PurchaseInvoiceResponseDTO, error)
 	ListPurchaseInvoices(ctx context.Context, query types.PaginationQuery) ([]PurchaseInvoiceResponseDTO, types.PaginationMeta, error)
 	RecordInvoicePayment(ctx context.Context, id uuid.UUID, dto RecordInvoicePaymentDTO) (*PurchaseInvoiceResponseDTO, error)
@@ -238,35 +245,6 @@ func (uc *procurementUseCase) CreatePurchaseRequest(ctx context.Context, dto Cre
 		return nil, apperrors.NewInternal(err, "Failed to create purchase request")
 	}
 
-	var totalAmount float64
-	if uc.productRepo != nil {
-		for _, l := range lines {
-			if prod, err := uc.productRepo.GetByID(ctx, l.ProductID); err == nil && prod != nil {
-				totalAmount += float64(l.Quantity) * lineFactor(l.UnitFactor) * prod.CostPrice
-			}
-		}
-	}
-
-	requiresApproval := false
-	if uc.approvalUC != nil {
-		result, err := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
-			DocumentType:   purchaseRequestDocumentType,
-			DocumentID:     pr.ID,
-			DocumentNumber: pr.RequestNo,
-			Amount:         totalAmount,
-			RequesterName:  pr.RequestedBy,
-		})
-		if err == nil && result != nil && result.RequiresApproval {
-			requiresApproval = true
-			pr.Status = "pending_approval"
-			_ = uc.repo.UpdatePurchaseRequest(ctx, pr)
-		}
-	}
-	if !requiresApproval {
-		pr.Status = "approved"
-		_ = uc.repo.UpdatePurchaseRequest(ctx, pr)
-	}
-
 	return ToPurchaseRequestResponse(pr), nil
 }
 
@@ -299,8 +277,8 @@ func (uc *procurementUseCase) UpdatePurchaseRequest(ctx context.Context, id uuid
 	if pr == nil {
 		return nil, apperrors.NewNotFound("Purchase request not found")
 	}
-	if pr.Status == "converted" {
-		return nil, apperrors.NewConflict("Cannot edit a purchase request that has already been converted to a purchase order")
+	if pr.Status != "draft" && pr.Status != "rejected" && pr.Status != "revised" {
+		return nil, apperrors.NewConflict(fmt.Sprintf("Purchase request in status %s cannot be edited", pr.Status))
 	}
 	if len(dto.Lines) == 0 {
 		return nil, apperrors.NewBadRequest("At least one line item is required")
@@ -348,8 +326,12 @@ func (uc *procurementUseCase) UpdatePurchaseRequest(ctx context.Context, id uuid
 		pr.SalesOrderNo = dto.SalesOrderNo
 	}
 	if pr.Status == "rejected" {
-		pr.Status = "draft"
+		pr.Status = "revised"
 		pr.RejectionReason = ""
+		pr.SupervisorApprovedBy = ""
+		pr.SupervisorApprovedAt = nil
+		pr.OwnerApprovedBy = ""
+		pr.OwnerApprovedAt = nil
 	}
 	pr.Lines = lines
 	if err := uc.repo.UpdatePurchaseRequest(ctx, pr); err != nil {
@@ -366,8 +348,8 @@ func (uc *procurementUseCase) DeletePurchaseRequest(ctx context.Context, id uuid
 	if pr == nil {
 		return apperrors.NewNotFound("Purchase request not found")
 	}
-	if pr.Status == "converted" {
-		return apperrors.NewConflict("Cannot delete a purchase request that has already been converted to a purchase order")
+	if pr.Status != "draft" && pr.Status != "rejected" {
+		return apperrors.NewConflict(fmt.Sprintf("Purchase request in status %s cannot be deleted", pr.Status))
 	}
 	return uc.repo.DeletePurchaseRequest(ctx, id)
 }
@@ -380,7 +362,7 @@ func (uc *procurementUseCase) SubmitPurchaseRequest(ctx context.Context, id uuid
 	if pr == nil {
 		return nil, apperrors.NewNotFound("Purchase request not found")
 	}
-	if pr.Status != "draft" && pr.Status != "pending_supervisor" && pr.Status != "pending" {
+	if pr.Status != "draft" && pr.Status != "revised" {
 		return nil, apperrors.NewConflict(fmt.Sprintf("Purchase request in status %s cannot be submitted", pr.Status))
 	}
 
@@ -476,7 +458,7 @@ func (uc *procurementUseCase) ApprovePurchaseRequest(ctx context.Context, id uui
 		}
 	}
 
-	if pr.Status != "draft" && pr.Status != "submitted" && pr.Status != "pending_supervisor" && pr.Status != "pending_owner" && pr.Status != "pending_approval" {
+	if pr.Status != "submitted" && pr.Status != "pending_supervisor" && pr.Status != "pending_owner" && pr.Status != "pending_approval" {
 		return nil, apperrors.NewConflict(fmt.Sprintf("Purchase request in status %s cannot be approved", pr.Status))
 	}
 	actorUser := actor.EmailFrom(ctx)
@@ -546,7 +528,7 @@ func (uc *procurementUseCase) RejectPurchaseRequest(ctx context.Context, id uuid
 		}
 	}
 
-	if pr.Status != "draft" && pr.Status != "submitted" && pr.Status != "pending_supervisor" && pr.Status != "pending_owner" && pr.Status != "pending_approval" {
+	if pr.Status != "submitted" && pr.Status != "pending_supervisor" && pr.Status != "pending_owner" && pr.Status != "pending_approval" {
 		return nil, apperrors.NewConflict(fmt.Sprintf("Purchase request in status %s cannot be rejected", pr.Status))
 	}
 	pr.Status = "rejected"
@@ -816,8 +798,8 @@ func (uc *procurementUseCase) UpdatePurchaseOrder(ctx context.Context, id uuid.U
 	if po == nil {
 		return nil, apperrors.NewNotFound("Purchase order not found")
 	}
-	if po.Status != "draft" {
-		return nil, apperrors.NewConflict("Only draft purchase orders can be edited")
+	if po.Status != "draft" && po.Status != "rejected" && po.Status != "revised" {
+		return nil, apperrors.NewConflict("Only draft, rejected, or revised purchase orders can be edited")
 	}
 	if len(dto.Lines) == 0 {
 		return nil, apperrors.NewBadRequest("At least one line item is required")
@@ -880,6 +862,9 @@ func (uc *procurementUseCase) UpdatePurchaseOrder(ctx context.Context, id uuid.U
 	po.TotalAmount = total
 	po.BaseAmount = total
 	po.Lines = lines
+	if po.Status == "rejected" {
+		po.Status = "revised"
+	}
 	if err := uc.repo.UpdatePurchaseOrder(ctx, po); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update purchase order")
 	}
@@ -898,7 +883,7 @@ func (uc *procurementUseCase) SubmitPurchaseOrder(ctx context.Context, id uuid.U
 	if po == nil {
 		return nil, apperrors.NewNotFound("Purchase order not found")
 	}
-	if po.Status != "draft" {
+	if po.Status != "draft" && po.Status != "revised" {
 		return nil, apperrors.NewConflict(fmt.Sprintf("Purchase order in status %s cannot be submitted", po.Status))
 	}
 	requiresApproval := false
@@ -990,7 +975,7 @@ func (uc *procurementUseCase) ApprovePurchaseOrder(ctx context.Context, id uuid.
 		if err != nil {
 			return nil, apperrors.NewInternal(err, "Failed to check approval status")
 		}
-		if activeReq == nil && (po.Status == "pending_approval" || po.Status == "submitted" || po.Status == "draft") {
+		if activeReq == nil && (po.Status == "pending_approval" || po.Status == "submitted") {
 			submitRes, submitErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
 				DocumentType:   purchaseOrderDocumentType,
 				DocumentID:     po.ID,
@@ -1021,8 +1006,8 @@ func (uc *procurementUseCase) ApprovePurchaseOrder(ctx context.Context, id uuid.
 		}
 	}
 
-	if po.Status != "draft" && po.Status != "submitted" && po.Status != "pending_approval" {
-		return nil, apperrors.NewConflict("Only draft, submitted, or pending purchase orders can be approved")
+	if po.Status != "submitted" && po.Status != "pending_approval" {
+		return nil, apperrors.NewConflict("Only submitted or pending purchase orders can be approved")
 	}
 	po.Status = "approved"
 	if err := uc.repo.UpdatePurchaseOrder(ctx, po); err != nil {
@@ -1049,7 +1034,7 @@ func (uc *procurementUseCase) RejectPurchaseOrder(ctx context.Context, id uuid.U
 		if err != nil {
 			return nil, apperrors.NewInternal(err, "Failed to check approval status")
 		}
-		if activeReq == nil && (po.Status == "pending_approval" || po.Status == "submitted" || po.Status == "draft") {
+		if activeReq == nil && (po.Status == "pending_approval" || po.Status == "submitted") {
 			submitRes, submitErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
 				DocumentType:   purchaseOrderDocumentType,
 				DocumentID:     po.ID,
@@ -1079,7 +1064,7 @@ func (uc *procurementUseCase) RejectPurchaseOrder(ctx context.Context, id uuid.U
 		}
 	}
 
-	if po.Status != "draft" && po.Status != "submitted" && po.Status != "pending_approval" {
+	if po.Status != "submitted" && po.Status != "pending_approval" {
 		return nil, apperrors.NewConflict("This purchase order cannot be rejected")
 	}
 	po.Status = "rejected"
@@ -1739,12 +1724,17 @@ func (uc *procurementUseCase) CreatePurchaseInvoice(ctx context.Context, dto Cre
 		VATOtherValueBase: amounts.VAT.OtherValueBase,
 		VATAmount:         amounts.VAT.Amount,
 		VATCreditable:     amounts.VAT.Amount > 0 && (dto.VATCreditable == nil || *dto.VATCreditable),
-		Status:            "unpaid",
+		Status:            "draft",
+		CreatedByEmail:    actor.EmailFrom(ctx),
 	}
 	if err := uc.repo.CreatePurchaseInvoice(ctx, inv); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to create purchase invoice")
 	}
 
+	return ToPurchaseInvoiceResponse(inv, uc.poNumberFor(ctx, inv.PurchaseOrderID)), nil
+}
+
+func (uc *procurementUseCase) postPurchaseInvoiceAccounting(ctx context.Context, inv *domain.PurchaseInvoice) {
 	e := PurchaseInvoiceLedgerEntry(inv)
 	if dp, ok := uc.ledger.(financeApp.DetailedLedgerPoster); ok {
 		srcID := inv.ID
@@ -1764,7 +1754,295 @@ func (uc *procurementUseCase) CreatePurchaseInvoice(ctx context.Context, dto Cre
 		uc.postLedger(ctx, e.SourceDoc, e.Memo, e.Lines)
 	}
 	uc.syncPayable(ctx, inv)
+}
+
+func (uc *procurementUseCase) UpdatePurchaseInvoice(ctx context.Context, id uuid.UUID, dto UpdatePurchaseInvoiceDTO) (*PurchaseInvoiceResponseDTO, error) {
+	inv, err := uc.repo.GetPurchaseInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get purchase invoice")
+	}
+	if inv == nil {
+		return nil, apperrors.NewNotFound("Purchase invoice not found")
+	}
+	norm := strings.ToLower(strings.TrimSpace(inv.Status))
+	if norm != "draft" && norm != "rejected" && norm != "revised" {
+		return nil, apperrors.NewConflict(fmt.Sprintf("Faktur pembelian berstatus %s tidak dapat diubah", inv.Status))
+	}
+	if dto.SupplierID == uuid.Nil || dto.TotalAmount <= 0 {
+		return nil, apperrors.NewBadRequest("supplierId and a positive totalAmount are required")
+	}
+
+	amounts, err := financeApp.ComputeInvoiceAmounts(financeApp.InvoiceAdjustmentInput{
+		Subtotal: dto.TotalAmount, DiscountPercent: dto.DiscountPercent, DiscountAmount: dto.DiscountAmount,
+		AdditionalCost: dto.AdditionalCost, RoundTo: dto.RoundTo,
+		VAT: financeApp.VATInput{Apply: dto.ApplyVAT, Rate: dto.VATRate, OtherValueBase: dto.VATOtherValueBase == nil || *dto.VATOtherValueBase},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	invoiceDate := strings.TrimSpace(dto.InvoiceDate)
+	if invoiceDate == "" {
+		invoiceDate = inv.InvoiceDate
+	}
+	if invoiceDate == "" {
+		invoiceDate = time.Now().Format("2006-01-02")
+	}
+	if pg, ok := uc.ledger.(financeApp.PeriodGuard); ok {
+		if err := pg.EnsureOpen(ctx, invoiceDate); err != nil {
+			return nil, err
+		}
+	}
+
+	curr := strings.ToUpper(strings.TrimSpace(dto.Currency))
+	if curr == "" {
+		curr = inv.Currency
+	}
+	if curr == "" {
+		curr = "IDR"
+	}
+	rate := dto.ExchangeRate
+	if curr == "IDR" {
+		rate = 1
+	} else if rate <= 0 {
+		if uc.currencyUC != nil {
+			if conv, err := uc.currencyUC.Convert(ctx, 1, curr, invoiceDate); err == nil && conv != nil && conv.RateToBase > 0 {
+				rate = conv.RateToBase
+			}
+		}
+		if rate <= 0 {
+			rate = inv.ExchangeRate
+		}
+		if rate <= 0 {
+			return nil, apperrors.NewBadRequest("Kurs " + curr + " wajib diisi atau diatur di modul Mata Uang")
+		}
+	}
+
+	dueDate := strings.TrimSpace(dto.DueDate)
+	if dueDate == "" {
+		dueDate = inv.DueDate
+	}
+
+	inv.SupplierID = dto.SupplierID
+	inv.SupplierName = dto.SupplierName
+	inv.PurchaseOrderID = dto.PurchaseOrderID
+	inv.PaymentTermID = dto.PaymentTermID
+	inv.PaymentTerm = strings.TrimSpace(dto.PaymentTerm)
+	inv.TaxRateID = dto.TaxRateID
+	if strings.TrimSpace(dto.InvoiceNumber) != "" {
+		inv.InvoiceNumber = strings.TrimSpace(dto.InvoiceNumber)
+	}
+	inv.InvoiceDate = invoiceDate
+	inv.DueDate = dueDate
+	inv.Currency = curr
+	inv.ExchangeRate = rate
+	inv.BaseTotal = math.Round(amounts.Total*rate*100) / 100
+	inv.TotalAmount = amounts.Total
+	inv.Subtotal = amounts.Subtotal
+	inv.DiscountAmount = amounts.Discount
+	inv.AdditionalCost = amounts.AdditionalCost
+	inv.RoundingAmount = amounts.Rounding
+	inv.TaxBase = amounts.VAT.TaxBase
+	inv.DPPOtherValue = amounts.VAT.DPPOtherValue
+	inv.VATRate = amounts.VAT.Rate
+	inv.VATOtherValueBase = amounts.VAT.OtherValueBase
+	inv.VATAmount = amounts.VAT.Amount
+	inv.VATCreditable = amounts.VAT.Amount > 0 && (dto.VATCreditable == nil || *dto.VATCreditable)
+
+	if norm == "rejected" {
+		inv.Status = "revised"
+		inv.RejectionReason = ""
+	}
+	if err := uc.repo.UpdatePurchaseInvoice(ctx, inv); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update purchase invoice")
+	}
 	return ToPurchaseInvoiceResponse(inv, uc.poNumberFor(ctx, inv.PurchaseOrderID)), nil
+}
+
+func (uc *procurementUseCase) SubmitPurchaseInvoice(ctx context.Context, id uuid.UUID) (*PurchaseInvoiceResponseDTO, error) {
+	inv, err := uc.repo.GetPurchaseInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get purchase invoice")
+	}
+	if inv == nil {
+		return nil, apperrors.NewNotFound("Purchase invoice not found")
+	}
+	norm := strings.ToLower(strings.TrimSpace(inv.Status))
+	if norm != "draft" && norm != "revised" {
+		return nil, apperrors.NewConflict(fmt.Sprintf("Faktur pembelian berstatus %s tidak dapat dikirim untuk approval", inv.Status))
+	}
+
+	requiresApproval := false
+	if uc.approvalUC != nil {
+		amt := inv.BaseTotal
+		if amt <= 0 {
+			amt = inv.TotalAmount
+		}
+		res, err := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
+			DocumentType:   purchaseInvoiceDocumentType,
+			DocumentID:     inv.ID,
+			DocumentNumber: inv.InvoiceNumber,
+			Amount:         amt,
+			RequesterName:  inv.CreatedByEmail,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if res != nil && res.RequiresApproval {
+			requiresApproval = true
+		}
+	}
+
+	if requiresApproval {
+		inv.Status = "pending_approval"
+		if err := uc.repo.UpdatePurchaseInvoice(ctx, inv); err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to update purchase invoice status")
+		}
+		return ToPurchaseInvoiceResponse(inv, uc.poNumberFor(ctx, inv.PurchaseOrderID)), nil
+	}
+
+	if err := uc.FinalizePurchaseInvoiceApproved(ctx, inv.ID); err != nil {
+		return nil, err
+	}
+	updated, err := uc.repo.GetPurchaseInvoiceByID(ctx, inv.ID)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get purchase invoice")
+	}
+	return ToPurchaseInvoiceResponse(updated, uc.poNumberFor(ctx, updated.PurchaseOrderID)), nil
+}
+
+func (uc *procurementUseCase) ApprovePurchaseInvoice(ctx context.Context, id uuid.UUID, dto ApprovalActionDTO) (*PurchaseInvoiceResponseDTO, error) {
+	inv, err := uc.repo.GetPurchaseInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get purchase invoice")
+	}
+	if inv == nil {
+		return nil, apperrors.NewNotFound("Purchase invoice not found")
+	}
+	if err := sod.ForbidSelfApproval(ctx, inv.CreatedByEmail); err != nil {
+		return nil, err
+	}
+	if strings.ToLower(strings.TrimSpace(inv.Status)) != "pending_approval" {
+		return nil, apperrors.NewConflict("Faktur pembelian ini tidak sedang menunggu approval")
+	}
+
+	if uc.approvalUC != nil {
+		activeReq, err := uc.approvalUC.GetActiveRequestForDocument(ctx, purchaseInvoiceDocumentType, inv.ID)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to check approval status")
+		}
+		if activeReq != nil && activeReq.Status == "pending" {
+			if _, err := uc.approvalUC.ApproveStep(ctx, activeReq.ID, approvalApp.ActOnStepDTO{
+				ActorName: dto.ActorName, ActorRole: dto.ActorRole, Comments: dto.Comments,
+			}); err != nil {
+				return nil, err
+			}
+			updated, err := uc.repo.GetPurchaseInvoiceByID(ctx, id)
+			if err != nil {
+				return nil, apperrors.NewInternal(err, "Failed to get purchase invoice")
+			}
+			return ToPurchaseInvoiceResponse(updated, uc.poNumberFor(ctx, updated.PurchaseOrderID)), nil
+		}
+	}
+
+	if err := uc.FinalizePurchaseInvoiceApproved(ctx, id); err != nil {
+		return nil, err
+	}
+	updated, err := uc.repo.GetPurchaseInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get purchase invoice")
+	}
+	return ToPurchaseInvoiceResponse(updated, uc.poNumberFor(ctx, updated.PurchaseOrderID)), nil
+}
+
+func (uc *procurementUseCase) RejectPurchaseInvoice(ctx context.Context, id uuid.UUID, dto ApprovalActionDTO) (*PurchaseInvoiceResponseDTO, error) {
+	inv, err := uc.repo.GetPurchaseInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get purchase invoice")
+	}
+	if inv == nil {
+		return nil, apperrors.NewNotFound("Purchase invoice not found")
+	}
+	if strings.ToLower(strings.TrimSpace(inv.Status)) != "pending_approval" {
+		return nil, apperrors.NewConflict("Faktur pembelian ini tidak sedang menunggu approval")
+	}
+
+	if uc.approvalUC != nil {
+		activeReq, err := uc.approvalUC.GetActiveRequestForDocument(ctx, purchaseInvoiceDocumentType, inv.ID)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to check approval status")
+		}
+		if activeReq != nil && activeReq.Status == "pending" {
+			if _, err := uc.approvalUC.RejectStep(ctx, activeReq.ID, approvalApp.ActOnStepDTO{
+				ActorName: dto.ActorName, ActorRole: dto.ActorRole, Comments: dto.Comments,
+			}); err != nil {
+				return nil, err
+			}
+			updated, err := uc.repo.GetPurchaseInvoiceByID(ctx, id)
+			if err != nil {
+				return nil, apperrors.NewInternal(err, "Failed to get purchase invoice")
+			}
+			return ToPurchaseInvoiceResponse(updated, uc.poNumberFor(ctx, updated.PurchaseOrderID)), nil
+		}
+	}
+
+	if err := uc.FinalizePurchaseInvoiceRejected(ctx, id, dto.Comments); err != nil {
+		return nil, err
+	}
+	updated, err := uc.repo.GetPurchaseInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get purchase invoice")
+	}
+	return ToPurchaseInvoiceResponse(updated, uc.poNumberFor(ctx, updated.PurchaseOrderID)), nil
+}
+
+func (uc *procurementUseCase) FinalizePurchaseInvoiceApproved(ctx context.Context, id uuid.UUID) error {
+	inv, err := uc.repo.GetPurchaseInvoiceByID(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to get purchase invoice")
+	}
+	if inv == nil {
+		return apperrors.NewNotFound("Purchase invoice not found")
+	}
+	norm := strings.ToLower(strings.TrimSpace(inv.Status))
+	if norm == "approved" || norm == "paid" || norm == "partial" || norm == "unpaid" {
+		return nil
+	}
+	if norm != "pending_approval" && norm != "draft" && norm != "revised" {
+		return nil
+	}
+	if pg, ok := uc.ledger.(financeApp.PeriodGuard); ok {
+		if err := pg.EnsureOpen(ctx, inv.InvoiceDate); err != nil {
+			return err
+		}
+	}
+	inv.Status = "approved"
+	if err := uc.repo.UpdatePurchaseInvoice(ctx, inv); err != nil {
+		return apperrors.NewInternal(err, "Failed to approve purchase invoice")
+	}
+	uc.postPurchaseInvoiceAccounting(ctx, inv)
+	return nil
+}
+
+func (uc *procurementUseCase) FinalizePurchaseInvoiceRejected(ctx context.Context, id uuid.UUID, reason string) error {
+	inv, err := uc.repo.GetPurchaseInvoiceByID(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to get purchase invoice")
+	}
+	if inv == nil {
+		return apperrors.NewNotFound("Purchase invoice not found")
+	}
+	if strings.ToLower(strings.TrimSpace(inv.Status)) != "pending_approval" {
+		return nil
+	}
+	inv.Status = "rejected"
+	if strings.TrimSpace(reason) != "" {
+		inv.RejectionReason = strings.TrimSpace(reason)
+	}
+	if err := uc.repo.UpdatePurchaseInvoice(ctx, inv); err != nil {
+		return apperrors.NewInternal(err, "Failed to reject purchase invoice")
+	}
+	return nil
 }
 
 func (uc *procurementUseCase) poNumberFor(ctx context.Context, poID *uuid.UUID) string {
@@ -1817,6 +2095,10 @@ func (uc *procurementUseCase) RecordInvoicePayment(ctx context.Context, id uuid.
 	}
 	if inv == nil {
 		return nil, apperrors.NewNotFound("Purchase invoice not found")
+	}
+	switch strings.ToLower(strings.TrimSpace(inv.Status)) {
+	case "draft", "revised", "pending_approval", "rejected", "cancelled":
+		return nil, apperrors.NewConflict(fmt.Sprintf("Faktur pembelian berstatus %s belum disetujui sehingga tidak dapat dibayar", inv.Status))
 	}
 	remaining := math.Round((inv.TotalAmount-inv.CreditedAmount-inv.PaidAmount)*100) / 100
 	if dto.Amount > remaining+0.005 {

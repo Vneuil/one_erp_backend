@@ -107,6 +107,30 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 		return application.NewCustomerPOApprovalCallback(uc)
 	})
 
+	approvalApp.RegisterDocumentType(approvalApp.DocumentTypeDescriptor{
+		Code:                application.SalesInvoiceDocumentType,
+		Module:              "sales",
+		Label:               "Faktur Penjualan (Sales Invoice)",
+		ShortCode:           "INV",
+		RequiresAmountRange: true,
+		BadgeTone:           "emerald",
+		DetailRoute:         "/sales/invoices?id={id}",
+	})
+
+	approvalApp.RegisterCallbackFactory(application.SalesInvoiceDocumentType, func(tenantDB *gorm.DB) approvalApp.DocumentStatusCallback {
+		repo := infrastructure.NewSalesRepository(tenantDB)
+		approvalRepo := approvalInfra.NewApprovalRepository(tenantDB)
+		ledger := financeApp.NewLedgerPoster(financeInfra.NewFinanceRepository(tenantDB))
+		uc := application.NewSalesUseCase(
+			repo,
+			currencyApp.NewCurrencyUseCase(currencyInfra.NewCurrencyRepository(tenantDB)),
+			inventoryApp.NewInventoryUseCase(inventoryInfra.NewInventoryRepository(tenantDB), productInfra.NewProductRepository(tenantDB)),
+			approvalApp.NewApprovalUseCase(approvalRepo),
+			application.WithLedger(ledger),
+		)
+		return application.NewSalesInvoiceApprovalCallback(uc)
+	})
+
 	handler := http.NewHandler(store)
 	handler.RegisterRoutes(router, jwtSecret, manager)
 

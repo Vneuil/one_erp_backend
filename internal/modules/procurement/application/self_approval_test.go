@@ -55,7 +55,7 @@ func (f *fakePORepo) GetPurchaseOrderByID(context.Context, uuid.UUID) (*domain.P
 }
 
 func TestCannotApproveOwnPurchaseOrder(t *testing.T) {
-	po := &domain.PurchaseOrder{Status: "draft", CreatedByEmail: "ani@x.com"}
+	po := &domain.PurchaseOrder{Status: "pending_approval", CreatedByEmail: "ani@x.com"}
 	po.ID = uuid.New()
 	uc := NewProcurementUseCase(&fakePORepo{po: po}, nil, nil, nil)
 
@@ -63,7 +63,7 @@ func TestCannotApproveOwnPurchaseOrder(t *testing.T) {
 	if _, err := uc.ApprovePurchaseOrder(own, po.ID, ApprovalActionDTO{}); err == nil {
 		t.Fatal("creator must not approve their own purchase order")
 	}
-	if po.Status != "draft" {
+	if po.Status != "pending_approval" {
 		t.Fatalf("blocked approval changed status to %q", po.Status)
 	}
 }

@@ -461,6 +461,8 @@ type CreatePurchaseInvoiceDTO struct {
 	ExchangeRate      float64 `json:"exchangeRate,omitempty"`
 }
 
+type UpdatePurchaseInvoiceDTO = CreatePurchaseInvoiceDTO
+
 type RecordInvoicePaymentDTO struct {
 	Amount            float64    `json:"amount"`
 	CashBankAccountID *uuid.UUID `json:"cashBankAccountId,omitempty"`
@@ -524,6 +526,8 @@ type PurchaseInvoiceResponseDTO struct {
 	CreditedAmount      float64    `json:"creditedAmount"`
 	Outstanding         float64    `json:"outstanding"`
 	Status              string     `json:"status"`
+	CreatedByEmail      string     `json:"createdByEmail,omitempty"`
+	RejectionReason     string     `json:"rejectionReason,omitempty"`
 	CreatedAt           time.Time  `json:"createdAt"`
 }
 
@@ -555,7 +559,7 @@ func ToPurchaseInvoiceResponse(inv *domain.PurchaseInvoice, poNumber string) *Pu
 		Subtotal: inv.Subtotal, DiscountAmount: inv.DiscountAmount, AdditionalCost: inv.AdditionalCost, RoundingAmount: inv.RoundingAmount,
 		TaxBase: inv.TaxBase, DPPOtherValue: inv.DPPOtherValue, VATRate: inv.VATRate, VATOtherValueBase: inv.VATOtherValueBase,
 		VATAmount: inv.VATAmount, VATCreditable: inv.VATCreditable,
-		Status: inv.Status, CreatedAt: inv.CreatedAt,
+		Status: inv.Status, CreatedByEmail: inv.CreatedByEmail, RejectionReason: inv.RejectionReason, CreatedAt: inv.CreatedAt,
 	}
 }
 

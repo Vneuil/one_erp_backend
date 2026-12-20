@@ -56,3 +56,27 @@ func (c *purchaseRequestApprovalCallback) OnRejected(ctx context.Context, docume
 }
 
 const PurchaseRequestDocumentType = purchaseRequestDocumentType
+
+// purchaseInvoiceApprovalCallback implements DocumentStatusCallback (plus
+// RejectWithReasonCallback) for "purchase_invoice".
+type purchaseInvoiceApprovalCallback struct {
+	uc ProcurementUseCase
+}
+
+func NewPurchaseInvoiceApprovalCallback(uc ProcurementUseCase) approvalApp.DocumentStatusCallback {
+	return &purchaseInvoiceApprovalCallback{uc: uc}
+}
+
+func (c *purchaseInvoiceApprovalCallback) OnApproved(ctx context.Context, documentID uuid.UUID) error {
+	return c.uc.FinalizePurchaseInvoiceApproved(ctx, documentID)
+}
+
+func (c *purchaseInvoiceApprovalCallback) OnRejected(ctx context.Context, documentID uuid.UUID) error {
+	return c.uc.FinalizePurchaseInvoiceRejected(ctx, documentID, "")
+}
+
+func (c *purchaseInvoiceApprovalCallback) OnRejectedWithReason(ctx context.Context, documentID uuid.UUID, reason string, _ string) error {
+	return c.uc.FinalizePurchaseInvoiceRejected(ctx, documentID, reason)
+}
+
+const PurchaseInvoiceDocumentType = purchaseInvoiceDocumentType

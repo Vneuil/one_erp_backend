@@ -205,6 +205,17 @@ func TestUSDInvoiceSettlementWithFXGainLossAndCancellation(t *testing.T) {
 	if inv.BaseTotal != 158_000_000 || inv.Currency != "USD" {
 		t.Fatalf("unexpected USD invoice: %+v", inv)
 	}
+	if inv.Status != "draft" {
+		t.Fatalf("expected newly created invoice in draft, got %q", inv.Status)
+	}
+	// Submit without workflow -> auto-approved & posts GL/AR.
+	inv, err = uc.SubmitInvoice(ctx, inv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inv.Status != "approved" {
+		t.Fatalf("expected submitted invoice approved, got %q", inv.Status)
+	}
 
 	// Partial settlement 1: USD 6,000 @ 16,000 -> Bank IDR 96,000,000 vs AR 94,800,000 -> FX Gain 1,200,000
 	inv1, err := uc.RecordInvoicePayment(ctx, inv.ID, RecordSalesPaymentDTO{

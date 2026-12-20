@@ -52,7 +52,7 @@ func (uc *salesUseCase) SetBillingSchedule(ctx context.Context, orderID uuid.UUI
 	if order == nil {
 		return nil, apperrors.NewNotFound("Sales order not found")
 	}
-	if order.Status == "rejected" || order.Status == "cancelled" {
+	if isUnapprovedOrderStatus(order.Status) {
 		return nil, apperrors.NewConflict("A " + order.Status + " order cannot be billed")
 	}
 	if len(in) == 0 || len(in) > maxBillingTerms {
@@ -140,7 +140,7 @@ func (uc *salesUseCase) InvoiceBillingTerm(ctx context.Context, termID uuid.UUID
 	if order == nil {
 		return nil, apperrors.NewNotFound("Sales order not found")
 	}
-	if order.Status == "pending_approval" || order.Status == "rejected" || order.Status == "cancelled" {
+	if isUnapprovedOrderStatus(order.Status) {
 		return nil, apperrors.NewConflict("An order that is " + order.Status + " cannot be billed")
 	}
 	all, err := uc.repo.ListBillingTerms(ctx, term.SalesOrderID)

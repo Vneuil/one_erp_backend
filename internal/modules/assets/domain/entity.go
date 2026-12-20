@@ -25,6 +25,7 @@ const (
 	ResidualBasisZeroValue           = "zero_value"
 
 	ReassessmentStatusDraft           = "draft"
+	ReassessmentStatusRevised         = "revised"
 	ReassessmentStatusPendingApproval = "pending_approval"
 	ReassessmentStatusApproved        = "approved"
 	ReassessmentStatusRejected        = "rejected"

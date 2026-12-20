@@ -276,6 +276,10 @@ func (uc *qcUseCase) UpdateMagnetTrapMonthlyVerification(ctx context.Context, id
 	if strings.TrimSpace(dto.Notes) != "" {
 		v.Notes = strings.TrimSpace(dto.Notes)
 	}
+	if strings.EqualFold(v.ApprovalStatus, "rejected") {
+		v.ApprovalStatus = "revised"
+		v.RejectionReason = ""
+	}
 
 	if err := uc.repo.UpdateMagnetTrapMonthlyVerification(ctx, v); err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal memperbarui rekap verifikasi bulanan")
@@ -313,6 +317,9 @@ func (uc *qcUseCase) SubmitMagnetTrapMonthlyVerification(ctx context.Context, id
 	}
 	if v.ApprovalStatus == "approved" || v.IsPosted() {
 		return nil, apperrors.NewConflict("Rekap verifikasi bulanan sudah terverifikasi")
+	}
+	if v.ApprovalStatus != "draft" && v.ApprovalStatus != "revised" && v.ApprovalStatus != "" {
+		return nil, apperrors.NewConflict(fmt.Sprintf("Rekap bulanan berstatus %s harus direvisi terlebih dahulu sebelum diajukan ulang", v.ApprovalStatus))
 	}
 
 	logs, err := uc.repo.ListMagnetTrapLogs(ctx, v.CheckMonth, v.Room, v.MachineNo)

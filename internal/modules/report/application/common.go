@@ -84,4 +84,4 @@ func sortedKeys[V any](m map[string]V) []string {
 }
 
 // notCountedOrder lists sales-order statuses that are not revenue yet or any more.
-var notCountedOrder = []string{"cancelled", "rejected", "pending_approval", "draft"}
+var notCountedOrder = []string{"cancelled", "rejected", "pending_approval", "draft", "revised"}

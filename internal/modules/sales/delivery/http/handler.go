@@ -410,6 +410,82 @@ func (h *Handler) GetInvoiceByID(c *fiber.Ctx) error {
 	return response.OK(c, "Invoice retrieved successfully", inv)
 }
 
+func (h *Handler) UpdateInvoice(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid invoice ID format")
+	}
+	var dto application.UpdateInvoiceDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.ParseBodyError(err)
+	}
+	inv, err := uc.UpdateInvoice(h.ctx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Invoice updated successfully", inv)
+}
+
+func (h *Handler) SubmitInvoice(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid invoice ID format")
+	}
+	inv, err := uc.SubmitInvoice(h.ctx(c), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Invoice submitted for approval", inv)
+}
+
+func (h *Handler) ApproveInvoice(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid invoice ID format")
+	}
+	var body struct {
+		Comments string `json:"comments"`
+	}
+	_ = c.BodyParser(&body)
+	inv, err := uc.ApproveInvoice(h.ctx(c), id, actorFromRequest(c, body.Comments))
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Invoice approved", inv)
+}
+
+func (h *Handler) RejectInvoice(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid invoice ID format")
+	}
+	var body struct {
+		Comments string `json:"comments"`
+	}
+	_ = c.BodyParser(&body)
+	inv, err := uc.RejectInvoice(h.ctx(c), id, actorFromRequest(c, body.Comments))
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Invoice rejected", inv)
+}
+
 func (h *Handler) RecordInvoicePayment(c *fiber.Ctx) error {
 	uc, err := h.resolve(c)
 	if err != nil {

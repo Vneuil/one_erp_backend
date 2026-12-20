@@ -485,6 +485,8 @@ type CreateInvoiceDTO struct {
 	Notes           string     `json:"notes,omitempty"`
 }
 
+type UpdateInvoiceDTO = CreateInvoiceDTO
+
 type RecordSalesPaymentDTO struct {
 	Amount            float64    `json:"amount"`
 	CashBankAccountID *uuid.UUID `json:"cashBankAccountId,omitempty"`
@@ -545,6 +547,8 @@ type InvoiceResponseDTO struct {
 	CreditedAmount    float64    `json:"creditedAmount"`
 	Outstanding       float64    `json:"outstanding"`
 	Status            string     `json:"status"`
+	CreatedByEmail    string     `json:"createdByEmail,omitempty"`
+	RejectionReason   string     `json:"rejectionReason,omitempty"`
 	SalesOrderID      *uuid.UUID `json:"salesOrderId,omitempty"`
 	BankAccountID     *uuid.UUID `json:"bankAccountId,omitempty"`
 	ShippingCourier   string     `json:"shippingCourier,omitempty"`
@@ -576,7 +580,8 @@ func ToInvoiceResponse(inv *domain.Invoice) *InvoiceResponseDTO {
 		Subtotal: inv.Subtotal, DiscountAmount: inv.DiscountAmount, AdditionalCost: inv.AdditionalCost, RoundingAmount: inv.RoundingAmount,
 		TaxBase: inv.TaxBase, DPPOtherValue: inv.DPPOtherValue, VATRate: inv.VATRate, VATOtherValueBase: inv.VATOtherValueBase, VATAmount: inv.VATAmount,
 		PaidAmount: inv.PaidAmount, CreditedAmount: inv.CreditedAmount, Outstanding: inv.TotalAmount - inv.CreditedAmount - inv.PaidAmount,
-		Status: inv.Status, SalesOrderID: inv.SalesOrderID, BankAccountID: inv.BankAccountID, ShippingCourier: inv.ShippingCourier, Notes: inv.Notes, CreatedAt: inv.CreatedAt,
+		Status: inv.Status, CreatedByEmail: inv.CreatedByEmail, RejectionReason: inv.RejectionReason,
+		SalesOrderID: inv.SalesOrderID, BankAccountID: inv.BankAccountID, ShippingCourier: inv.ShippingCourier, Notes: inv.Notes, CreatedAt: inv.CreatedAt,
 	}
 }
 

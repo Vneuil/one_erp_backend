@@ -108,6 +108,16 @@ func RoleIDFrom(ctx context.Context) *uuid.UUID {
 	return &id
 }
 
+// IsOwner reports whether any of the caller's effective roles is strictly "owner".
+func IsOwner(ctx context.Context) bool {
+	for _, r := range RolesFrom(ctx) {
+		if strings.EqualFold(strings.TrimSpace(r), "owner") {
+			return true
+		}
+	}
+	return false
+}
+
 // IsAdminOrOwner reports whether any of the caller's effective roles grants
 // administrative/owner override privileges (admin, superadmin, super_admin, owner).
 func IsAdminOrOwner(ctx context.Context) bool {

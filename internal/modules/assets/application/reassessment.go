@@ -231,8 +231,8 @@ func (uc *assetsUseCase) CreateReassessment(ctx context.Context, assetID uuid.UU
 		return nil, apperrors.NewInternal(err, "Failed to check existing reassessments")
 	}
 	for _, ex := range existing {
-		if ex.Status == domain.ReassessmentStatusDraft || ex.Status == domain.ReassessmentStatusPendingApproval {
-			return nil, apperrors.NewConflict("Masih ada pengajuan reassessment yang berstatus draft atau menunggu approval untuk buku ini (" + ex.ReassessmentNumber + ")")
+		if ex.Status == domain.ReassessmentStatusDraft || ex.Status == domain.ReassessmentStatusRevised || ex.Status == domain.ReassessmentStatusPendingApproval {
+			return nil, apperrors.NewConflict("Masih ada pengajuan reassessment yang berstatus draft, revised, atau menunggu approval untuk buku ini (" + ex.ReassessmentNumber + ")")
 		}
 	}
 
@@ -297,8 +297,8 @@ func (uc *assetsUseCase) UpdateReassessment(ctx context.Context, reassessmentID 
 	if re == nil {
 		return nil, apperrors.NewNotFound("Asset reassessment not found")
 	}
-	if re.Status != domain.ReassessmentStatusDraft {
-		return nil, apperrors.NewBadRequest("Hanya draft reassessment yang dapat diedit")
+	if re.Status != domain.ReassessmentStatusDraft && re.Status != domain.ReassessmentStatusRejected && re.Status != domain.ReassessmentStatusRevised {
+		return nil, apperrors.NewBadRequest("Hanya draft, rejected, atau revised reassessment yang dapat diedit")
 	}
 
 	dto.BookType = re.BookType
@@ -308,6 +308,13 @@ func (uc *assetsUseCase) UpdateReassessment(ctx context.Context, reassessmentID 
 	}
 
 	before := *re
+	if re.Status == domain.ReassessmentStatusRejected {
+		re.Status = domain.ReassessmentStatusRevised
+		re.RejectionReason = ""
+		re.ApprovedByName = ""
+		re.ApprovedAt = nil
+		re.ApprovalRequestID = nil
+	}
 	re.EffectiveDate = sim.EffectiveDate
 	re.NewResidualValue = sim.NewResidualValue
 	re.NewResidualValueBasis = newBasis
@@ -342,8 +349,8 @@ func (uc *assetsUseCase) SubmitReassessment(ctx context.Context, reassessmentID 
 	if re == nil {
 		return nil, apperrors.NewNotFound("Asset reassessment not found")
 	}
-	if re.Status != domain.ReassessmentStatusDraft {
-		return nil, apperrors.NewBadRequest("Only draft reassessments can be submitted")
+	if re.Status != domain.ReassessmentStatusDraft && re.Status != domain.ReassessmentStatusRevised {
+		return nil, apperrors.NewBadRequest("Only draft or revised reassessments can be submitted")
 	}
 	a, err := uc.repo.GetAssetByID(ctx, re.AssetID)
 	if err != nil || a == nil {
@@ -435,7 +442,7 @@ func (uc *assetsUseCase) FinalizeReassessmentApproved(ctx context.Context, reass
 		if re.Status == domain.ReassessmentStatusApproved {
 			return nil
 		}
-		if re.Status != domain.ReassessmentStatusDraft && re.Status != domain.ReassessmentStatusPendingApproval {
+		if re.Status != domain.ReassessmentStatusDraft && re.Status != domain.ReassessmentStatusRevised && re.Status != domain.ReassessmentStatusPendingApproval {
 			return apperrors.NewBadRequest("Reassessment cannot be approved from status: " + re.Status)
 		}
 

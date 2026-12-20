@@ -21,6 +21,10 @@ func (f *fakePOApprovalUC) SubmitDocument(_ context.Context, dto approvalApp.Sub
 	return &approvalApp.SubmitResultDTO{RequiresApproval: f.requiresApproval}, nil
 }
 
+func (f *fakePOApprovalUC) GetActiveRequestForDocument(_ context.Context, _ string, _ uuid.UUID) (*approvalApp.RequestResponseDTO, error) {
+	return nil, nil
+}
+
 func TestPurchaseOrderDraftEditAndSubmitWorkflow(t *testing.T) {
 	ctx := context.Background()
 	poRepo := newFakePORepo()
@@ -91,6 +95,51 @@ func TestPurchaseOrderDraftEditAndSubmitWorkflow(t *testing.T) {
 		},
 	}); err == nil {
 		t.Fatal("expected error when updating PO in pending_approval status, got nil")
+	}
+
+	// 4b. Reject -> cannot resubmit directly -> edit & save moves to revised -> edit again stays revised -> resubmit to pending_approval.
+	if err := uc.FinalizePurchaseOrderRejected(ctx, created.ID); err != nil {
+		t.Fatalf("FinalizePurchaseOrderRejected failed: %v", err)
+	}
+	if _, err := uc.SubmitPurchaseOrder(ctx, created.ID); err == nil {
+		t.Fatal("expected error when submitting rejected PO before revising")
+	}
+	revised, err := uc.UpdatePurchaseOrder(ctx, created.ID, UpdatePurchaseOrderDTO{
+		SupplierID:   supID,
+		SupplierName: "PT Vendor Uji",
+		Lines: []PurchaseOrderLineDTO{
+			{ProductID: prodID, Quantity: 20, UnitPrice: 11000},
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpdatePurchaseOrder on rejected PO failed: %v", err)
+	}
+	if revised.Status != "revised" {
+		t.Fatalf("expected status 'revised' after editing rejected PO, got %q", revised.Status)
+	}
+	revisedAgain, err := uc.UpdatePurchaseOrder(ctx, created.ID, UpdatePurchaseOrderDTO{
+		SupplierID:   supID,
+		SupplierName: "PT Vendor Uji",
+		Lines: []PurchaseOrderLineDTO{
+			{ProductID: prodID, Quantity: 22, UnitPrice: 11000},
+		},
+	})
+	if err != nil || revisedAgain.Status != "revised" {
+		t.Fatalf("expected editing revised PO to keep status 'revised', got status=%v err=%v", revisedAgain, err)
+	}
+	resubmitted, err := uc.SubmitPurchaseOrder(ctx, created.ID)
+	if err != nil || resubmitted.Status != "pending_approval" {
+		t.Fatalf("expected resubmitted PO in pending_approval, got %v err=%v", resubmitted, err)
+	}
+	if err := uc.FinalizePurchaseOrderApproved(ctx, created.ID); err != nil {
+		t.Fatalf("FinalizePurchaseOrderApproved failed: %v", err)
+	}
+	if _, err := uc.UpdatePurchaseOrder(ctx, created.ID, UpdatePurchaseOrderDTO{
+		SupplierID:   supID,
+		SupplierName: "PT Vendor Uji",
+		Lines:        []PurchaseOrderLineDTO{{ProductID: prodID, Quantity: 1, UnitPrice: 1000}},
+	}); err == nil {
+		t.Fatal("expected error when editing approved PO")
 	}
 
 	// 5. Creating a second PO and submitting when RequiresApproval is false transitions draft -> approved.

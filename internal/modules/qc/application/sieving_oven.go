@@ -654,6 +654,10 @@ func (uc *qcUseCase) UpdateMagnetTrapLog(ctx context.Context, id uuid.UUID, dto 
 	if dto.Notes != "" {
 		item.Notes = dto.Notes
 	}
+	if strings.EqualFold(item.ApprovalStatus, "rejected") {
+		item.ApprovalStatus = "revised"
+		item.RejectionReason = ""
+	}
 
 	if err := uc.repo.UpdateMagnetTrapLog(ctx, item); err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal memperbarui catatan magnet trap")
@@ -687,6 +691,9 @@ func (uc *qcUseCase) SubmitMagnetTrapLog(ctx context.Context, id uuid.UUID) (*Ma
 	}
 	if item.ApprovalStatus == "approved" || item.IsPosted() {
 		return nil, apperrors.NewConflict("Dokumen sudah selesai dimonitor/disetujui")
+	}
+	if item.ApprovalStatus != "draft" && item.ApprovalStatus != "revised" && item.ApprovalStatus != "" {
+		return nil, apperrors.NewConflict(fmt.Sprintf("Dokumen dengan status %s harus direvisi terlebih dahulu sebelum diajukan ulang", item.ApprovalStatus))
 	}
 	if locked, lockErr := uc.repo.HasApprovedMonthlyVerificationForPeriod(ctx, item.CheckMonth, item.Room); lockErr == nil && locked && !doclock.CanOverrideFinal(ctx) {
 		return nil, apperrors.NewConflict(fmt.Sprintf("Periode bulan %s untuk ruangan %s sudah diverifikasi bulanan dan dikunci", item.CheckMonth, item.Room))

@@ -599,6 +599,82 @@ func (h *Handler) GetPurchaseInvoiceByID(c *fiber.Ctx) error {
 	return response.OK(c, "Purchase invoice retrieved successfully", inv)
 }
 
+func (h *Handler) UpdatePurchaseInvoice(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.UpdatePurchaseInvoiceDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	inv, err := uc.UpdatePurchaseInvoice(h.ctx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Purchase invoice updated successfully", inv)
+}
+
+func (h *Handler) SubmitPurchaseInvoice(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	inv, err := uc.SubmitPurchaseInvoice(h.ctx(c), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Purchase invoice submitted for approval", inv)
+}
+
+func (h *Handler) ApprovePurchaseInvoice(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var body struct {
+		Comments string `json:"comments"`
+	}
+	_ = c.BodyParser(&body)
+	inv, err := uc.ApprovePurchaseInvoice(h.ctx(c), id, actorFromRequest(c, body.Comments))
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Purchase invoice approved", inv)
+}
+
+func (h *Handler) RejectPurchaseInvoice(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var body struct {
+		Comments string `json:"comments"`
+	}
+	_ = c.BodyParser(&body)
+	inv, err := uc.RejectPurchaseInvoice(h.ctx(c), id, actorFromRequest(c, body.Comments))
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Purchase invoice rejected", inv)
+}
+
 func (h *Handler) ListPurchaseInvoices(c *fiber.Ctx) error {
 	uc, err := h.resolve(c)
 	if err != nil {

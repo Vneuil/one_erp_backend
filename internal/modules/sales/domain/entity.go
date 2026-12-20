@@ -228,7 +228,9 @@ type Invoice struct {
 	Currency       string  `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
 	ExchangeRate   float64 `gorm:"type:decimal(18,6);default:1" json:"exchangeRate"`
 	BaseTotal      float64 `gorm:"type:decimal(18,2);default:0" json:"baseTotal"`
-	Status         string  `gorm:"type:varchar(50);default:'pending'" json:"status"`
+	Status          string     `gorm:"type:varchar(50);default:'draft'" json:"status"`
+	CreatedByEmail  string     `gorm:"type:varchar(150)" json:"createdByEmail,omitempty"`
+	RejectionReason string     `gorm:"type:text" json:"rejectionReason,omitempty"`
 	// SalesOrderID optionally links this invoice back to the Sales Order it
 	// was billed against. Nil for invoices that predate this field or that
 	// were never tied to a specific order - both remain fully valid.
