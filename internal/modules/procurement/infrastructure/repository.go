@@ -369,6 +369,13 @@ func (r *procurementRepository) ListDownPayments(ctx context.Context, query type
 	return items, total, err
 }
 
+func (r *procurementRepository) ListDownPaymentsByOrder(ctx context.Context, poID uuid.UUID) ([]domain.PurchaseDownPayment, error) {
+	var items []domain.PurchaseDownPayment
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.PurchaseDownPayment{}))
+	err := db.Where("purchase_order_id = ?", poID).Order("created_at asc").Find(&items).Error
+	return items, err
+}
+
 func (r *procurementRepository) UpdateDownPayment(ctx context.Context, dp *domain.PurchaseDownPayment) error {
 	return r.db.WithContext(ctx).Save(dp).Error
 }

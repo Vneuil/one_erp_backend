@@ -130,6 +130,7 @@ type CreatePurchaseOrderDTO struct {
 	RequestedBy        string     `json:"requestedBy"`
 	FreightScheme      string     `json:"freightScheme"` // franco | loco
 	FreightCost        float64    `json:"freightCost"`
+	AdditionalCost     float64    `json:"additionalCost"`
 	QualityNotes       string     `json:"qualityNotes"`
 	RequiredCertScheme string     `json:"requiredCertScheme,omitempty"`
 	// Currency is the code TotalAmount is denominated in. Empty/IDR (the
@@ -153,6 +154,7 @@ type UpdatePurchaseOrderDTO struct {
 	ExpectedDate      string                 `json:"expectedDate"`
 	FreightScheme     string                 `json:"freightScheme"`
 	FreightCost       float64                `json:"freightCost"`
+	AdditionalCost    float64                `json:"additionalCost"`
 	QualityNotes      string                 `json:"qualityNotes"`
 	Currency          string                 `json:"currency"`
 	Lines             []PurchaseOrderLineDTO `json:"lines"`
@@ -196,6 +198,7 @@ type PurchaseOrderResponseDTO struct {
 	TotalAmount       float64                        `json:"totalAmount"`
 	FreightScheme     string                         `json:"freightScheme"`
 	FreightCost       float64                        `json:"freightCost"`
+	AdditionalCost    float64                        `json:"additionalCost"`
 	QualityNotes      string                         `json:"qualityNotes,omitempty"`
 	CreatedByEmail    string                         `json:"createdByEmail,omitempty"`
 	Currency          string                         `json:"currency"`
@@ -222,7 +225,7 @@ func ToPurchaseOrderResponse(po *domain.PurchaseOrder) *PurchaseOrderResponseDTO
 		OrderDate: po.OrderDate, ExpectedDate: po.ExpectedDate, Status: po.Status, TotalAmount: po.TotalAmount,
 		PaymentTermID: po.PaymentTermID, PaymentTerm: po.PaymentTerm, TaxRateID: po.TaxRateID, VATRate: po.VATRate, VATAmount: po.VATAmount,
 		Currency: po.Currency, BaseAmount: po.BaseAmount, CreatedByEmail: po.CreatedByEmail,
-		FreightScheme: po.FreightScheme, FreightCost: po.FreightCost, QualityNotes: po.QualityNotes,
+		FreightScheme: po.FreightScheme, FreightCost: po.FreightCost, AdditionalCost: po.AdditionalCost, QualityNotes: po.QualityNotes,
 		Lines: lines, CreatedAt: po.CreatedAt,
 	}
 }
@@ -245,6 +248,7 @@ func MaskPurchaseOrderPrices(po *PurchaseOrderResponseDTO) {
 	po.BaseAmount = 0
 	po.VATAmount = 0
 	po.FreightCost = 0
+	po.AdditionalCost = 0
 	for i := range po.Lines {
 		po.Lines[i].UnitPrice = 0
 		po.Lines[i].Subtotal = 0

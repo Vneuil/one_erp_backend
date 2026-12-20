@@ -736,20 +736,30 @@ func (uc *procurementUseCase) CreatePurchaseOrder(ctx context.Context, dto Creat
 		return nil, apperrors.NewInternal(err, "Failed to generate purchase order number")
 	}
 
+	if dto.FreightCost < 0 || dto.AdditionalCost < 0 {
+		return nil, apperrors.NewBadRequest("Biaya ongkir dan biaya tambahan tidak boleh negatif")
+	}
+
+	freightScheme := strings.ToLower(strings.TrimSpace(dto.FreightScheme))
+	if freightScheme == "" {
+		freightScheme = "franco"
+	}
+	effectiveFreight := 0.0
+	if freightScheme == "loco" {
+		effectiveFreight = round2(dto.FreightCost)
+	}
+	additionalCost := round2(dto.AdditionalCost)
+	grandTotal := round2(total + effectiveFreight + additionalCost)
+
 	currency := dto.Currency
-	baseAmount := total
+	baseAmount := grandTotal
 	if uc.currencyUC != nil {
-		result, err := uc.currencyUC.Convert(ctx, total, dto.Currency, orderDate)
+		result, err := uc.currencyUC.Convert(ctx, grandTotal, dto.Currency, orderDate)
 		if err != nil {
 			return nil, err
 		}
 		currency = result.OriginalCurrency
 		baseAmount = result.BaseAmount
-	}
-
-	freightScheme := dto.FreightScheme
-	if freightScheme == "" {
-		freightScheme = "franco"
 	}
 
 	paymentTermID := dto.PaymentTermID
@@ -776,9 +786,10 @@ func (uc *procurementUseCase) CreatePurchaseOrder(ctx context.Context, dto Creat
 		ExpectedDate:      dto.ExpectedDate,
 		Status:            "draft",
 		CreatedByEmail:    actor.EmailFrom(ctx),
-		TotalAmount:       total,
+		TotalAmount:       grandTotal,
 		FreightScheme:     freightScheme,
-		FreightCost:       dto.FreightCost,
+		FreightCost:       effectiveFreight,
+		AdditionalCost:    additionalCost,
 		QualityNotes:      dto.QualityNotes,
 		Currency:          currency,
 		BaseAmount:        baseAmount,
@@ -844,8 +855,14 @@ func (uc *procurementUseCase) UpdatePurchaseOrder(ctx context.Context, id uuid.U
 	if dto.ExpectedDate != "" {
 		po.ExpectedDate = dto.ExpectedDate
 	}
+	if dto.FreightCost < 0 || dto.AdditionalCost < 0 {
+		return nil, apperrors.NewBadRequest("Biaya ongkir dan biaya tambahan tidak boleh negatif")
+	}
 	if dto.FreightScheme != "" {
-		po.FreightScheme = dto.FreightScheme
+		po.FreightScheme = strings.ToLower(strings.TrimSpace(dto.FreightScheme))
+	}
+	if strings.TrimSpace(po.FreightScheme) == "" {
+		po.FreightScheme = "franco"
 	}
 	if dto.PaymentTermID != nil {
 		po.PaymentTermID = dto.PaymentTermID
@@ -862,10 +879,25 @@ func (uc *procurementUseCase) UpdatePurchaseOrder(ctx context.Context, id uuid.U
 	if dto.VATAmount != nil {
 		po.VATAmount = *dto.VATAmount
 	}
-	po.FreightCost = dto.FreightCost
+	effectiveFreight := 0.0
+	if strings.ToLower(po.FreightScheme) == "loco" {
+		effectiveFreight = round2(dto.FreightCost)
+	}
+	additionalCost := round2(dto.AdditionalCost)
+	grandTotal := round2(total + effectiveFreight + additionalCost)
+	po.FreightCost = effectiveFreight
+	po.AdditionalCost = additionalCost
 	po.QualityNotes = dto.QualityNotes
-	po.TotalAmount = total
-	po.BaseAmount = total
+	po.TotalAmount = grandTotal
+	po.BaseAmount = grandTotal
+	if uc.currencyUC != nil && po.Currency != "" && strings.ToUpper(strings.TrimSpace(po.Currency)) != "IDR" {
+		result, cerr := uc.currencyUC.Convert(ctx, grandTotal, po.Currency, po.OrderDate)
+		if cerr != nil {
+			return nil, cerr
+		}
+		po.Currency = result.OriginalCurrency
+		po.BaseAmount = result.BaseAmount
+	}
 	po.Lines = lines
 	if po.Status == "rejected" {
 		po.Status = "revised"
@@ -2313,6 +2345,14 @@ func purchaseInvoiceStatus(total, paid float64, dueDate string) string {
 	return "unpaid"
 }
 
+func formatMoneyNum(v float64) string {
+	r := round2(v)
+	if r == math.Trunc(r) {
+		return fmt.Sprintf("%.0f", r)
+	}
+	return fmt.Sprintf("%.2f", r)
+}
+
 // Purchase down payments
 
 func (uc *procurementUseCase) CreateDownPayment(ctx context.Context, dto CreateDownPaymentDTO) (*PurchaseDownPaymentResponseDTO, error) {
@@ -2325,6 +2365,10 @@ func (uc *procurementUseCase) CreateDownPayment(ctx context.Context, dto CreateD
 	}
 	if po == nil {
 		return nil, apperrors.NewNotFound("Purchase order not found")
+	}
+	poStatus := strings.ToLower(strings.TrimSpace(po.Status))
+	if poStatus != "approved" && poStatus != "partially_received" && poStatus != "completed" {
+		return nil, apperrors.NewBadRequest("Uang muka hanya dapat dicatat untuk PO yang sudah disetujui")
 	}
 
 	paymentDate := dto.PaymentDate
@@ -2358,6 +2402,62 @@ func (uc *procurementUseCase) CreateDownPayment(ctx context.Context, dto CreateD
 		}
 	}
 	baseAmt := math.Round(dto.Amount*rate*100) / 100
+
+	existingDPs, err := uc.repo.ListDownPaymentsByOrder(ctx, po.ID)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to check existing down payments")
+	}
+	poCurr := strings.ToUpper(strings.TrimSpace(po.Currency))
+	if poCurr == "" {
+		poCurr = "IDR"
+	}
+	sameCurrency := strings.EqualFold(curr, poCurr)
+	for _, d := range existingDPs {
+		if strings.ToLower(strings.TrimSpace(d.Status)) == "voided" {
+			continue
+		}
+		dCurr := strings.ToUpper(strings.TrimSpace(d.Currency))
+		if dCurr == "" {
+			dCurr = poCurr
+		}
+		if !strings.EqualFold(dCurr, poCurr) {
+			sameCurrency = false
+			break
+		}
+	}
+	if sameCurrency {
+		var existingTotal float64
+		for _, d := range existingDPs {
+			if strings.ToLower(strings.TrimSpace(d.Status)) == "voided" {
+				continue
+			}
+			existingTotal += d.Amount
+		}
+		remaining := math.Max(round2(po.TotalAmount-existingTotal), 0)
+		if round2(existingTotal+dto.Amount) > round2(po.TotalAmount)+0.005 {
+			return nil, apperrors.NewBadRequest(fmt.Sprintf("Jumlah uang muka (%s) melebihi sisa nilai PO yang dapat dibayarkan (maksimal %s dari total PO %s).", formatMoneyNum(dto.Amount), formatMoneyNum(remaining), formatMoneyNum(po.TotalAmount)))
+		}
+	} else {
+		var existingBaseTotal float64
+		for _, d := range existingDPs {
+			if strings.ToLower(strings.TrimSpace(d.Status)) == "voided" {
+				continue
+			}
+			dBase := d.BaseAmount
+			if dBase <= 0 {
+				dBase = d.Amount
+			}
+			existingBaseTotal += dBase
+		}
+		poLimit := po.BaseAmount
+		if poLimit <= 0 {
+			poLimit = po.TotalAmount
+		}
+		remaining := math.Max(round2(poLimit-existingBaseTotal), 0)
+		if round2(existingBaseTotal+baseAmt) > round2(poLimit)+0.005 {
+			return nil, apperrors.NewBadRequest(fmt.Sprintf("Jumlah uang muka (%s IDR) melebihi sisa nilai PO yang dapat dibayarkan (maksimal %s IDR dari total PO %s IDR).", formatMoneyNum(baseAmt), formatMoneyNum(remaining), formatMoneyNum(poLimit)))
+		}
+	}
 
 	dpNo, err := docseq.Next(ctx, uc.repo, "PDP", paymentDate)
 	if err != nil {
