@@ -291,30 +291,6 @@ func (uc *procurementUseCase) ListPurchaseRequests(ctx context.Context, query ty
 	return ToPurchaseRequestResponseList(items), meta, nil
 }
 
-func (uc *procurementUseCase) transitionPurchaseRequest(ctx context.Context, id uuid.UUID, from map[string]bool, to string) (*PurchaseRequestResponseDTO, error) {
-	pr, err := uc.repo.GetPurchaseRequestByID(ctx, id)
-	if err != nil {
-		return nil, apperrors.NewInternal(err, "Failed to get purchase request")
-	}
-	if pr == nil {
-		return nil, apperrors.NewNotFound("Purchase request not found")
-	}
-	if !from[pr.Status] {
-		return nil, apperrors.NewConflict(fmt.Sprintf("Purchase request in status %s cannot transition to %s", pr.Status, to))
-	}
-	// RequestedBy is the requester's login email (set from the JWT on create).
-	if to == "approved" {
-		if err := sod.ForbidSelfApproval(ctx, pr.RequestedBy); err != nil {
-			return nil, err
-		}
-	}
-	pr.Status = to
-	if err := uc.repo.UpdatePurchaseRequest(ctx, pr); err != nil {
-		return nil, apperrors.NewInternal(err, "Failed to update purchase request")
-	}
-	return ToPurchaseRequestResponse(pr), nil
-}
-
 func (uc *procurementUseCase) UpdatePurchaseRequest(ctx context.Context, id uuid.UUID, dto UpdatePurchaseRequestDTO) (*PurchaseRequestResponseDTO, error) {
 	pr, err := uc.repo.GetPurchaseRequestByID(ctx, id)
 	if err != nil {
@@ -1109,10 +1085,6 @@ func (uc *procurementUseCase) RejectPurchaseOrder(ctx context.Context, id uuid.U
 	po.Status = "rejected"
 	if err := uc.repo.UpdatePurchaseOrder(ctx, po); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to reject purchase order")
-	}
-	return ToPurchaseOrderResponse(po), nil
-	if err != nil {
-		return nil, apperrors.NewInternal(err, "Failed to get purchase order")
 	}
 	return ToPurchaseOrderResponse(po), nil
 }
