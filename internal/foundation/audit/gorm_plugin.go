@@ -84,7 +84,14 @@ func shouldCapture(db *gorm.DB) (*Collector, string, bool) {
 }
 
 func newReadSession(db *gorm.DB) *gorm.DB {
-	return db.Session(&gorm.Session{NewDB: true, SkipHooks: true}).WithContext(WithSkip(db.Statement.Context))
+	tx := db.Session(&gorm.Session{
+		NewDB:       true,
+		SkipHooks:   true,
+		Initialized: true,
+		Context:     WithSkip(db.Statement.Context),
+	})
+	tx.Error = nil
+	return tx
 }
 
 func runAuditRead(db *gorm.DB, fn func(readDB *gorm.DB) error) (err error) {
