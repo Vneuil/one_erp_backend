@@ -3,11 +3,15 @@ package aiassistant
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/foundation/license"
+	"github.com/divinecoid/one-backend/internal/modules/rbac"
 	"github.com/divinecoid/one-backend/internal/modules/report/application"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
+	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -48,6 +52,9 @@ type tool struct {
 	InputSchema map[string]any `json:"inputSchema"`
 	Annotations map[string]any `json:"annotations"`
 	run         func(ctx context.Context, q *application.ReportQuery, args map[string]any) (any, error)
+	// exec is for tools that call the ERP REST API as the user (chat only, never MCP).
+	exec  func(ctx context.Context, env *toolEnv, args map[string]any) (any, error)
+	write bool // proposes a change instead of reading
 }
 
 func dateProps() map[string]any {
@@ -138,10 +145,25 @@ var tools = []tool{
 }
 
 func (h *Handler) MCP(c *fiber.Ctx) error {
-	if _, err := h.authenticate(c); err != nil {
+	tok, err := h.authenticate(c)
+	if err != nil {
 		return err
 	}
 	db := c.Locals(mcpDBKey).(*gorm.DB)
+
+	// The token acts with the permissions of the user who created it, evaluated
+	// now (so role changes and deactivation take effect immediately). Tokens
+	// without a resolvable owner get no access (fail closed).
+	if h.central == nil {
+		return apperrors.NewInternal(fmt.Errorf("control-plane DB unavailable"))
+	}
+	userCtx, err := rbac.ResolveActor(c.UserContext(), h.central, tok.CreatedByUserID)
+	if err != nil {
+		if errors.Is(err, rbac.ErrUserUnavailable) {
+			return apperrors.NewForbidden("Pemilik token ini tidak aktif atau tidak ditemukan. Buat token baru dari akun yang aktif.")
+		}
+		return apperrors.NewInternal(err)
+	}
 
 	var req rpcRequest
 	if err := json.Unmarshal(c.Body(), &req); err != nil || req.JSONRPC != "2.0" {
@@ -172,12 +194,12 @@ func (h *Handler) MCP(c *fiber.Ctx) error {
 			"protocolVersion": version,
 			"capabilities":    fiber.Map{"tools": fiber.Map{"listChanged": false}},
 			"serverInfo":      fiber.Map{"name": "manna-erp", "version": "1.0.0"},
-			"instructions":    "Read-only access to Manna ERP reports. Amounts are in the company's base currency.",
+			"instructions":    "Read-only access to Manna ERP reports, limited to what the token owner's role may view. Amounts are in the company's base currency.",
 		})
 	case "ping":
 		return reply(fiber.Map{})
 	case "tools/list":
-		return reply(fiber.Map{"tools": tools})
+		return reply(fiber.Map{"tools": allowedTools(userCtx)})
 	case "tools/call":
 		var p struct {
 			Name      string         `json:"name"`
@@ -192,7 +214,11 @@ func (h *Handler) MCP(c *fiber.Ctx) error {
 			}
 			ctx, cancel := context.WithTimeout(c.UserContext(), 30*time.Second)
 			defer cancel()
-			out, err := t.run(ctx, application.NewReportQuery(db), p.Arguments)
+			cl := Caller{UserID: tok.CreatedByUserID, Channel: "mcp", Source: tok.Name, IP: c.IP(), Email: actor.EmailFrom(userCtx)}
+			out, err := runToolAudited(ctx, &toolEnv{db: db, cl: cl, userCtx: userCtx}, t.Name, p.Arguments)
+			if errors.Is(err, errToolDenied) {
+				return reply(fiber.Map{"isError": true, "content": []fiber.Map{{"type": "text", "text": "Akses ditolak: pemilik token tidak memiliki izin untuk data ini."}}})
+			}
 			if err != nil {
 				return reply(fiber.Map{"isError": true, "content": []fiber.Map{{"type": "text", "text": fmt.Sprintf("Error: %v", err)}}})
 			}

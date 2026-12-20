@@ -36,6 +36,11 @@ type ActivityLog struct {
 	ChangesJSON   string     `gorm:"type:text" json:"changesJson,omitempty"`
 	ChangedCount  int        `gorm:"not null;default:0" json:"changedCount"`
 	NotifiedCount int        `gorm:"not null;default:0" json:"notifiedCount"`
+	// ViaAI is true when the change was made by the AI assistant on behalf of
+	// UserID after that user confirmed it. AIActionID links to ai_pending_actions.
+	ViaAI      bool   `gorm:"not null;default:false;index" json:"viaAi"`
+	AIActionID string `gorm:"type:varchar(40)" json:"aiActionId,omitempty"`
+	AIChannel  string `gorm:"type:varchar(20)" json:"aiChannel,omitempty"`
 }
 
 func (ActivityLog) TableName() string {

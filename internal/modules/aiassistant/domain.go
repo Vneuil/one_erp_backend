@@ -9,6 +9,23 @@ type Settings struct {
 	Provider string `gorm:"type:varchar(20);not null" json:"provider"` // openai | gemini | deepseek | claude
 	Model    string `gorm:"type:varchar(100);not null" json:"model"`
 	APIKey   string `gorm:"type:text" json:"-"`
+	// WriteEnabled lets the assistant PROPOSE create/update/delete actions
+	// (each still needs the user's explicit confirmation). Off by default.
+	WriteEnabled bool `gorm:"not null;default:false" json:"writeEnabled"`
+	// DailyTokenBudget caps the company's total LLM tokens per day (WIB). 0 = no cap.
+	DailyTokenBudget int `gorm:"not null;default:0" json:"dailyTokenBudget"`
+
+	// Telegram channel: one bot per company (its token is the company's own).
+	TelegramEnabled     bool   `gorm:"not null;default:false" json:"telegramEnabled"`
+	TelegramWrite       bool   `gorm:"not null;default:false" json:"telegramWrite"` // needs WriteEnabled too
+	TelegramToken       string `gorm:"type:text" json:"-"`                          // encrypted
+	TelegramSecret      string `gorm:"type:text" json:"-"`                          // encrypted webhook secret
+	TelegramBotUsername string `gorm:"type:varchar(100)" json:"telegramBotUsername"`
+
+	// WhatsApp channel: the platform's single shared number; the company only decides
+	// whether its staff may use it (and whether it may propose changes).
+	WhatsAppEnabled bool `gorm:"not null;default:false" json:"whatsappEnabled"`
+	WhatsAppWrite   bool `gorm:"not null;default:false" json:"whatsappWrite"` // needs WriteEnabled too
 }
 
 func (Settings) TableName() string { return "ai_settings" }

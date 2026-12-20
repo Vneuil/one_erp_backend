@@ -41,9 +41,12 @@ type InternalConfig struct {
 }
 
 type AppConfig struct {
-	Name string `env:"APP_NAME" envDefault:"one-backend"`
-	Env  string `env:"APP_ENV" envDefault:"development"`
-	Port int    `env:"APP_PORT" envDefault:"3000"`
+	// PublicAPIURL is the externally reachable base of this API (no trailing slash),
+	// used to register webhooks such as the AI assistant's Telegram bot.
+	PublicAPIURL string `env:"PUBLIC_API_BASE_URL"`
+	Name         string `env:"APP_NAME" envDefault:"one-backend"`
+	Env          string `env:"APP_ENV" envDefault:"development"`
+	Port         int    `env:"APP_PORT" envDefault:"3000"`
 	// SeedDemoData makes new tenants (and the shared chat/drive/docflow data)
 	// start with sample employees, customers, projects, orders and so on. It is
 	// off by default: a real company must start empty. Reference data the system
@@ -174,6 +177,10 @@ type WhatsAppConfig struct {
 	// internal/modules/omnichannel/delivery/http/handler.go's WhatsAppWebhook
 	// for the documented gap.
 	AppSecret string `env:"WHATSAPP_APP_SECRET"`
+
+	// DisplayNumber is the shared number's human-facing phone number (digits, with
+	// country code, e.g. 6281234567890). Used for wa.me links in the AI assistant.
+	DisplayNumber string `env:"WHATSAPP_DISPLAY_NUMBER"`
 }
 
 func (w *WhatsAppConfig) Enabled() bool {

@@ -32,6 +32,17 @@ func nonEmpty(s string) (string, error) {
 
 var llmHTTP = &http.Client{Timeout: 90 * time.Second}
 
+// providerError is a non-200 answer from the LLM provider, kept typed so the
+// handler can tell the admin what is actually wrong (bad key, bad model, quota).
+type providerError struct {
+	Status int
+	Body   string
+}
+
+func (e *providerError) Error() string {
+	return fmt.Sprintf("penyedia AI mengembalikan status %d: %s", e.Status, truncate(e.Body, 300))
+}
+
 func postJSON(ctx context.Context, url string, headers map[string]string, payload any, out any) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -52,8 +63,9 @@ func postJSON(ctx context.Context, url string, headers map[string]string, payloa
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("penyedia AI mengembalikan status %d: %s", resp.StatusCode, truncate(string(raw), 300))
+		return &providerError{Status: resp.StatusCode, Body: string(raw)}
 	}
+	recordUsage(ctx, raw)
 	return json.Unmarshal(raw, out)
 }
 

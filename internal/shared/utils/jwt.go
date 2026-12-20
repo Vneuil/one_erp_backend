@@ -29,6 +29,11 @@ type JWTClaims struct {
 	Email    string     `json:"email"`
 	Role     string     `json:"role"`
 	Type     string     `json:"type,omitempty"`
+	// Via marks a short-lived token minted server-side to run a user-confirmed
+	// AI action ("ai"); the activity log tags the resulting changes with it.
+	Via        string `json:"via,omitempty"`
+	AIActionID string `json:"aiActionId,omitempty"`
+	AIChannel  string `json:"aiChannel,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -91,4 +96,28 @@ func ParseJWT(tokenStr, secret string) (*JWTClaims, error) {
 	}
 
 	return nil, errors.New("invalid or expired token")
+}
+
+// GenerateAIActionJWT mints a short-lived token for exactly one confirmed AI
+// action, carrying the same identity as base (so every RBAC check applies as
+// that user) plus the AI markers used for auditing.
+func GenerateAIActionJWT(base *JWTClaims, actionID, channel, secret string, ttl time.Duration) (string, error) {
+	now := time.Now().UTC()
+	claims := JWTClaims{
+		UserID:     base.UserID,
+		CompanyID:  base.CompanyID,
+		TenantID:   base.TenantID,
+		Email:      base.Email,
+		Role:       base.Role,
+		Type:       TokenTypeUser,
+		Via:        "ai",
+		AIActionID: actionID,
+		AIChannel:  channel,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   base.UserID.String(),
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
+		},
+	}
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
 }

@@ -5,17 +5,27 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 )
 
-const tokenPrefix = "mcp_"
+const (
+	tokenPrefix      = "mcp_"
+	defaultTokenDays = 90
+	maxTokenDays     = 365
+)
+
+const mcpCallsPerMinute = 60
+
+var mcpLimiter limiter
 
 func hashToken(t string) string {
 	sum := sha256.Sum256([]byte(t))
@@ -32,16 +42,33 @@ func newTokenSecret(companyID uuid.UUID) (string, error) {
 	return tokenPrefix + companyID.String() + "." + base64.RawURLEncoding.EncodeToString(b), nil
 }
 
+// mcpTokenView adds who owns a token and whether it is the caller's.
+type mcpTokenView struct {
+	MCPToken
+	Mine bool `json:"mine"`
+}
+
+// ListTokens shows the caller's own tokens; admins see every token of the company
+// (each token acts with its owner's permissions, so who owns it matters).
 func (h *Handler) ListTokens(c *fiber.Ctx) error {
 	db, err := h.db(c)
 	if err != nil {
 		return err
 	}
+	me := actor.UserIDFrom(c.UserContext())
+	q := db.Order("created_at desc")
+	if !canViewAuditLog(c) {
+		q = q.Where("created_by_user_id = ?", me)
+	}
 	var items []MCPToken
-	if err := db.Order("created_at desc").Find(&items).Error; err != nil {
+	if err := q.Find(&items).Error; err != nil {
 		return err
 	}
-	return response.OK(c, "MCP tokens retrieved successfully", items)
+	out := make([]mcpTokenView, 0, len(items))
+	for _, t := range items {
+		out = append(out, mcpTokenView{MCPToken: t, Mine: t.CreatedByUserID == me})
+	}
+	return response.OK(c, "MCP tokens retrieved successfully", out)
 }
 
 func (h *Handler) CreateToken(c *fiber.Ctx) error {
@@ -54,11 +81,19 @@ func (h *Handler) CreateToken(c *fiber.Ctx) error {
 		return apperrors.NewBadRequest("No active company.")
 	}
 	var in struct {
-		Name string `json:"name"`
+		Name          string `json:"name"`
+		ExpiresInDays int    `json:"expiresInDays"`
 	}
 	if err := c.BodyParser(&in); err != nil || strings.TrimSpace(in.Name) == "" {
 		return apperrors.NewBadRequest("Nama token wajib diisi")
 	}
+	if in.ExpiresInDays <= 0 {
+		in.ExpiresInDays = defaultTokenDays
+	}
+	if in.ExpiresInDays > maxTokenDays {
+		return apperrors.NewBadRequest(fmt.Sprintf("Masa berlaku token maksimal %d hari", maxTokenDays))
+	}
+	expires := time.Now().UTC().AddDate(0, 0, in.ExpiresInDays)
 	secret, err := newTokenSecret(*claims.CompanyID)
 	if err != nil {
 		return apperrors.NewInternal(err)
@@ -68,6 +103,7 @@ func (h *Handler) CreateToken(c *fiber.Ctx) error {
 		TokenHash:       hashToken(secret),
 		Hint:            secret[len(secret)-4:],
 		CreatedByUserID: claims.UserID,
+		ExpiresAt:       &expires,
 	}
 	if err := db.WithContext(c.UserContext()).Create(&t).Error; err != nil {
 		return err
@@ -86,7 +122,11 @@ func (h *Handler) RevokeToken(c *fiber.Ctx) error {
 	if err != nil {
 		return apperrors.NewBadRequest("Invalid id")
 	}
-	res := db.Delete(&MCPToken{}, "id = ?", id)
+	q := db.Where("id = ?", id)
+	if !canViewAuditLog(c) { // admins may revoke anyone's token; others only their own
+		q = q.Where("created_by_user_id = ?", actor.UserIDFrom(c.UserContext()))
+	}
+	res := q.Delete(&MCPToken{})
 	if res.Error != nil {
 		return res.Error
 	}
@@ -124,7 +164,13 @@ func (h *Handler) authenticate(c *fiber.Ctx) (*MCPToken, error) {
 		return nil, apperrors.NewUnauthorized("Invalid MCP token")
 	}
 	now := time.Now()
-	db.Model(&MCPToken{}).Where("id = ?", t.ID).Update("last_used_at", now)
+	if t.ExpiresAt != nil && now.After(*t.ExpiresAt) {
+		return nil, apperrors.NewUnauthorized("MCP token expired. Create a new token.")
+	}
+	if !mcpLimiter.allow(t.ID.String(), mcpCallsPerMinute, time.Minute) {
+		return nil, apperrors.New(fiber.StatusTooManyRequests, "RATE_LIMITED", "Terlalu banyak permintaan MCP. Coba lagi sebentar.", nil, nil)
+	}
+	db.Model(&MCPToken{}).Where("id = ?", t.ID).Updates(map[string]any{"last_used_at": now, "last_used_ip": c.IP()})
 	c.Locals(mcpDBKey, db)
 	return &t, nil
 }

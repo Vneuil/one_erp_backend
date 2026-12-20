@@ -93,6 +93,9 @@ type WhatsAppWebhookPayload struct {
 	Entry []struct {
 		Changes []struct {
 			Value struct {
+				Metadata struct {
+					PhoneNumberID string `json:"phone_number_id"`
+				} `json:"metadata"`
 				Contacts []struct {
 					Profile struct {
 						Name string `json:"name"`
@@ -107,6 +110,13 @@ type WhatsAppWebhookPayload struct {
 					Text      struct {
 						Body string `json:"body"`
 					} `json:"text"`
+					// Interactive carries a pressed reply button (used by the AI assistant).
+					Interactive struct {
+						ButtonReply struct {
+							ID    string `json:"id"`
+							Title string `json:"title"`
+						} `json:"button_reply"`
+					} `json:"interactive"`
 				} `json:"messages"`
 			} `json:"value"`
 			Field string `json:"field"`
