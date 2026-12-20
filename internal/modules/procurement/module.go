@@ -71,7 +71,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 		ShortCode:           "PO",
 		RequiresAmountRange: true,
 		BadgeTone:           "purple",
-		DetailRoute:         "/procurement/purchase-orders",
+		DetailRoute:         "/procurement/purchase-orders?id={id}",
 	})
 	approvalApp.RegisterDocumentType(approvalApp.DocumentTypeDescriptor{
 		Code:                application.PurchaseRequestDocumentType,
@@ -80,7 +80,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 		ShortCode:           "PR",
 		RequiresAmountRange: true,
 		BadgeTone:           "blue",
-		DetailRoute:         "/procurement/purchase-requests",
+		DetailRoute:         "/procurement/purchase-requests?id={id}",
 	})
 
 	approvalApp.RegisterCallbackFactory(application.PurchaseOrderDocumentType, func(tenantDB *gorm.DB) approvalApp.DocumentStatusCallback {

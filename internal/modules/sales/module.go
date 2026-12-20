@@ -64,7 +64,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 		ShortCode:           "SO",
 		RequiresAmountRange: true,
 		BadgeTone:           "amber",
-		DetailRoute:         "/sales/sales-orders",
+		DetailRoute:         "/sales/sales-orders?id={id}",
 	})
 
 	approvalApp.RegisterCallbackFactory(application.SalesOrderDocumentType, func(tenantDB *gorm.DB) approvalApp.DocumentStatusCallback {
