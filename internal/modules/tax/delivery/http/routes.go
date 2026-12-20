@@ -13,12 +13,12 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	tax := router.Group("/tax", protected, tenantCtx)
 
 	tax.Get("/settings", h.GetSettings)
-	tax.Put("/settings", middleware.RequireRoles("admin"), h.UpdateSettings)
+	tax.Put("/settings", h.UpdateSettings)
 
 	serials := tax.Group("/serial-ranges")
 	serials.Get("/", h.ListSerialRanges)
-	serials.Post("/", middleware.RequireRoles("admin"), h.CreateSerialRange)
-	serials.Put("/:id/active", middleware.RequireRoles("admin"), h.SetSerialRangeActive)
+	serials.Post("/", h.CreateSerialRange)
+	serials.Put("/:id/active", h.SetSerialRangeActive)
 
 	invoices := tax.Group("/invoices")
 	invoices.Get("/", h.ListTaxInvoices)

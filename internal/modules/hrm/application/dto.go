@@ -11,13 +11,15 @@ import (
 )
 
 type ProvisionedAccountDTO struct {
-	UserID             uuid.UUID  `json:"userId"`
-	Email              string     `json:"email"`
-	TemporaryPassword  string     `json:"temporaryPassword,omitempty"`
-	IsNewAccount       bool       `json:"isNewAccount"`
-	RbacRoleID         *uuid.UUID `json:"rbacRoleId,omitempty"`
-	RbacRoleName       string     `json:"rbacRoleName,omitempty"`
-	RoleJobDescription string     `json:"-"`
+	UserID             uuid.UUID   `json:"userId"`
+	Email              string      `json:"email"`
+	TemporaryPassword  string      `json:"temporaryPassword,omitempty"`
+	IsNewAccount       bool        `json:"isNewAccount"`
+	RbacRoleID         *uuid.UUID  `json:"rbacRoleId,omitempty"`
+	RbacRoleIDs        []uuid.UUID `json:"rbacRoleIds,omitempty"`
+	RbacRoleName       string      `json:"rbacRoleName,omitempty"`
+	RbacRoleNames      []string    `json:"rbacRoleNames,omitempty"`
+	RoleJobDescription string      `json:"-"`
 }
 
 type CreateEmployeeDTO struct {
@@ -60,8 +62,9 @@ type CreateEmployeeDTO struct {
 	Facilities            []string `json:"facilities"`
 	Skills                []string `json:"skills"`
 	JobDescription        string     `json:"jobDescription"`
-	IsAttendanceExempt    bool       `json:"isAttendanceDeductionExempt"`
-	RbacRoleID            *uuid.UUID `json:"rbacRoleId,omitempty"`
+	IsAttendanceExempt    bool        `json:"isAttendanceDeductionExempt"`
+	RbacRoleID            *uuid.UUID  `json:"rbacRoleId,omitempty"`
+	RbacRoleIDs           []uuid.UUID `json:"rbacRoleIds,omitempty"`
 }
 
 type EmployeeResponseDTO struct {
@@ -115,7 +118,9 @@ type EmployeeResponseDTO struct {
 	JobdescAcknowledgedAt *time.Time             `json:"jobdescAcknowledgedAt,omitempty"`
 	IsAttendanceExempt    bool                   `json:"isAttendanceDeductionExempt"`
 	RbacRoleID            *uuid.UUID             `json:"rbacRoleId,omitempty"`
+	RbacRoleIDs           []uuid.UUID            `json:"rbacRoleIds,omitempty"`
 	RbacRoleName          string                 `json:"rbacRoleName,omitempty"`
+	RbacRoleNames         []string               `json:"rbacRoleNames,omitempty"`
 	AccountActive         *bool                  `json:"accountActive,omitempty"`
 	HasLoggedIn           *bool                  `json:"hasLoggedIn,omitempty"`
 	ProvisionedAccount    *ProvisionedAccountDTO `json:"provisionedAccount,omitempty"`

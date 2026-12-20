@@ -18,12 +18,11 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 	h := &Handler{manager: manager, central: central}
 	g := router.Group("/ai", middleware.Protected(jwtSecret), middleware.TenantContext(manager))
 	g.Get("/settings", h.Get)
-	g.Put("/settings", middleware.RequireRoles("admin"), h.Save)
+	g.Put("/settings", h.Save)
 	g.Post("/chat", h.Chat)
-	admin := middleware.RequireRoles("admin")
-	g.Get("/mcp-tokens", admin, h.ListTokens)
-	g.Post("/mcp-tokens", admin, h.CreateToken)
-	g.Delete("/mcp-tokens/:id", admin, h.RevokeToken)
+	g.Get("/mcp-tokens", h.ListTokens)
+	g.Post("/mcp-tokens", h.CreateToken)
+	g.Delete("/mcp-tokens/:id", h.RevokeToken)
 
 	// MCP endpoint (Streamable HTTP). Authenticated by MCP token, not JWT.
 	router.Post("/mcp", h.MCP)

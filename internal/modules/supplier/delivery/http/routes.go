@@ -17,17 +17,16 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	suppliers.Get("/", h.List)
 	suppliers.Get("/:id", h.GetByID)
 	suppliers.Put("/:id", h.Update)
-	// Deactivate/reactivate: Manager or Admin only. Staff cannot change vendor status.
-	suppliers.Patch("/:id/status", middleware.RequireRoles("admin", "manager"), h.SetStatus)
-	// Hard delete is reserved for Manager/Admin and is blocked once the vendor is referenced.
-	suppliers.Delete("/:id", middleware.RequireRoles("admin", "manager"), h.Delete)
+	// Status/delete governed dynamically by rbac.Enforce ("suppliers" module).
+	suppliers.Patch("/:id/status", h.SetStatus)
+	suppliers.Delete("/:id", h.Delete)
 
 	supplierCodes := router.Group("/supplier-codes", protected, tenantCtx)
 	supplierCodes.Get("/", h.ListCodes)
 	supplierCodes.Post("/", h.CreateCode)
 	supplierCodes.Put("/:id", h.UpdateCode)
-	supplierCodes.Patch("/:id/status", middleware.RequireRoles("admin", "manager"), h.SetCodeStatus)
-	supplierCodes.Delete("/:id", middleware.RequireRoles("admin", "manager"), h.DeleteCode)
+	supplierCodes.Patch("/:id/status", h.SetCodeStatus)
+	supplierCodes.Delete("/:id", h.DeleteCode)
 
 	// Vendor certificates. Anyone can read/register; suspend/revoke/delete are Manager/Admin only.
 	certs := router.Group("/supplier-certificates", protected, tenantCtx)
@@ -36,8 +35,8 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	certs.Put("/:id", h.UpdateCertificate)
 	certs.Post("/:id/file", h.UploadCertificateFile)
 	certs.Get("/:id/file", h.DownloadCertificateFile)
-	certs.Patch("/:id/status", middleware.RequireRoles("admin", "manager"), h.SetCertificateStatus)
-	certs.Delete("/:id", middleware.RequireRoles("admin", "manager"), h.DeleteCertificate)
+	certs.Patch("/:id/status", h.SetCertificateStatus)
+	certs.Delete("/:id", h.DeleteCertificate)
 
 	suppliers.Post("/:supplierId/certificates/:certId/file", h.UploadCertificateFile)
 	suppliers.Get("/:supplierId/certificates/:certId/file", h.DownloadCertificateFile)

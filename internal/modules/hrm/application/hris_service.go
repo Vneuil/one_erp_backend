@@ -216,7 +216,7 @@ func (s *HRISService) GetOnboardingStatus(ctx context.Context, userID uuid.UUID,
 	if jd == "" {
 		jd = fmt.Sprintf("Menjalankan tugas dan tanggung jawab sebagai %s pada divisi %s sesuai standar operasional perusahaan.", emp.Role, emp.Department)
 	}
-	requiresAck := !emp.IsJobdescAcknowledged && isEmployeeOnlyRoles(actor.RolesFrom(ctx))
+	requiresAck := !emp.IsJobdescAcknowledged && isEmployeeOnlyCtx(ctx)
 	return &OnboardingStatusDTO{
 		HasEmployeeProfile:    true,
 		EmployeeID:            &emp.ID,
@@ -232,11 +232,27 @@ func (s *HRISService) GetOnboardingStatus(ctx context.Context, userID uuid.UUID,
 	}, nil
 }
 
+func isEmployeeOnlyCtx(ctx context.Context) bool {
+	if actor.IsRBACActive(ctx) {
+		perms, ok := actor.PermissionsFrom(ctx)
+		if !ok {
+			return false
+		}
+		for _, p := range perms {
+			if p.CanView || p.CanCreate || p.CanEdit || p.CanManage || p.CanApprove {
+				return false
+			}
+		}
+		return true
+	}
+	return isEmployeeOnlyRoles(actor.RolesFrom(ctx))
+}
+
 func isEmployeeOnlyRoles(roles []string) bool {
 	hasEmployee := false
 	for _, r := range roles {
 		switch strings.ToLower(strings.TrimSpace(r)) {
-		case "admin", "superadmin", "super_admin", "owner", "manager", "hris_general", "hris_payroll", "finance", "accounting":
+		case "admin", "superadmin", "super_admin", "owner", "manager":
 			return false
 		case "employee":
 			hasEmployee = true

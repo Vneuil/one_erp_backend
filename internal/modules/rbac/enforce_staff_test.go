@@ -22,7 +22,7 @@ func TestStaffBlockedFromPayroll(t *testing.T) {
 		{"/api/v1/leaves", userDomain.RoleStaff, false},
 	}
 	for _, c := range cases {
-		if got := staffBlockedFromPath(c.path, c.role); got != c.want {
+		if got := staffBlockedFromPath(c.path, "GET", c.role); got != c.want {
 			t.Errorf("%s as %s: got %v want %v", c.path, c.role, got, c.want)
 		}
 	}

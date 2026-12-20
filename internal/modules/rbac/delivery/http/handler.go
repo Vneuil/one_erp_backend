@@ -112,6 +112,18 @@ func (h *Handler) SetRolePermissions(c *fiber.Ctx) error {
 	return response.OK(c, "Permissions saved successfully", perms)
 }
 
+func (h *Handler) GetMyPermissions(c *fiber.Ctx) error {
+	claims := middleware.CurrentUser(c)
+	if claims == nil {
+		return apperrors.NewUnauthorized("Authentication required")
+	}
+	res, err := h.uc.GetUserEffectivePermissions(c.UserContext(), claims.UserID, claims.Role)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Effective permissions retrieved successfully", res)
+}
+
 func (h *Handler) ListModules(c *fiber.Ctx) error {
 	return response.OK(c, "Modules retrieved successfully", h.uc.AvailableModules())
 }

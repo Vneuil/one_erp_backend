@@ -31,7 +31,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	// HR can open any payslip; employees reach their own through /hr-self/payslips.
 	payroll.Get("/entries/:id/payslip", h.Payslip(true))
 	payroll.Get("/policy", h.GetPolicy)
-	payroll.Put("/policy", middleware.RequireRoles("admin"), h.UpdatePolicy)
+	payroll.Put("/policy", h.UpdatePolicy)
 
 	// Sprint 3 Payroll Engine & Master Configurations
 	payroll.Get("/configs", h.GetConfigs)

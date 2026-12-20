@@ -3,7 +3,6 @@ package http
 import (
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	tenantMgr "github.com/divinecoid/one-backend/internal/foundation/tenant"
-	"github.com/divinecoid/one-backend/internal/shared/actor"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -49,8 +48,8 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	sales.Post("/customer-pos/:id/negotiate", h.NegotiateCustomerPO)
 	sales.Post("/customer-pos/:id/cancel", h.CancelCustomerPO)
 
-	// PI / CI menu: superadmin, admin and the accountants (see actor.TradeDocRoles).
-	trade := sales.Group("/trade-invoices", middleware.RequireRoles(actor.TradeDocRoles...))
+	// PI / CI menu: governed dynamically by rbac.Enforce ("trade-invoices" module).
+	trade := sales.Group("/trade-invoices")
 	trade.Post("/", h.CreateTradeInvoice)
 	trade.Get("/", h.ListTradeInvoices)
 	trade.Get("/:id", h.GetTradeInvoice)

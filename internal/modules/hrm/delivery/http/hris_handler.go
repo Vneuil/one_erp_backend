@@ -1,12 +1,17 @@
 package http
 
 import (
+	"context"
 	"io"
 	"strconv"
+	"strings"
 
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
 	"github.com/divinecoid/one-backend/internal/modules/hrm/application"
+	rbacDomain "github.com/divinecoid/one-backend/internal/modules/rbac/domain"
+	rbacInfra "github.com/divinecoid/one-backend/internal/modules/rbac/infrastructure"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	"github.com/divinecoid/one-backend/internal/shared/attachment"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/gofiber/fiber/v2"
@@ -17,13 +22,51 @@ func (h *Handler) lookupRoleJobDescription(userID uuid.UUID) string {
 	if h.cpDB == nil || userID == uuid.Nil {
 		return ""
 	}
-	var jd string
-	_ = h.cpDB.Table("users").
-		Select("roles.job_description").
-		Joins("JOIN roles ON roles.id = users.role_id").
-		Where("users.id = ? AND users.deleted_at IS NULL AND roles.deleted_at IS NULL", userID).
-		Scan(&jd).Error
-	return jd
+	rbacRepo := rbacInfra.NewRBACRepository(h.cpDB)
+	roleIDs, err := rbacRepo.ListUserRoleIDs(context.Background(), userID)
+	if err != nil || len(roleIDs) == 0 {
+		return ""
+	}
+	roles, err := rbacRepo.ListRolesByIDs(context.Background(), roleIDs)
+	if err != nil || len(roles) == 0 {
+		return ""
+	}
+	byID := make(map[uuid.UUID]rbacDomain.Role, len(roles))
+	for _, r := range roles {
+		byID[r.ID] = r
+	}
+	var parts []string
+	for _, id := range roleIDs {
+		if r, ok := byID[id]; ok {
+			if jd := strings.TrimSpace(r.JobDescription); jd != "" {
+				parts = append(parts, jd)
+			}
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// attachDynamicRBACContext populates actor RBAC context for /hr-self/* routes
+// which are exempt from rbac.Enforce, so dynamic onboarding checks work.
+func (h *Handler) attachDynamicRBACContext(c *fiber.Ctx, userID uuid.UUID, legacyRole string) context.Context {
+	ctx := h.ctx(c)
+	if h.cpDB == nil || userID == uuid.Nil || strings.EqualFold(legacyRole, "admin") || actor.IsRBACActive(ctx) {
+		return ctx
+	}
+	rbacRepo := rbacInfra.NewRBACRepository(h.cpDB)
+	roleIDs, err := rbacRepo.ListUserRoleIDs(ctx, userID)
+	if err != nil || len(roleIDs) == 0 {
+		return ctx
+	}
+	perms, err := rbacRepo.ListPermissionsByRoleIDs(ctx, roleIDs)
+	if err != nil {
+		return ctx
+	}
+	merged := rbacDomain.MergeRolePermissions(rbacDomain.GroupPermissionsByRole(perms))
+	ctx = actor.WithRoleIDs(ctx, roleIDs)
+	ctx = actor.WithRBACActive(ctx, true)
+	ctx = actor.WithPermissions(ctx, merged)
+	return ctx
 }
 
 // ── Employee Account Reset & Jobdesc Audit ───────────────────────────────────
@@ -76,7 +119,8 @@ func (h *Handler) OnboardingStatus(c *fiber.Ctx) error {
 		return apperrors.NewUnauthorized("Authentication required")
 	}
 	fallbackJD := h.lookupRoleJobDescription(claims.UserID)
-	res, err := svc.GetOnboardingStatus(h.ctx(c), claims.UserID, claims.Email, fallbackJD)
+	ctx := h.attachDynamicRBACContext(c, claims.UserID, claims.Role)
+	res, err := svc.GetOnboardingStatus(ctx, claims.UserID, claims.Email, fallbackJD)
 	if err != nil {
 		return err
 	}

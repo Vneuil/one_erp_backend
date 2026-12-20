@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/rbac/application"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/divinecoid/one-backend/internal/shared/utils"
 	"github.com/gofiber/fiber/v2"
@@ -43,9 +44,12 @@ func (stubRBACUseCase) GetRoleWithPermissions(_ context.Context, _ uuid.UUID) (*
 func (stubRBACUseCase) SetPermissions(_ context.Context, _ uuid.UUID, _ application.SetPermissionsDTO) ([]application.PermissionDTO, error) {
 	return nil, nil
 }
+func (stubRBACUseCase) GetUserEffectivePermissions(_ context.Context, _ uuid.UUID, _ string) (*application.MyPermissionsResponseDTO, error) {
+	return &application.MyPermissionsResponseDTO{IsFullAccess: true}, nil
+}
 func (stubRBACUseCase) AvailableModules() []string { return nil }
 
-func TestRoleMutationOwnerOnlyAuthorization(t *testing.T) {
+func TestRoleMutationDynamicRBACAuthorization(t *testing.T) {
 	secret := "test-secret-key"
 	app := fiber.New(fiber.Config{
 		ErrorHandler: func(c *fiber.Ctx, err error) error {
@@ -57,16 +61,25 @@ func TestRoleMutationOwnerOnlyAuthorization(t *testing.T) {
 	})
 	v1 := app.Group("/api/v1")
 
-	ownerUserID := uuid.New()
+	legacyOwnerUserID := uuid.New()
+	customRBACEditorID := uuid.New()
+	customNoRBACOwnerNameID := uuid.New()
 	regularUserID := uuid.New()
 	companyID := uuid.New()
 
 	handler := NewHandler(stubRBACUseCase{})
-	handler.RegisterRoutes(v1, secret, func(uid uuid.UUID) string {
-		if uid == ownerUserID {
-			return "Owner"
+	handler.RegisterRoutes(v1, secret, func(uid uuid.UUID) (bool, []string, actor.ModulePermission) {
+		switch uid {
+		case legacyOwnerUserID:
+			return false, []string{"Owner"}, actor.ModulePermission{}
+		case customRBACEditorID:
+			return true, []string{"Tim Khusus"}, actor.ModulePermission{CanView: true, CanCreate: true, CanEdit: true, CanDelete: true}
+		case customNoRBACOwnerNameID:
+			// Even if a custom role is named "Owner", RBAC denies when rbac permission is false.
+			return true, []string{"Owner"}, actor.ModulePermission{CanView: true}
+		default:
+			return true, []string{"Staff"}, actor.ModulePermission{}
 		}
-		return "Staff"
 	})
 
 	doReq := func(method, path, jwtRole string, userID uuid.UUID) int {
@@ -98,16 +111,16 @@ func TestRoleMutationOwnerOnlyAuthorization(t *testing.T) {
 		userID  uuid.UUID
 		want    int
 	}{
-		{"admin create allowed", http.MethodPost, "/api/v1/rbac/roles/", "admin", regularUserID, http.StatusCreated},
-		{"superadmin create allowed", http.MethodPost, "/api/v1/rbac/roles/", "superadmin", regularUserID, http.StatusCreated},
-		{"owner jwt create allowed", http.MethodPost, "/api/v1/rbac/roles/", "owner", regularUserID, http.StatusCreated},
-		{"staff with Owner RBAC role create allowed", http.MethodPost, "/api/v1/rbac/roles/", "staff", ownerUserID, http.StatusCreated},
+		{"admin jwt create allowed", http.MethodPost, "/api/v1/rbac/roles/", "admin", regularUserID, http.StatusCreated},
+		{"legacy owner create allowed", http.MethodPost, "/api/v1/rbac/roles/", "staff", legacyOwnerUserID, http.StatusCreated},
+		{"custom role with rbac create allowed", http.MethodPost, "/api/v1/rbac/roles/", "staff", customRBACEditorID, http.StatusCreated},
+		{"custom role with rbac edit allowed", http.MethodPut, "/api/v1/rbac/roles/" + roleID, "staff", customRBACEditorID, http.StatusOK},
+		{"custom role with rbac delete allowed", http.MethodDelete, "/api/v1/rbac/roles/" + roleID, "staff", customRBACEditorID, http.StatusOK},
+		{"custom role named Owner without rbac perm denied create", http.MethodPost, "/api/v1/rbac/roles/", "staff", customNoRBACOwnerNameID, http.StatusForbidden},
+		{"custom role named Owner without rbac perm denied edit", http.MethodPut, "/api/v1/rbac/roles/" + roleID, "staff", customNoRBACOwnerNameID, http.StatusForbidden},
 		{"manager create forbidden", http.MethodPost, "/api/v1/rbac/roles/", "manager", regularUserID, http.StatusForbidden},
 		{"staff create forbidden", http.MethodPost, "/api/v1/rbac/roles/", "staff", regularUserID, http.StatusForbidden},
 		{"admin update allowed", http.MethodPut, "/api/v1/rbac/roles/" + roleID, "admin", regularUserID, http.StatusOK},
-		{"staff with Owner RBAC role update allowed", http.MethodPut, "/api/v1/rbac/roles/" + roleID, "staff", ownerUserID, http.StatusOK},
-		{"manager update forbidden", http.MethodPut, "/api/v1/rbac/roles/" + roleID, "manager", regularUserID, http.StatusForbidden},
-		{"staff update forbidden", http.MethodPut, "/api/v1/rbac/roles/" + roleID, "staff", regularUserID, http.StatusForbidden},
 	}
 
 	for _, tc := range cases {

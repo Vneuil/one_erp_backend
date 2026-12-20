@@ -1,12 +1,15 @@
 package rbac
 
 import (
+	"context"
 	"log/slog"
+	"strings"
 
 	"github.com/divinecoid/one-backend/internal/modules/rbac/application"
 	"github.com/divinecoid/one-backend/internal/modules/rbac/delivery/http"
 	"github.com/divinecoid/one-backend/internal/modules/rbac/domain"
 	"github.com/divinecoid/one-backend/internal/modules/rbac/infrastructure"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -18,15 +21,112 @@ type Module struct {
 	Handler *http.Handler
 }
 
-// NewModule initializes the RBAC module against the control-plane database
-// (like modules/user and modules/company - Roles/Permissions govern Users,
-// which are control-plane data, not per-tenant).
+func countModuleRows(db *gorm.DB, module string) int64 {
+	var count int64
+	_ = db.Model(&domain.Permission{}).Where("module = ?", module).Count(&count).Error
+	return count
+}
+
+func upsertRolePerm(db *gorm.DB, roleID uuid.UUID, module string, full bool, viewOnly bool) {
+	p := domain.Permission{
+		RoleID:        roleID,
+		Module:        module,
+		CanView:       full || viewOnly,
+		CanCreate:     full,
+		CanEdit:       full,
+		CanDelete:     full,
+		CanSubmit:     full,
+		CanManage:     full,
+		CanApprove:    full,
+		CanViewPrices: full,
+		CanEditPrices: full,
+	}
+	p.ID = uuid.New()
+	if err := db.Create(&p).Error; err != nil {
+		slog.Debug("rbac backfill insert skipped", "role_id", roleID, "module", module, "error", err)
+	}
+}
+
+// backfillDynamicModules seeds the 5 newly introduced RBAC modules once (only
+// when zero rows exist in role_permissions for that module), so existing
+// deployments transition seamlessly without overwriting later admin edits.
+func backfillDynamicModules(db *gorm.DB) {
+	var roles []domain.Role
+	if err := db.Find(&roles).Error; err != nil || len(roles) == 0 {
+		return
+	}
+
+	isOwnerOrAdmin := func(name string) bool {
+		switch strings.ToLower(strings.TrimSpace(name)) {
+		case "admin", "owner", "superadmin", "super_admin":
+			return true
+		}
+		return false
+	}
+	isFinanceRole := func(name string) bool {
+		switch strings.ToLower(strings.TrimSpace(name)) {
+		case "accounting", "akuntan", "accountant", "finance":
+			return true
+		}
+		return false
+	}
+
+	// 1. trade-invoices: Admin, Owner, Accounting, Finance, and any role with sales.can_view_prices = true
+	if countModuleRows(db, "trade-invoices") == 0 {
+		salesPriceRoles := make(map[uuid.UUID]bool)
+		var salesPerms []domain.Permission
+		_ = db.Where("module = ? AND can_view_prices = ?", "sales", true).Find(&salesPerms).Error
+		for _, sp := range salesPerms {
+			salesPriceRoles[sp.RoleID] = true
+		}
+		for _, r := range roles {
+			if isOwnerOrAdmin(r.Name) || isFinanceRole(r.Name) || salesPriceRoles[r.ID] {
+				upsertRolePerm(db, r.ID, "trade-invoices", true, false)
+			}
+		}
+	}
+
+	// 2. backup: Admin and Owner
+	if countModuleRows(db, "backup") == 0 {
+		for _, r := range roles {
+			if isOwnerOrAdmin(r.Name) {
+				upsertRolePerm(db, r.ID, "backup", true, false)
+			}
+		}
+	}
+
+	// 3. system-logs: Admin and Owner
+	if countModuleRows(db, "system-logs") == 0 {
+		for _, r := range roles {
+			if isOwnerOrAdmin(r.Name) {
+				upsertRolePerm(db, r.ID, "system-logs", true, false)
+			}
+		}
+	}
+
+	// 4. ai-assistant: full for Admin & Owner; view (chat) for other non-EMPLOYEE roles
+	if countModuleRows(db, "ai-assistant") == 0 {
+		for _, r := range roles {
+			if isOwnerOrAdmin(r.Name) {
+				upsertRolePerm(db, r.ID, "ai-assistant", true, false)
+			} else if !strings.EqualFold(strings.TrimSpace(r.Name), "EMPLOYEE") {
+				upsertRolePerm(db, r.ID, "ai-assistant", false, true)
+			}
+		}
+	}
+
+	// 5. final-doc-override: Admin and Owner
+	if countModuleRows(db, "final-doc-override") == 0 {
+		for _, r := range roles {
+			if isOwnerOrAdmin(r.Name) {
+				upsertRolePerm(db, r.ID, "final-doc-override", true, false)
+			}
+		}
+	}
+}
+
+// NewModule initializes the RBAC module against the control-plane database.
 func NewModule(db *gorm.DB, router fiber.Router, jwtSecret string) *Module {
-	// The can_approve column is new. On the first migration that adds it, keep
-	// existing built-in Admin/Manager roles able to approve (they could before
-	// this grant existed); custom roles start without it. The check runs once,
-	// only when the column is missing, so later edits by an admin are never
-	// overwritten.
 	needsApproveBackfill := db.Migrator().HasTable(&domain.Permission{}) && !db.Migrator().HasColumn(&domain.Permission{}, "can_approve")
 	needsPricesBackfill := db.Migrator().HasTable(&domain.Permission{}) && !db.Migrator().HasColumn(&domain.Permission{}, "can_view_prices")
 	needsGranularBackfill := db.Migrator().HasTable(&domain.Permission{}) && !db.Migrator().HasColumn(&domain.Permission{}, "can_create")
@@ -63,8 +163,6 @@ func NewModule(db *gorm.DB, router fiber.Router, jwtSecret string) *Module {
 		}
 	}
 	if needsGranularBackfill {
-		// Backfill existing permissions:
-		// Existing permissions with can_manage = true receive can_create, can_edit, and can_submit.
 		if err := db.Exec(`UPDATE role_permissions SET 
 			can_create = can_manage, 
 			can_edit = can_manage, 
@@ -72,16 +170,12 @@ func NewModule(db *gorm.DB, router fiber.Router, jwtSecret string) *Module {
 			WHERE can_manage = true`).Error; err != nil {
 			slog.Error("failed to backfill granular permissions from can_manage", "error", err)
 		}
-
-		// Ensure Admin system role gets delete and edit prices everywhere
 		if err := db.Exec(`UPDATE role_permissions SET 
 			can_delete = true,
 			can_edit_prices = true
 			WHERE role_id IN (SELECT id FROM roles WHERE is_system = true AND name = 'Admin')`).Error; err != nil {
 			slog.Error("failed to backfill admin delete and price permissions", "error", err)
 		}
-
-		// Manager gets delete and edit prices where they have can_manage
 		if err := db.Exec(`UPDATE role_permissions SET 
 			can_delete = can_manage,
 			can_edit_prices = can_manage
@@ -90,21 +184,25 @@ func NewModule(db *gorm.DB, router fiber.Router, jwtSecret string) *Module {
 		}
 	}
 
+	backfillDynamicModules(db)
+
 	repo := infrastructure.NewRBACRepository(db)
 	uc := application.NewRBACUseCase(repo)
 	handler := http.NewHandler(uc)
 
-	resolveUserRole := func(userID uuid.UUID) string {
-		var roleName string
-		_ = db.Table("users").
-			Select("roles.name").
-			Joins("JOIN roles ON roles.id = users.role_id").
-			Where("users.id = ? AND users.deleted_at IS NULL AND roles.deleted_at IS NULL", userID).
-			Scan(&roleName).Error
-		return roleName
+	resolveRBACAccess := func(userID uuid.UUID) (bool, []string, actor.ModulePermission) {
+		roleIDs, err := repo.ListUserRoleIDs(context.Background(), userID)
+		if err != nil || len(roleIDs) == 0 {
+			return false, nil, actor.ModulePermission{}
+		}
+		names, merged, err := loadMergedPermissions(db, roleIDs)
+		if err != nil {
+			return true, names, actor.ModulePermission{}
+		}
+		return true, names, merged["rbac"]
 	}
 
-	handler.RegisterRoutes(router, jwtSecret, resolveUserRole)
+	handler.RegisterRoutes(router, jwtSecret, resolveRBACAccess)
 
 	slog.Info("rbac module initialized")
 

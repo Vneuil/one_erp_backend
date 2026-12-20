@@ -1,9 +1,11 @@
 package application
 
 import (
+	"sort"
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/rbac/domain"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	"github.com/google/uuid"
 )
 
@@ -64,6 +66,16 @@ type SetPermissionsDTO struct {
 	Permissions []PermissionDTO `json:"permissions"`
 }
 
+// MyPermissionsResponseDTO returns the caller's assigned roles and the unioned
+// effective permission matrix across all of those roles.
+type MyPermissionsResponseDTO struct {
+	Roles        []RoleResponseDTO `json:"roles"`
+	RoleIDs      []uuid.UUID       `json:"roleIds"`
+	RoleNames    []string          `json:"roleNames"`
+	Permissions  []PermissionDTO   `json:"permissions"`
+	IsFullAccess bool              `json:"isFullAccess"`
+}
+
 func ToPermissionDTOList(items []domain.Permission) []PermissionDTO {
 	result := make([]PermissionDTO, len(items))
 	for i, p := range items {
@@ -82,4 +94,30 @@ func ToPermissionDTOList(items []domain.Permission) []PermissionDTO {
 		}
 	}
 	return result
+}
+
+// MergedPermissionsToDTOList converts a merged permission map into a sorted slice of PermissionDTOs.
+func MergedPermissionsToDTOList(merged map[string]actor.ModulePermission) []PermissionDTO {
+	keys := make([]string, 0, len(merged))
+	for k := range merged {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]PermissionDTO, 0, len(keys))
+	for _, mod := range keys {
+		p := merged[mod]
+		out = append(out, PermissionDTO{
+			Module:        mod,
+			CanView:       p.CanView,
+			CanCreate:     p.CanCreate,
+			CanEdit:       p.CanEdit,
+			CanDelete:     p.CanDelete,
+			CanSubmit:     p.CanSubmit,
+			CanManage:     p.CanManage,
+			CanApprove:    p.CanApprove,
+			CanViewPrices: p.CanViewPrices,
+			CanEditPrices: p.CanEditPrices,
+		})
+	}
+	return out
 }

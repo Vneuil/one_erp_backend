@@ -57,9 +57,10 @@ type UpdateEmployeeDTO struct {
 	HasSkills             bool     `json:"hasSkills"`
 	JobDescription        *string    `json:"jobDescription"`
 	RequireJobdescReAck   bool       `json:"requireJobdescReAck"`
-	IsAttendanceExempt    *bool      `json:"isAttendanceDeductionExempt"`
-	RbacRoleID            *uuid.UUID `json:"rbacRoleId,omitempty"`
-	AccountActive         *bool      `json:"accountActive,omitempty"`
+	IsAttendanceExempt    *bool        `json:"isAttendanceDeductionExempt"`
+	RbacRoleID            *uuid.UUID   `json:"rbacRoleId,omitempty"`
+	RbacRoleIDs           *[]uuid.UUID `json:"rbacRoleIds,omitempty"`
+	AccountActive         *bool        `json:"accountActive,omitempty"`
 }
 
 // ApplyEmployeeUpdate validates dto and writes it onto emp.
@@ -219,7 +220,7 @@ func isInactiveEmployeeStatus(status string) bool {
 
 func (uc *hrmUseCase) UpdateEmployee(ctx context.Context, id uuid.UUID, dto UpdateEmployeeDTO) (*EmployeeResponseDTO, error) {
 	if !actor.CanEditPayroll(ctx) && (dto.BaseSalary != nil || dto.WeeklyDailyRate != nil) {
-		return nil, apperrors.NewForbidden("Role Anda (HRIS_GENERAL) tidak diizinkan melihat atau mengubah nominal gaji karyawan.")
+		return nil, apperrors.NewForbidden("Role Anda tidak memiliki izin pada modul Payroll untuk melihat atau mengubah nominal gaji karyawan.")
 	}
 	emp, err := uc.repo.GetEmployeeByID(ctx, id)
 	if err != nil {
@@ -240,8 +241,20 @@ func (uc *hrmUseCase) UpdateEmployee(ctx context.Context, id uuid.UUID, dto Upda
 	var syncedInfo *LinkedAccountInfo
 	var provisioned *ProvisionedAccountDTO
 	if uc.provisioner != nil && uc.companyID != nil {
+		hasRoleUpdate := dto.RbacRoleID != nil || dto.RbacRoleIDs != nil
+		var reqRoleIDs []uuid.UUID
+		if dto.RbacRoleIDs != nil {
+			reqRoleIDs = *dto.RbacRoleIDs
+		} else if dto.RbacRoleID != nil && *dto.RbacRoleID != uuid.Nil {
+			reqRoleIDs = []uuid.UUID{*dto.RbacRoleID}
+		}
+		primaryReqRoleID := dto.RbacRoleID
+		if len(reqRoleIDs) > 0 {
+			tmp := reqRoleIDs[0]
+			primaryReqRoleID = &tmp
+		}
 		if emp.UserID != nil {
-			needsSync := dto.Name != nil || dto.Email != nil || dto.Status != nil || dto.RbacRoleID != nil || dto.AccountActive != nil
+			needsSync := dto.Name != nil || dto.Email != nil || dto.Status != nil || hasRoleUpdate || dto.AccountActive != nil
 			if needsSync {
 				var activePtr *bool
 				if dto.AccountActive != nil {
@@ -252,11 +265,12 @@ func (uc *hrmUseCase) UpdateEmployee(ctx context.Context, id uuid.UUID, dto Upda
 					activePtr = &v
 				}
 				patch := SyncUserAccountPatch{
-					Name:       dto.Name,
-					Email:      dto.Email,
-					RbacRoleID: dto.RbacRoleID,
-					HasRoleID:  dto.RbacRoleID != nil,
-					IsActive:   activePtr,
+					Name:        dto.Name,
+					Email:       dto.Email,
+					RbacRoleID:  primaryReqRoleID,
+					RbacRoleIDs: reqRoleIDs,
+					HasRoleID:   hasRoleUpdate,
+					IsActive:    activePtr,
 				}
 				info, err := uc.provisioner.SyncEmployeeAccount(ctx, *uc.companyID, *emp.UserID, patch)
 				if err != nil {
@@ -271,8 +285,14 @@ func (uc *hrmUseCase) UpdateEmployee(ctx context.Context, id uuid.UUID, dto Upda
 					emp.JobDescription = strings.TrimSpace(info.RoleJobDescription)
 				}
 			}
-		} else if strings.TrimSpace(emp.Email) != "" && dto.RbacRoleID != nil {
-			acc, err := uc.provisioner.ProvisionEmployeeAccount(ctx, *uc.companyID, emp.Name, emp.Email, dto.RbacRoleID)
+		} else if strings.TrimSpace(emp.Email) != "" && hasRoleUpdate {
+			var acc *ProvisionedAccountDTO
+			var err error
+			if mp, ok := uc.provisioner.(MultiRoleAccountProvisioner); ok && dto.RbacRoleIDs != nil {
+				acc, err = mp.ProvisionEmployeeAccountMulti(ctx, *uc.companyID, emp.Name, emp.Email, reqRoleIDs)
+			} else {
+				acc, err = uc.provisioner.ProvisionEmployeeAccount(ctx, *uc.companyID, emp.Name, emp.Email, primaryReqRoleID)
+			}
 			if err != nil {
 				var appErr *apperrors.AppError
 				if errors.As(err, &appErr) {
@@ -298,7 +318,9 @@ func (uc *hrmUseCase) UpdateEmployee(ctx context.Context, id uuid.UUID, dto Upda
 	res := MaskEmployeeSalary(ctx, ToEmployeeResponse(emp))
 	if syncedInfo != nil {
 		res.RbacRoleID = syncedInfo.RbacRoleID
+		res.RbacRoleIDs = syncedInfo.RbacRoleIDs
 		res.RbacRoleName = syncedInfo.RbacRoleName
+		res.RbacRoleNames = syncedInfo.RbacRoleNames
 		active := syncedInfo.IsActive
 		loggedIn := syncedInfo.HasLoggedIn
 		res.AccountActive = &active
@@ -306,7 +328,9 @@ func (uc *hrmUseCase) UpdateEmployee(ctx context.Context, id uuid.UUID, dto Upda
 	} else if provisioned != nil {
 		res.ProvisionedAccount = provisioned
 		res.RbacRoleID = provisioned.RbacRoleID
+		res.RbacRoleIDs = provisioned.RbacRoleIDs
 		res.RbacRoleName = provisioned.RbacRoleName
+		res.RbacRoleNames = provisioned.RbacRoleNames
 		active := true
 		res.AccountActive = &active
 	} else if uc.provisioner != nil && res.UserID != nil {

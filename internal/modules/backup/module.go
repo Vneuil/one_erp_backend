@@ -29,7 +29,6 @@ func NewModule(
 	tenantRepo tenantDomain.TenantDatabaseRepository,
 	lifecycle domain.TenantLifecycleController,
 	companyLookup application.CompanyLookupFunc,
-	resolveRoles backupHTTP.ResolveUserRolesFunc,
 ) *Module {
 	if err := infrastructure.AutoMigrate(controlDB); err != nil {
 		slog.Warn("failed to auto-migrate backup schema", "error", err)
@@ -41,7 +40,7 @@ func NewModule(
 	uc := application.NewBackupUseCase(repo, store, dumper, restorer, lifecycle, dbCfg, backupCfg, tenantRepo, companyLookup)
 
 	handler := backupHTTP.NewHandler(uc, backupCfg.MaxRestoreMB)
-	handler.RegisterRoutes(router, jwtSecret, resolveRoles)
+	handler.RegisterRoutes(router, jwtSecret)
 
 	var sched *application.BackupScheduler
 	if backupCfg.Enabled {

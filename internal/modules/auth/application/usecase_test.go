@@ -72,6 +72,35 @@ func (r *stubUserRepo) Delete(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
+func (r *stubUserRepo) ReplaceUserRoles(_ context.Context, userID uuid.UUID, roleIDs []uuid.UUID) error {
+	if u, ok := r.users[userID]; ok {
+		if len(roleIDs) > 0 {
+			id := roleIDs[0]
+			u.RoleID = &id
+		} else {
+			u.RoleID = nil
+		}
+	}
+	return nil
+}
+
+func (r *stubUserRepo) GetRoleIDsByUserID(_ context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	if u, ok := r.users[userID]; ok && u.RoleID != nil && *u.RoleID != uuid.Nil {
+		return []uuid.UUID{*u.RoleID}, nil
+	}
+	return []uuid.UUID{}, nil
+}
+
+func (r *stubUserRepo) GetRoleIDsByUserIDs(_ context.Context, userIDs []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	out := make(map[uuid.UUID][]uuid.UUID)
+	for _, id := range userIDs {
+		if u, ok := r.users[id]; ok && u.RoleID != nil && *u.RoleID != uuid.Nil {
+			out[id] = []uuid.UUID{*u.RoleID}
+		}
+	}
+	return out, nil
+}
+
 type stubCompanyRepo struct {
 	company *companyDomain.Company
 }
@@ -140,6 +169,25 @@ func (r *stubAuthRBACRepo) ListPermissionsByRole(_ context.Context, _ uuid.UUID)
 }
 func (r *stubAuthRBACRepo) GetPermission(_ context.Context, _ uuid.UUID, _ string) (*rbacDomain.Permission, error) {
 	return nil, nil
+}
+func (r *stubAuthRBACRepo) ListRolesByIDs(_ context.Context, ids []uuid.UUID) ([]rbacDomain.Role, error) {
+	var out []rbacDomain.Role
+	want := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		want[id] = true
+	}
+	for _, role := range r.roles {
+		if want[role.ID] {
+			out = append(out, *role)
+		}
+	}
+	return out, nil
+}
+func (r *stubAuthRBACRepo) ListPermissionsByRoleIDs(_ context.Context, _ []uuid.UUID) ([]rbacDomain.Permission, error) {
+	return nil, nil
+}
+func (r *stubAuthRBACRepo) ListUserRoleIDs(_ context.Context, _ uuid.UUID) ([]uuid.UUID, error) {
+	return []uuid.UUID{}, nil
 }
 
 type stubResetRepo struct{}

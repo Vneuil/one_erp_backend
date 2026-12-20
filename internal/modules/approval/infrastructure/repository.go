@@ -183,13 +183,22 @@ func (r *approvalRepository) ListPendingStepsForRole(ctx context.Context, role s
 	}
 
 	if !strings.EqualFold(role, "admin") {
-		if roleID := actor.RoleIDFrom(ctx); roleID != nil {
+		roleNames := make([]string, 0)
+		seen := make(map[string]bool)
+		for _, r := range append([]string{role}, actor.RolesFrom(ctx)...) {
+			k := strings.ToLower(strings.TrimSpace(r))
+			if k != "" && !seen[k] {
+				seen[k] = true
+				roleNames = append(roleNames, k)
+			}
+		}
+		if roleIDs := actor.RoleIDsFrom(ctx); len(roleIDs) > 0 {
 			query = query.Where(
-				"(approval_steps.approver_role_id = ? OR (approval_steps.approver_role_id IS NULL AND LOWER(approval_steps.approver_role) = ?))",
-				*roleID, strings.ToLower(role),
+				"(approval_steps.approver_role_id IN ? OR (approval_steps.approver_role_id IS NULL AND LOWER(approval_steps.approver_role) IN ?))",
+				roleIDs, roleNames,
 			)
 		} else {
-			query = query.Where("LOWER(approval_steps.approver_role) = ?", strings.ToLower(role))
+			query = query.Where("LOWER(approval_steps.approver_role) IN ?", roleNames)
 		}
 	}
 

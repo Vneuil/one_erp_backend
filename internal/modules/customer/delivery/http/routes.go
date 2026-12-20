@@ -28,7 +28,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	customers.Get("/", h.List)
 	customers.Get("/:id", h.GetByID)
 	customers.Put("/:id", h.Update)
-	// Deactivate/reactivate: Manager or Admin. Hard delete: Superadmin/Admin only.
-	customers.Patch("/:id/status", middleware.RequireRoles("admin", "manager"), h.SetStatus)
-	customers.Delete("/:id", middleware.RequireRoles("admin", "superadmin", "owner"), h.Delete)
+	// Status/delete governed dynamically by rbac.Enforce ("customers" module).
+	customers.Patch("/:id/status", h.SetStatus)
+	customers.Delete("/:id", h.Delete)
 }

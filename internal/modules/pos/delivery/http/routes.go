@@ -19,6 +19,6 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	pos.Post("/transactions/:id/refund", h.Refund)
 	pos.Get("/transactions/:id/refunds", h.ListRefunds)
 	pos.Get("/settings", h.GetSettings)
-	pos.Put("/settings", middleware.RequireRoles("admin"), h.UpdateSettings)
+	pos.Put("/settings", h.UpdateSettings)
 	pos.Get("/reports/sales", h.SalesReport)
 }

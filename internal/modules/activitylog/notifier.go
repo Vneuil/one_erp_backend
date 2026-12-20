@@ -132,7 +132,8 @@ func (n *ChangeNotifier) ResolveRecipients(ctx context.Context, companyID *uuid.
 			Table("users").
 			Select("users.email AS email, users.role AS user_role, COALESCE(company_users.role, '') AS membership_role, COALESCE(roles.name, '') AS custom_role_name").
 			Joins("LEFT JOIN company_users ON company_users.user_id = users.id AND company_users.company_id = ? AND company_users.status = 'active'", *companyID).
-			Joins("LEFT JOIN roles ON roles.id = users.role_id").
+			Joins("LEFT JOIN user_roles ON user_roles.user_id = users.id AND user_roles.deleted_at IS NULL").
+			Joins("LEFT JOIN roles ON roles.id = COALESCE(user_roles.role_id, users.role_id) AND roles.deleted_at IS NULL").
 			Where("users.is_active = ? AND (users.company_id = ? OR company_users.company_id = ?)", true, *companyID, *companyID).
 			Scan(&rows).Error
 		if err != nil {

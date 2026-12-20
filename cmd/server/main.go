@@ -335,21 +335,6 @@ func main() {
 			}
 			return comp.Code, comp.Name
 		},
-		func(userID uuid.UUID) (string, string) {
-			var row struct {
-				Role     string
-				RoleName string
-			}
-			err := db.Table("users").
-				Select("users.role AS role, COALESCE(roles.name, '') AS role_name").
-				Joins("LEFT JOIN roles ON roles.id = users.role_id").
-				Where("users.id = ?", userID).
-				Scan(&row).Error
-			if err != nil {
-				return "", ""
-			}
-			return row.Role, row.RoleName
-		},
 	)
 
 	// 6. Start HTTP Server with Graceful Shutdown

@@ -20,10 +20,11 @@ func IsDocumentFinal(status string) bool {
 	}
 }
 
-// CanOverrideFinal reports whether the caller in ctx has admin/owner privileges
-// to edit or override a finalized document.
+// CanOverrideFinal reports whether the caller in ctx has permission
+// to edit or override a finalized document (via RBAC "final-doc-override"
+// when active, or legacy admin/owner fallback otherwise).
 func CanOverrideFinal(ctx context.Context) bool {
-	return actor.IsAdminOrOwner(ctx)
+	return actor.CanOverrideFinalDoc(ctx)
 }
 
 // CheckModification verifies if a document at a given status can be modified.

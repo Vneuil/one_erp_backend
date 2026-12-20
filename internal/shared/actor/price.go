@@ -5,12 +5,12 @@ import (
 	"strings"
 )
 
-// TradeDocRoles are the role names (legacy account role or assigned RBAC role
-// name) allowed to create and read price documents - the PI/CI menu: superadmin
-// (Ko Steven), admin (Mba Nadin) and the accountants.
+// TradeDocRoles are legacy fallback role names used only when dynamic RBAC is
+// not active (e.g. unit tests or legacy accounts with no assigned RBAC roles).
 var TradeDocRoles = []string{"admin", "superadmin", "owner", "finance", "akuntan", "accountant", "accounting"}
 
-// PriceSettingRoles are roles allowed to enter or edit prices in sales orders.
+// PriceSettingRoles are legacy fallback role names used only when dynamic RBAC
+// is not active.
 var PriceSettingRoles = []string{
 	"admin", "superadmin", "owner", "finance", "akuntan", "accountant", "accounting",
 	"sales", "salesman", "sales_staff", "sales_admin", "salesperson",
@@ -28,11 +28,25 @@ func HasAnyRole(ctx context.Context, names ...string) bool {
 	return false
 }
 
-// MaySeePrices reports whether selling prices may be shown to the caller. Staff
-// only receive the work instruction (what, how much, when) and never the prices.
-// A context without roles (seeds, background jobs, tests) is not a staff request
-// and is allowed.
+// MaySeePrices reports whether selling prices may be shown to the caller.
+// When dynamic RBAC is active (or rbac.Enforce set canViewPrices), the decision
+// comes strictly from RBAC permissions. Otherwise it falls back to legacy role
+// names (and unrestricted for empty background/seed contexts).
 func MaySeePrices(ctx context.Context) bool {
+	if v, ok := canViewPricesSet(ctx); ok {
+		if !IsRBACActive(ctx) && IsAdminOrOwner(ctx) {
+			return true
+		}
+		return v
+	}
+	if IsRBACActive(ctx) {
+		if perms, ok := PermissionsFrom(ctx); ok {
+			if p, exists := perms["sales"]; exists {
+				return p.CanViewPrices || p.CanEditPrices
+			}
+			return false
+		}
+	}
 	if len(RolesFrom(ctx)) == 0 {
 		return true
 	}
@@ -40,7 +54,24 @@ func MaySeePrices(ctx context.Context) bool {
 }
 
 // MaySetPrices reports whether the caller may enter or change selling prices.
+// When dynamic RBAC is active (or rbac.Enforce set canEditPrices), the decision
+// comes strictly from RBAC permissions. Otherwise it falls back to legacy role
+// names (and unrestricted for empty background/seed contexts).
 func MaySetPrices(ctx context.Context) bool {
+	if v, ok := CanEditPricesFrom(ctx); ok {
+		if !IsRBACActive(ctx) && IsAdminOrOwner(ctx) {
+			return true
+		}
+		return v
+	}
+	if IsRBACActive(ctx) {
+		if perms, ok := PermissionsFrom(ctx); ok {
+			if p, exists := perms["sales"]; exists {
+				return p.CanEditPrices
+			}
+			return false
+		}
+	}
 	if len(RolesFrom(ctx)) == 0 {
 		return true
 	}

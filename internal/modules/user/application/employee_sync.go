@@ -6,10 +6,11 @@ import (
 	"github.com/google/uuid"
 )
 
-// LinkedEmployeeInfo holds the tenant employee metadata and RBAC role name
+// LinkedEmployeeInfo holds the tenant employee metadata and RBAC role names
 // enriched onto control-plane User responses.
 type LinkedEmployeeInfo struct {
 	RoleName       string
+	RoleNames      []string
 	EmployeeID     *uuid.UUID
 	EmployeeNIP    string
 	Department     string
@@ -21,6 +22,12 @@ type LinkedEmployeeInfo struct {
 func ApplyLinkedEmployee(dto *UserResponseDTO, info *LinkedEmployeeInfo) {
 	if dto == nil || info == nil {
 		return
+	}
+	if len(info.RoleNames) > 0 {
+		dto.RoleNames = info.RoleNames
+		if dto.RoleName == "" {
+			dto.RoleName = info.RoleNames[0]
+		}
 	}
 	if info.RoleName != "" {
 		dto.RoleName = info.RoleName

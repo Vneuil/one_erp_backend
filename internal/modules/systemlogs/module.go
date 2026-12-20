@@ -41,8 +41,7 @@ func List(c *fiber.Ctx) error {
 
 func NewModule(router fiber.Router, jwtSecret string) {
 	protected := middleware.Protected(jwtSecret)
-	adminOnly := middleware.RequireRoles("admin")
-	router.Get("/system-logs", protected, adminOnly, List)
+	router.Get("/system-logs", protected, List)
 
 	slog.Info("system logs module initialized")
 }

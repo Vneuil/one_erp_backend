@@ -14,7 +14,7 @@ func (h *Handler) Dashboard(c *fiber.Ctx) error {
 	// rbac.Enforce has already verified hrm.canView for users with a custom
 	// RBAC role (e.g. HRIS_GENERAL / HRIS_PAYROLL) whose legacy role may be
 	// "staff". Legacy accounts without a custom role still use role=="admin"|"manager".
-	if actor.RoleIDFrom(c.UserContext()) != nil || actor.IsAdminOrOwner(c.UserContext()) {
+	if len(actor.RoleIDsFrom(c.UserContext())) > 0 || actor.IsAdminOrOwner(c.UserContext()) {
 		caller.Privileged = true
 	}
 	v, err := svc.Dashboard(h.ctx(c), caller)

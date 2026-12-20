@@ -180,7 +180,7 @@ func (uc *authUseCase) Register(ctx context.Context, dto RegisterDTO) (*TokenRes
 		AccessToken: token,
 		TokenType:   "Bearer",
 		ExpiresIn:   int64(uc.jwtExpiry.Seconds()),
-		User:        userApp.ToUserResponse(newUser),
+		User:        uc.enrichUserDTO(ctx, newUser),
 		Company:     uc.loadCompanySummary(ctx, newUser.CompanyID),
 	}, nil
 }
@@ -230,24 +230,98 @@ func (uc *authUseCase) Login(ctx context.Context, dto LoginDTO) (*TokenResponseD
 		AccessToken:    token,
 		TokenType:      "Bearer",
 		ExpiresIn:      int64(uc.jwtExpiry.Seconds()),
-		User:           userApp.ToUserResponse(user),
+		User:           uc.enrichUserDTO(ctx, user),
 		Company:        uc.loadCompanySummary(ctx, user.CompanyID),
 		IsFirstLogin:   isFirstLogin,
 		JobDescription: uc.resolveRoleJobDescription(ctx, user),
 	}, nil
 }
 
+func (uc *authUseCase) enrichUserDTO(ctx context.Context, user *userDomain.User) userApp.UserResponseDTO {
+	dto := userApp.ToUserResponse(user)
+	if user == nil {
+		return dto
+	}
+	roleIDs, err := uc.userRepo.GetRoleIDsByUserID(ctx, user.ID)
+	if err != nil {
+		return dto
+	}
+	if len(roleIDs) > 0 {
+		dto.RoleIDs = roleIDs
+		primary := roleIDs[0]
+		dto.RoleID = &primary
+		if uc.rbacRepo != nil {
+			if roles, err := uc.rbacRepo.ListRolesByIDs(ctx, roleIDs); err == nil && len(roles) > 0 {
+				namesByID := make(map[uuid.UUID]string, len(roles))
+				for _, r := range roles {
+					namesByID[r.ID] = r.Name
+				}
+				names := make([]string, 0, len(roleIDs))
+				for _, id := range roleIDs {
+					if n, ok := namesByID[id]; ok && n != "" {
+						names = append(names, n)
+					}
+				}
+				if len(names) > 0 {
+					dto.RoleNames = names
+					dto.RoleName = names[0]
+				}
+			}
+		}
+	}
+	return dto
+}
+
 func (uc *authUseCase) resolveRoleJobDescription(ctx context.Context, user *userDomain.User) *RoleJobDescriptionDTO {
 	if uc.rbacRepo == nil || user == nil {
 		return nil
 	}
-	if user.RoleID != nil {
-		role, err := uc.rbacRepo.GetRoleByID(ctx, *user.RoleID)
-		if err == nil && role != nil && strings.TrimSpace(role.JobDescription) != "" {
-			return &RoleJobDescriptionDTO{
-				RoleID:         role.ID,
-				RoleName:       role.Name,
-				JobDescription: role.JobDescription,
+	roleIDs, _ := uc.userRepo.GetRoleIDsByUserID(ctx, user.ID)
+	if len(roleIDs) == 0 && user.RoleID != nil {
+		roleIDs = []uuid.UUID{*user.RoleID}
+	}
+	if len(roleIDs) > 0 {
+		roles, err := uc.rbacRepo.ListRolesByIDs(ctx, roleIDs)
+		if err == nil && len(roles) > 0 {
+			byID := make(map[uuid.UUID]rbacDomain.Role, len(roles))
+			for _, r := range roles {
+				byID[r.ID] = r
+			}
+			var parts []string
+			var names []string
+			var firstID uuid.UUID
+			for _, id := range roleIDs {
+				r, ok := byID[id]
+				if !ok {
+					continue
+				}
+				jd := strings.TrimSpace(r.JobDescription)
+				if jd == "" {
+					continue
+				}
+				if firstID == uuid.Nil {
+					firstID = r.ID
+				}
+				names = append(names, r.Name)
+				parts = append(parts, jd)
+			}
+			if len(parts) == 1 {
+				return &RoleJobDescriptionDTO{
+					RoleID:         firstID,
+					RoleName:       names[0],
+					JobDescription: parts[0],
+				}
+			}
+			if len(parts) > 1 {
+				combined := make([]string, 0, len(parts))
+				for i := range parts {
+					combined = append(combined, fmt.Sprintf("[%s]\n%s", names[i], parts[i]))
+				}
+				return &RoleJobDescriptionDTO{
+					RoleID:         firstID,
+					RoleName:       strings.Join(names, ", "),
+					JobDescription: strings.Join(combined, "\n\n"),
+				}
 			}
 		}
 	}
@@ -294,7 +368,7 @@ func (uc *authUseCase) GetMe(ctx context.Context, userID uuid.UUID) (*MeResponse
 	}
 
 	response := &MeResponseDTO{
-		User:           userApp.ToUserResponse(user),
+		User:           uc.enrichUserDTO(ctx, user),
 		JobDescription: uc.resolveRoleJobDescription(ctx, user),
 	}
 
@@ -432,7 +506,7 @@ func (uc *authUseCase) SwitchCompany(ctx context.Context, userID uuid.UUID, comp
 		AccessToken: token,
 		TokenType:   "Bearer",
 		ExpiresIn:   int64(uc.jwtExpiry.Seconds()),
-		User:        userApp.ToUserResponse(user),
+		User:        uc.enrichUserDTO(ctx, user),
 		Company:     uc.loadCompanySummary(ctx, &activeCompanyID),
 	}, nil
 }

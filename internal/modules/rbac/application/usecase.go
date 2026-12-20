@@ -15,23 +15,19 @@ import (
 // Matches the moduleFromPath() segments used by modules/activitylog and
 // this package's own Enforce middleware.
 var allModules = []string{
-	"sales", "pos", "procurement", "loyalty", "crm", "omnichannel", "marketplace",
+	"sales", "trade-invoices", "pos", "procurement", "loyalty", "crm", "omnichannel", "marketplace",
 	"inventory", "warehouse", "manufacturing", "bom", "qc", "qa", "product", "customers", "suppliers",
 	"salesmen", "shipping-methods", "product-categories", "units-of-measure",
 	"payment-terms", "customer-types", "tax-rates",
 	"finance", "banking", "assets", "commission", "contracts",
 	"hrm", "payroll", "recruitment", "lms", "project", "goals", "support", "device",
 	"collaboration", "docflow", "integration", "report",
-	"users", "rbac", "activity-logs", "tenant", "company",
+	"users", "rbac", "activity-logs", "system-logs", "backup", "ai-assistant", "final-doc-override",
+	"tenant", "company",
 }
 
-// moduleParentFallback maps sub-modules introduced after initial role seeding
-// to their parent module so existing roles inherit permissions until explicit
-// sub-module permissions are saved.
-var moduleParentFallback = map[string]string{
-	"bom": "manufacturing",
-	"qa":  "qc",
-}
+// moduleParentFallback mirrors domain.ModuleParentFallback.
+var moduleParentFallback = domain.ModuleParentFallback
 
 type RoleWithPermissionsDTO struct {
 	Role        RoleResponseDTO `json:"role"`
@@ -46,6 +42,7 @@ type RBACUseCase interface {
 
 	GetRoleWithPermissions(ctx context.Context, id uuid.UUID) (*RoleWithPermissionsDTO, error)
 	SetPermissions(ctx context.Context, roleID uuid.UUID, dto SetPermissionsDTO) ([]PermissionDTO, error)
+	GetUserEffectivePermissions(ctx context.Context, userID uuid.UUID, legacyRole string) (*MyPermissionsResponseDTO, error)
 
 	AvailableModules() []string
 }
@@ -62,12 +59,14 @@ func (uc *rbacUseCase) AvailableModules() []string {
 	return allModules
 }
 
-// ensureSystemRoles lazily creates the built-in roles for a company (Admin,
-// Manager, Staff, Accounting, Finance) if any of them are missing, so both new
-// and existing companies receive the Accounting and Finance roles cleanly.
+// ensureSystemRoles lazily creates the built-in roles for a company if any of
+// them are missing, so both new and existing companies receive them cleanly.
 func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUID) error {
-	restricted := map[string]bool{"users": true, "rbac": true, "tenant": true, "company": true}
-	financeModules := map[string]bool{"finance": true, "banking": true}
+	restricted := map[string]bool{
+		"users": true, "rbac": true, "tenant": true, "company": true,
+		"backup": true, "system-logs": true, "final-doc-override": true,
+	}
+	financeModules := map[string]bool{"finance": true, "banking": true, "trade-invoices": true}
 	financeReadModules := map[string]bool{
 		"sales": true, "procurement": true, "customers": true, "suppliers": true,
 		"report": true, "hrm": true, "payroll": true, "assets": true,
@@ -111,8 +110,11 @@ func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUI
 			"View and manage business modules; no user/role administration",
 			"Mengelola operasional harian pada modul bisnis terkait, memantau transaksi dan laporan tim, serta melakukan peninjauan dan persetujuan dokumen operasional sesuai kewenangan.",
 			func(m string) PermissionDTO {
+				if m == "ai-assistant" {
+					return PermissionDTO{Module: m, CanView: true}
+				}
 				if restricted[m] {
-					return PermissionDTO{Module: m, CanView: true, CanManage: false, CanViewPrices: false}
+					return PermissionDTO{Module: m, CanView: false}
 				}
 				return fullGrant(m)
 			},
@@ -122,10 +124,13 @@ func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUI
 			"View-only access to non-payroll business modules",
 			"Menjalankan tugas operasional harian, mencatat dan memantau data sesuai modul yang ditugaskan, serta memastikan kepatuhan terhadap prosedur dan standar kerja perusahaan.",
 			func(m string) PermissionDTO {
-				if restricted[m] || m == "payroll" {
-					return PermissionDTO{Module: m, CanView: false, CanManage: false, CanViewPrices: false}
+				if m == "ai-assistant" {
+					return PermissionDTO{Module: m, CanView: true}
 				}
-				return PermissionDTO{Module: m, CanView: true, CanManage: false, CanViewPrices: false}
+				if restricted[m] || m == "payroll" || m == "trade-invoices" {
+					return PermissionDTO{Module: m}
+				}
+				return PermissionDTO{Module: m, CanView: true}
 			},
 		},
 		{
@@ -133,6 +138,9 @@ func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUI
 			"Full access to accounting, banking, journal, period closing and financial reports",
 			"Mengelola pembukuan akuntansi, daftar akun, kas dan bank, jurnal umum dan memorial, nota debit/kredit, rekonsiliasi, laporan keuangan, serta tutup buku dan buka periode.",
 			func(m string) PermissionDTO {
+				if m == "ai-assistant" {
+					return PermissionDTO{Module: m, CanView: true}
+				}
 				if financeModules[m] {
 					return fullGrant(m)
 				}
@@ -147,6 +155,9 @@ func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUI
 			"Full access to treasury, banking, cash vouchers, receivables/payables and period controls",
 			"Mengelola operasional keuangan, master bank dan rekening, penerimaan dan pengeluaran kas/bank, pelunasan piutang/hutang, rekap rekening/bank, serta tutup buku dan buka periode.",
 			func(m string) PermissionDTO {
+				if m == "ai-assistant" {
+					return PermissionDTO{Module: m, CanView: true}
+				}
 				if financeModules[m] {
 					return fullGrant(m)
 				}
@@ -164,6 +175,9 @@ func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUI
 				if m == "payroll" {
 					return PermissionDTO{Module: m}
 				}
+				if m == "ai-assistant" {
+					return PermissionDTO{Module: m, CanView: true}
+				}
 				if hrGeneralModules[m] {
 					g := fullGrant(m)
 					g.CanViewPrices = false
@@ -178,6 +192,9 @@ func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUI
 			"Owner & Finance Cross-Check: akses penuh HRIS General dan manajemen gaji, bonus, tunjangan, & payroll",
 			"Mengelola seluruh fitur HRIS General serta manajemen gaji pokok, tunjangan, potongan kehadiran, bonus pengiriman, reward karyawan teladan, konfigurasi rumus, peraturan perusahaan, dan rekap payroll.",
 			func(m string) PermissionDTO {
+				if m == "ai-assistant" {
+					return PermissionDTO{Module: m, CanView: true}
+				}
 				if hrPayrollModules[m] {
 					return fullGrant(m)
 				}
@@ -200,7 +217,7 @@ func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUI
 				if m == "qc" {
 					return PermissionDTO{Module: m, CanView: true, CanCreate: true, CanEdit: true, CanSubmit: true}
 				}
-				if m == "qa" || m == "manufacturing" || m == "inventory" || m == "suppliers" || m == "product" {
+				if m == "qa" || m == "manufacturing" || m == "inventory" || m == "suppliers" || m == "product" || m == "ai-assistant" {
 					return PermissionDTO{Module: m, CanView: true}
 				}
 				return PermissionDTO{Module: m}
@@ -217,6 +234,9 @@ func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUI
 				if m == "suppliers" || m == "product" || m == "manufacturing" || m == "inventory" || m == "sales" || m == "report" {
 					return PermissionDTO{Module: m, CanView: true, CanCreate: true, CanEdit: true}
 				}
+				if m == "ai-assistant" {
+					return PermissionDTO{Module: m, CanView: true}
+				}
 				return PermissionDTO{Module: m}
 			},
 		},
@@ -228,7 +248,7 @@ func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUI
 				if m == "manufacturing" || m == "bom" {
 					return PermissionDTO{Module: m, CanView: true, CanCreate: true, CanEdit: true, CanSubmit: true}
 				}
-				if m == "qc" || m == "inventory" || m == "warehouse" || m == "product" {
+				if m == "qc" || m == "inventory" || m == "warehouse" || m == "product" || m == "ai-assistant" {
 					return PermissionDTO{Module: m, CanView: true}
 				}
 				return PermissionDTO{Module: m}
@@ -376,6 +396,61 @@ func (uc *rbacUseCase) GetRoleWithPermissions(ctx context.Context, id uuid.UUID)
 	}
 	dtos := applyParentModuleFallback(ToPermissionDTOList(perms))
 	return &RoleWithPermissionsDTO{Role: ToRoleResponse(role), Permissions: dtos}, nil
+}
+
+func (uc *rbacUseCase) GetUserEffectivePermissions(ctx context.Context, userID uuid.UUID, legacyRole string) (*MyPermissionsResponseDTO, error) {
+	roleIDs, err := uc.repo.ListUserRoleIDs(ctx, userID)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load user roles")
+	}
+
+	roles, err := uc.repo.ListRolesByIDs(ctx, roleIDs)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load role details")
+	}
+
+	roleDTOs := ToRoleResponseList(roles)
+	roleNames := make([]string, 0, len(roles))
+	validIDs := make([]uuid.UUID, 0, len(roles))
+	for _, r := range roles {
+		validIDs = append(validIDs, r.ID)
+		roleNames = append(roleNames, r.Name)
+	}
+
+	// Legacy root admin bypass: always gets full access.
+	if strings.EqualFold(strings.TrimSpace(legacyRole), "admin") {
+		return &MyPermissionsResponseDTO{
+			Roles:        roleDTOs,
+			RoleIDs:      validIDs,
+			RoleNames:    roleNames,
+			Permissions:  []PermissionDTO{},
+			IsFullAccess: true,
+		}, nil
+	}
+
+	// No custom roles assigned -> opt-in legacy mode (full access except restricted modules handled by frontend/backend).
+	if len(validIDs) == 0 {
+		return &MyPermissionsResponseDTO{
+			Roles:        []RoleResponseDTO{},
+			RoleIDs:      []uuid.UUID{},
+			RoleNames:    []string{},
+			Permissions:  []PermissionDTO{},
+			IsFullAccess: true,
+		}, nil
+	}
+
+	rawPerms, err := uc.repo.ListPermissionsByRoleIDs(ctx, validIDs)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load role permissions")
+	}
+	merged := domain.MergeRolePermissions(domain.GroupPermissionsByRole(rawPerms))
+	return &MyPermissionsResponseDTO{
+		Roles:        roleDTOs,
+		RoleIDs:      validIDs,
+		RoleNames:    roleNames,
+		Permissions:  MergedPermissionsToDTOList(merged),
+		IsFullAccess: false,
+	}, nil
 }
 
 func applyParentModuleFallback(dtos []PermissionDTO) []PermissionDTO {

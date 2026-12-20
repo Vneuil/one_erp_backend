@@ -13,8 +13,6 @@ import (
 func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager, public *PublicHandler) {
 	protected := middleware.Protected(jwtSecret)
 	tenantCtx := middleware.TenantContext(manager)
-	adminOnly := middleware.RequireRoles("admin")
-
 	crm := router.Group("/crm", protected, tenantCtx)
 
 	crm.Post("/interactions", h.LogInteraction())
@@ -45,14 +43,14 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	crm.Delete("/contacts/:id", h.DeleteContact())
 
 	crm.Get("/stages", h.ListStages())
-	crm.Post("/stages", adminOnly, h.CreateStage())
-	crm.Put("/stages/:id", adminOnly, h.UpdateStage())
-	crm.Delete("/stages/:id", adminOnly, h.DeleteStage())
+	crm.Post("/stages", h.CreateStage())
+	crm.Put("/stages/:id", h.UpdateStage())
+	crm.Delete("/stages/:id", h.DeleteStage())
 
 	crm.Get("/lead-forms", h.ListLeadForms())
-	crm.Post("/lead-forms", adminOnly, h.CreateLeadForm())
-	crm.Put("/lead-forms/:id", adminOnly, h.UpdateLeadForm())
-	crm.Delete("/lead-forms/:id", adminOnly, h.DeleteLeadForm())
+	crm.Post("/lead-forms", h.CreateLeadForm())
+	crm.Put("/lead-forms/:id", h.UpdateLeadForm())
+	crm.Delete("/lead-forms/:id", h.DeleteLeadForm())
 
 	crm.Post("/deals/:id/start-project", h.StartProject())
 	crm.Get("/analytics", h.Analytics())

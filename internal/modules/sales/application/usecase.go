@@ -722,11 +722,11 @@ func (uc *salesUseCase) UpdateOrder(ctx context.Context, id uuid.UUID, dto Updat
 		if normStatus == "pending_approval" {
 			return nil, apperrors.NewBadRequest("Order is awaiting approval and cannot be edited")
 		}
-		if !actor.IsOwner(ctx) {
-			return nil, apperrors.NewForbidden("Sales Order yang sudah disetujui dikunci penuh dan hanya dapat diedit oleh Owner")
+		if !actor.CanOverrideFinalDoc(ctx) {
+			return nil, apperrors.NewForbidden("Sales Order yang sudah disetujui dikunci penuh dan memerlukan izin Override Dokumen Final")
 		}
 	} else if normStatus != "draft" && normStatus != "rejected" && normStatus != "revised" {
-		if !actor.IsOwner(ctx) {
+		if !actor.CanOverrideFinalDoc(ctx) {
 			return nil, apperrors.NewConflict(fmt.Sprintf("Sales Order dengan status %s tidak dapat diubah", order.Status))
 		}
 	}

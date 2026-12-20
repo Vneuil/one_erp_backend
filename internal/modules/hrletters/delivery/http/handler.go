@@ -66,7 +66,7 @@ func guardLetterNominalWrite(ctx context.Context, in application.LetterInput) er
 		return nil
 	}
 	if in.Data.Salary > 0 || in.Data.Severance > 0 || in.Data.ServiceAward > 0 || in.Data.CompensationRights > 0 {
-		return apperrors.NewForbidden("Role Anda (HRIS_GENERAL) tidak diizinkan mengatur nominal gaji atau pesangon pada surat HR")
+		return apperrors.NewForbidden("Role Anda tidak memiliki izin pada modul Payroll untuk mengatur nominal gaji atau pesangon pada surat HR")
 	}
 	return nil
 }

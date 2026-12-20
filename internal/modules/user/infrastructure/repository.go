@@ -107,5 +107,98 @@ func (r *userRepository) MarkHasLoggedIn(ctx context.Context, id uuid.UUID) (boo
 }
 
 func (r *userRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	return r.db.WithContext(ctx).Delete(&domain.User{}, "id = ?", id).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Unscoped().Where("user_id = ?", id).Delete(&domain.UserRoleAssignment{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&domain.User{}, "id = ?", id).Error
+	})
+}
+
+func (r *userRepository) ReplaceUserRoles(ctx context.Context, userID uuid.UUID, roleIDs []uuid.UUID) error {
+	seen := make(map[uuid.UUID]bool, len(roleIDs))
+	unique := make([]uuid.UUID, 0, len(roleIDs))
+	for _, rid := range roleIDs {
+		if rid == uuid.Nil || seen[rid] {
+			continue
+		}
+		seen[rid] = true
+		unique = append(unique, rid)
+	}
+
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Hard-delete to avoid unique index conflicts when re-assigning a previously removed role.
+		if err := tx.Unscoped().Where("user_id = ?", userID).Delete(&domain.UserRoleAssignment{}).Error; err != nil {
+			return err
+		}
+		if len(unique) > 0 {
+			rows := make([]domain.UserRoleAssignment, 0, len(unique))
+			for _, rid := range unique {
+				rows = append(rows, domain.UserRoleAssignment{
+					UserID: userID,
+					RoleID: rid,
+				})
+			}
+			if err := tx.Create(&rows).Error; err != nil {
+				return err
+			}
+		}
+		var primary *uuid.UUID
+		if len(unique) > 0 {
+			id := unique[0]
+			primary = &id
+		}
+		return tx.Model(&domain.User{}).Where("id = ?", userID).Update("role_id", primary).Error
+	})
+}
+
+func (r *userRepository) GetRoleIDsByUserID(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	var rows []domain.UserRoleAssignment
+	if err := r.db.WithContext(ctx).
+		Where("user_id = ?", userID).
+		Order("created_at asc").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	if len(rows) > 0 {
+		out := make([]uuid.UUID, 0, len(rows))
+		for _, row := range rows {
+			if row.RoleID != uuid.Nil {
+				out = append(out, row.RoleID)
+			}
+		}
+		return out, nil
+	}
+	// Fallback to legacy users.role_id if user_roles has no entry yet.
+	var user domain.User
+	if err := r.db.WithContext(ctx).Select("role_id").First(&user, "id = ?", userID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return []uuid.UUID{}, nil
+		}
+		return nil, err
+	}
+	if user.RoleID != nil && *user.RoleID != uuid.Nil {
+		return []uuid.UUID{*user.RoleID}, nil
+	}
+	return []uuid.UUID{}, nil
+}
+
+func (r *userRepository) GetRoleIDsByUserIDs(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	out := make(map[uuid.UUID][]uuid.UUID, len(userIDs))
+	if len(userIDs) == 0 {
+		return out, nil
+	}
+	var rows []domain.UserRoleAssignment
+	if err := r.db.WithContext(ctx).
+		Where("user_id IN ?", userIDs).
+		Order("created_at asc").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.RoleID != uuid.Nil {
+			out[row.UserID] = append(out[row.UserID], row.RoleID)
+		}
+	}
+	return out, nil
 }

@@ -740,6 +740,12 @@ func (uc *productUseCase) checkVariant(ctx context.Context, self uuid.UUID, of *
 var densityRoles = []string{"admin", "superadmin", "owner"}
 
 func requireDensityAccess(ctx context.Context) error {
+	if actor.IsRBACActive(ctx) {
+		if actor.CanApproveModule(ctx, "product") {
+			return nil
+		}
+		return apperrors.NewForbidden("Role Anda tidak memiliki izin Approve pada modul Product untuk mengubah densitas")
+	}
 	if len(actor.RolesFrom(ctx)) == 0 || actor.HasAnyRole(ctx, densityRoles...) {
 		return nil
 	}

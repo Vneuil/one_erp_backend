@@ -1,52 +1,16 @@
 package http
 
 import (
-	"strings"
-
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
-	"github.com/divinecoid/one-backend/internal/shared/actor"
-	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/gofiber/fiber/v2"
-	"github.com/google/uuid"
 )
 
-type ResolveUserRolesFunc func(userID uuid.UUID) (accountRole string, rbacRoleName string)
-
-func isStrictOwner(role string) bool {
-	return strings.EqualFold(strings.TrimSpace(role), "owner")
-}
-
-// requireStrictOwnerOnly restricts all backup routes exclusively to accounts
-// holding the "owner" role (never regular "admin", "manager", or "staff").
-func requireStrictOwnerOnly(resolveRoles ResolveUserRolesFunc) fiber.Handler {
-	return func(c *fiber.Ctx) error {
-		claims := middleware.CurrentUser(c)
-		if claims == nil {
-			return apperrors.NewUnauthorized("Authentication required")
-		}
-		if isStrictOwner(claims.Role) {
-			return c.Next()
-		}
-		for _, r := range actor.RolesFrom(c.UserContext()) {
-			if isStrictOwner(r) {
-				return c.Next()
-			}
-		}
-		if resolveRoles != nil {
-			acctRole, rbacRole := resolveRoles(claims.UserID)
-			if isStrictOwner(acctRole) || isStrictOwner(rbacRole) {
-				return c.Next()
-			}
-		}
-		return apperrors.NewForbidden("Akses ditolak. Fitur Backup Data hanya dapat diakses oleh akun dengan role Owner.")
-	}
-}
-
-func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, resolveRoles ResolveUserRolesFunc) {
+// RegisterRoutes mounts the backup endpoints. Access is governed dynamically
+// by rbac.Enforce ("backup" module).
+func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string) {
 	protected := middleware.Protected(jwtSecret)
-	ownerOnly := requireStrictOwnerOnly(resolveRoles)
 
-	g := router.Group("/backups", protected, ownerOnly)
+	g := router.Group("/backups", protected)
 	g.Get("/status", h.Status)
 	g.Get("/", h.List)
 	g.Post("/run", h.RunNow)

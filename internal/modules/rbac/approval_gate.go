@@ -8,6 +8,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/modules/rbac/domain"
 	userDomain "github.com/divinecoid/one-backend/internal/modules/user/domain"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	"github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
@@ -15,8 +16,7 @@ import (
 
 // approvalRule marks one endpoint as an approval-type action - approving,
 // rejecting, paying, posting or finalizing a document. Those actions need the
-// stronger CanApprove grant (or a manager/admin account), on top of the
-// module-level CanManage check that Enforce already applies to every write.
+// stronger CanApprove grant (or a legacy manager/admin account).
 type approvalRule struct {
 	method string
 	path   *regexp.Regexp
@@ -29,11 +29,7 @@ func rule(method, pattern, module string) approvalRule {
 
 const idSeg = `[^/]+`
 
-// approvalRules is the single, auditable list of endpoints that need approval
-// rights. Keeping it here (rather than sprinkled across each module's routes)
-// means a new approval endpoint is one line, and the whole list can be reviewed
-// in one place. The generic Approval Center (/approval/requests/...) is not
-// listed: it already matches the actor against each workflow step's role.
+// approvalRules is the single, auditable list of endpoints that need approval rights.
 var approvalRules = []approvalRule{
 	rule(http.MethodPost, `/api/v1/leaves/`+idSeg+`/(approve|reject)`, "hrm"),
 	rule(http.MethodPost, `/api/v1/reimbursements/`+idSeg+`/(approve|reject|mark-paid)`, "hrm"),
@@ -50,7 +46,7 @@ var approvalRules = []approvalRule{
 	rule(http.MethodPost, `/api/v1/commission/records/`+idSeg+`/(approve|mark-paid)`, "commission"),
 	rule(http.MethodPost, `/api/v1/sales/orders/`+idSeg+`/(approve|reject)`, "sales"),
 	rule(http.MethodPost, `/api/v1/sales/invoices/`+idSeg+`/(approve|reject)`, "sales"),
-	rule(http.MethodPost, `/api/v1/sales/trade-invoices/`+idSeg+`/(issue|cancel)`, "sales"),
+	rule(http.MethodPost, `/api/v1/sales/trade-invoices/`+idSeg+`/(issue|cancel)`, "trade-invoices"),
 	rule(http.MethodPost, `/api/v1/sales/down-payments/`+idSeg+`/apply`, "sales"),
 	rule(http.MethodPost, `/api/v1/procurement/(requests|orders|invoices)/`+idSeg+`/(approve|reject)`, "procurement"),
 	rule(http.MethodPost, `/api/v1/procurement/orders/`+idSeg+`/cancel`, "procurement"),
@@ -90,9 +86,9 @@ func approvalModuleFor(method, path string) (string, bool) {
 // concerns so it can be tested exhaustively.
 //
 //   - a JWT admin can always approve (the primary account is never locked out);
-//   - a user with a custom Role can approve only where that role's permission for
-//     the module has CanApprove;
-//   - a user without a custom Role falls back to the legacy account role:
+//   - a user with 1+ custom Roles can approve only where their merged permission
+//     for the module has CanApprove;
+//   - a user without custom Roles falls back to the legacy account role:
 //     admin and manager may approve, staff may not.
 func mayApprove(jwtRole string, user *userDomain.User, perm *domain.Permission) bool {
 	if strings.EqualFold(jwtRole, string(userDomain.RoleAdmin)) {
@@ -107,9 +103,21 @@ func mayApprove(jwtRole string, user *userDomain.User, perm *domain.Permission) 
 	return user.Role == userDomain.RoleAdmin || user.Role == userDomain.RoleManager
 }
 
+func mayApproveMerged(jwtRole string, user *userDomain.User, hasCustomRoles bool, perm actor.ModulePermission, exists bool) bool {
+	if strings.EqualFold(jwtRole, string(userDomain.RoleAdmin)) {
+		return true
+	}
+	if user == nil {
+		return false
+	}
+	if hasCustomRoles {
+		return exists && perm.CanApprove
+	}
+	return user.Role == userDomain.RoleAdmin || user.Role == userDomain.RoleManager
+}
+
 // ApprovalGate rejects approval-type requests from users who lack approval
-// rights. Unlike Enforce it fails CLOSED: if the user cannot be loaded, the
-// approval is refused rather than allowed.
+// rights across any of their assigned roles. Fails CLOSED on lookup error.
 func ApprovalGate(db *gorm.DB) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		module, ok := approvalModuleFor(c.Method(), c.Path())
@@ -124,6 +132,17 @@ func ApprovalGate(db *gorm.DB) fiber.Handler {
 			return c.Next()
 		}
 
+		// Reuse merged permissions already loaded by Enforce when available.
+		if actor.IsRBACActive(c.UserContext()) {
+			if perms, has := actor.PermissionsFrom(c.UserContext()); has {
+				p, exists := perms[module]
+				if !exists || !p.CanApprove {
+					return errors.NewForbidden("You do not have permission to approve, reject or pay documents in this module")
+				}
+				return c.Next()
+			}
+		}
+
 		var user userDomain.User
 		if err := db.Where("id = ?", claims.UserID).First(&user).Error; err != nil {
 			if err == gorm.ErrRecordNotFound {
@@ -132,24 +151,19 @@ func ApprovalGate(db *gorm.DB) fiber.Handler {
 			return errors.NewInternal(err, "Unable to verify your approval permission")
 		}
 
-		var perm *domain.Permission
-		if user.RoleID != nil {
-			var p domain.Permission
-			switch err := db.Where("role_id = ? AND module = ?", *user.RoleID, module).First(&p).Error; err {
-			case nil:
-				perm = &p
-			case gorm.ErrRecordNotFound:
-				if parent, hasParent := moduleParentFallback[module]; hasParent {
-					if err2 := db.Where("role_id = ? AND module = ?", *user.RoleID, parent).First(&p).Error; err2 == nil {
-						perm = &p
-					}
-				}
-			default:
+		roleIDs := loadUserRoleIDs(db, &user)
+		hasCustomRoles := len(roleIDs) > 0
+		var p actor.ModulePermission
+		var exists bool
+		if hasCustomRoles {
+			_, merged, err := loadMergedPermissions(db, roleIDs)
+			if err != nil {
 				return errors.NewInternal(err, "Unable to verify your approval permission")
 			}
+			p, exists = merged[module]
 		}
 
-		if !mayApprove(claims.Role, &user, perm) {
+		if !mayApproveMerged(claims.Role, &user, hasCustomRoles, p, exists) {
 			return errors.NewForbidden("You do not have permission to approve, reject or pay documents in this module")
 		}
 		return c.Next()

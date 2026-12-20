@@ -55,7 +55,7 @@ func NewHRMUseCaseWithProvisioner(repo domain.HRMRepository, provisioner Account
 
 func (uc *hrmUseCase) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO) (*EmployeeResponseDTO, error) {
 	if !actor.CanEditPayroll(ctx) && (dto.BaseSalary > 0 || dto.WeeklyDailyRate > 0) {
-		return nil, apperrors.NewForbidden("Role Anda (HRIS_GENERAL) tidak diizinkan mengisi nominal gaji karyawan.")
+		return nil, apperrors.NewForbidden("Role Anda tidak memiliki izin pada modul Payroll untuk mengisi nominal gaji karyawan.")
 	}
 
 	name := strings.TrimSpace(dto.Name)
@@ -134,7 +134,13 @@ func (uc *hrmUseCase) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO)
 	var userID *uuid.UUID
 	jobDesc := strings.TrimSpace(dto.JobDescription)
 	if uc.provisioner != nil && uc.companyID != nil && email != "" {
-		acc, err := uc.provisioner.ProvisionEmployeeAccount(ctx, *uc.companyID, name, email, dto.RbacRoleID)
+		var acc *ProvisionedAccountDTO
+		var err error
+		if mp, ok := uc.provisioner.(MultiRoleAccountProvisioner); ok && len(dto.RbacRoleIDs) > 0 {
+			acc, err = mp.ProvisionEmployeeAccountMulti(ctx, *uc.companyID, name, email, dto.RbacRoleIDs)
+		} else {
+			acc, err = uc.provisioner.ProvisionEmployeeAccount(ctx, *uc.companyID, name, email, dto.RbacRoleID)
+		}
 		if err != nil {
 			var appErr *apperrors.AppError
 			if errors.As(err, &appErr) {
@@ -205,7 +211,9 @@ func (uc *hrmUseCase) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO)
 	res.ProvisionedAccount = provisioned
 	if provisioned != nil {
 		res.RbacRoleID = provisioned.RbacRoleID
+		res.RbacRoleIDs = provisioned.RbacRoleIDs
 		res.RbacRoleName = provisioned.RbacRoleName
+		res.RbacRoleNames = provisioned.RbacRoleNames
 		active := true
 		res.AccountActive = &active
 		loggedIn := false
@@ -237,7 +245,9 @@ func (uc *hrmUseCase) enrichEmployeeAccounts(ctx context.Context, list []Employe
 		}
 		if info, ok := accounts[*list[i].UserID]; ok {
 			list[i].RbacRoleID = info.RbacRoleID
+			list[i].RbacRoleIDs = info.RbacRoleIDs
 			list[i].RbacRoleName = info.RbacRoleName
+			list[i].RbacRoleNames = info.RbacRoleNames
 			active := info.IsActive
 			loggedIn := info.HasLoggedIn
 			list[i].AccountActive = &active

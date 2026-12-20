@@ -394,6 +394,9 @@ func (uc *customerUseCase) SetStatus(ctx context.Context, id uuid.UUID, status s
 }
 
 func canChangeStatus(ctx context.Context) bool {
+	if actor.IsRBACActive(ctx) {
+		return actor.CanEditModule(ctx, "customers")
+	}
 	roles := actor.RolesFrom(ctx)
 	if len(roles) == 0 {
 		return true

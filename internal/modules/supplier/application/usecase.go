@@ -362,6 +362,9 @@ func (uc *supplierUseCase) SetStatus(ctx context.Context, id uuid.UUID, status s
 }
 
 func canChangeStatus(ctx context.Context) bool {
+	if actor.IsRBACActive(ctx) {
+		return actor.CanEditModule(ctx, "suppliers")
+	}
 	roles := actor.RolesFrom(ctx)
 	if len(roles) == 0 {
 		return true

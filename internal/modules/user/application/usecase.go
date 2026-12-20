@@ -65,13 +65,24 @@ func (uc *userUseCase) Create(ctx context.Context, dto CreateUserDTO) (*UserResp
 		role = domain.RoleStaff
 	}
 
+	var requestedIDs *[]uuid.UUID
+	if len(dto.RoleIDs) > 0 {
+		requestedIDs = &dto.RoleIDs
+	}
+	roleIDs := ResolveRequestedRoleIDs(dto.RoleID, requestedIDs)
+	var primaryRoleID *uuid.UUID
+	if len(roleIDs) > 0 {
+		id := roleIDs[0]
+		primaryRoleID = &id
+	}
+
 	user := &domain.User{
 		CompanyID:    dto.CompanyID,
 		Name:         name,
 		Email:        email,
 		PasswordHash: hash,
 		Role:         role,
-		RoleID:       dto.RoleID,
+		RoleID:       primaryRoleID,
 		IsActive:     true,
 		HasLoggedIn:  false,
 	}
@@ -80,7 +91,14 @@ func (uc *userUseCase) Create(ctx context.Context, dto CreateUserDTO) (*UserResp
 		return nil, apperrors.NewInternal(err, "Failed to create user")
 	}
 
+	if len(roleIDs) > 0 {
+		if err := uc.repo.ReplaceUserRoles(ctx, user.ID, roleIDs); err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to assign user roles")
+		}
+	}
+
 	res := ToUserResponse(user)
+	res.RoleIDs = roleIDs
 	return &res, nil
 }
 
@@ -93,7 +111,19 @@ func (uc *userUseCase) GetByID(ctx context.Context, id uuid.UUID) (*UserResponse
 		return nil, apperrors.NewNotFound("User not found")
 	}
 
+	roleIDs, err := uc.repo.GetRoleIDsByUserID(ctx, user.ID)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to retrieve user roles")
+	}
+
 	res := ToUserResponse(user)
+	res.RoleIDs = roleIDs
+	if len(roleIDs) > 0 {
+		primary := roleIDs[0]
+		res.RoleID = &primary
+	} else {
+		res.RoleID = nil
+	}
 	return &res, nil
 }
 
@@ -113,9 +143,24 @@ func (uc *userUseCase) List(ctx context.Context, query types.PaginationQuery, co
 		return nil, types.PaginationMeta{}, apperrors.NewInternal(err, "Failed to list users")
 	}
 
+	ids := make([]uuid.UUID, 0, len(users))
+	for _, u := range users {
+		ids = append(ids, u.ID)
+	}
+	rolesMap, err := uc.repo.GetRoleIDsByUserIDs(ctx, ids)
+	if err != nil {
+		return nil, types.PaginationMeta{}, apperrors.NewInternal(err, "Failed to load user roles")
+	}
+
 	dtos := make([]UserResponseDTO, len(users))
 	for i := range users {
-		dtos[i] = ToUserResponse(&users[i])
+		dto := ToUserResponse(&users[i])
+		if rids, ok := rolesMap[users[i].ID]; ok && len(rids) > 0 {
+			dto.RoleIDs = rids
+			primary := rids[0]
+			dto.RoleID = &primary
+		}
+		dtos[i] = dto
 	}
 
 	meta := types.NewPaginationMeta(total, query.Page, query.PerPage)
@@ -148,7 +193,14 @@ func (uc *userUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateUserD
 	if err := uc.repo.Update(ctx, user); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update user")
 	}
+
+	roleIDs, _ := uc.repo.GetRoleIDsByUserID(ctx, user.ID)
 	response := ToUserResponse(user)
+	response.RoleIDs = roleIDs
+	if len(roleIDs) > 0 {
+		primary := roleIDs[0]
+		response.RoleID = &primary
+	}
 	return &response, nil
 }
 
@@ -161,13 +213,20 @@ func (uc *userUseCase) AssignRole(ctx context.Context, id uuid.UUID, dto AssignR
 		return nil, apperrors.NewNotFound("User not found")
 	}
 
-	user.RoleID = dto.RoleID
+	roleIDs := ResolveRequestedRoleIDs(dto.RoleID, dto.RoleIDs)
+	if err := uc.repo.ReplaceUserRoles(ctx, user.ID, roleIDs); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to assign roles")
+	}
 
-	if err := uc.repo.Update(ctx, user); err != nil {
-		return nil, apperrors.NewInternal(err, "Failed to assign role")
+	if len(roleIDs) > 0 {
+		primary := roleIDs[0]
+		user.RoleID = &primary
+	} else {
+		user.RoleID = nil
 	}
 
 	res := ToUserResponse(user)
+	res.RoleIDs = roleIDs
 	return &res, nil
 }
 

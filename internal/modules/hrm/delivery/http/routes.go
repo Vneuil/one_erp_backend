@@ -71,8 +71,8 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	hrm.Post("/attendance/clock-out", h.ClockOut)
 	hrm.Get("/attendance", h.ListAttendance)
 	hrm.Get("/attendance/locations", h.ListAttendanceLocations)
-	hrm.Post("/attendance/locations", middleware.RequireRoles("admin"), h.CreateAttendanceLocation)
-	hrm.Delete("/attendance/locations/:id", middleware.RequireRoles("admin"), h.DeleteAttendanceLocation)
+	hrm.Post("/attendance/locations", h.CreateAttendanceLocation)
+	hrm.Delete("/attendance/locations/:id", h.DeleteAttendanceLocation)
 
 	hrm.Get("/employees/:id/training-history", h.GetTrainingHistory)
 }

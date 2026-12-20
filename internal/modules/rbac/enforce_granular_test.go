@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/divinecoid/one-backend/internal/modules/rbac/domain"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 )
 
 func TestIsSubmitPath(t *testing.T) {
@@ -29,8 +29,7 @@ func TestIsSubmitPath(t *testing.T) {
 }
 
 func TestGranularPermissionsDefaults(t *testing.T) {
-	perm := domain.Permission{
-		Module:        "sales",
+	perm := actor.ModulePermission{
 		CanView:       true,
 		CanCreate:     true,
 		CanEdit:       true,
@@ -71,7 +70,7 @@ func TestModuleFromPathBOMRouting(t *testing.T) {
 func TestPermissionAllowsMethodBOMEdit(t *testing.T) {
 	bomPath := "/api/v1/manufacturing/bom/123e4567-e89b-12d3-a456-426614174000"
 
-	viewOnly := domain.Permission{Module: "bom", CanView: true}
+	viewOnly := actor.ModulePermission{CanView: true}
 	if ok, _ := permissionAllowsMethod(http.MethodGet, bomPath, viewOnly); !ok {
 		t.Errorf("expected GET to be allowed when CanView=true")
 	}
@@ -79,12 +78,12 @@ func TestPermissionAllowsMethodBOMEdit(t *testing.T) {
 		t.Errorf("expected PUT to be denied when CanEdit=false and CanManage=false")
 	}
 
-	canEdit := domain.Permission{Module: "bom", CanView: true, CanEdit: true}
+	canEdit := actor.ModulePermission{CanView: true, CanEdit: true}
 	if ok, _ := permissionAllowsMethod(http.MethodPut, bomPath, canEdit); !ok {
 		t.Errorf("expected PUT to be allowed when CanEdit=true")
 	}
 
-	canManage := domain.Permission{Module: "bom", CanView: true, CanManage: true}
+	canManage := actor.ModulePermission{CanView: true, CanManage: true}
 	if ok, _ := permissionAllowsMethod(http.MethodPatch, bomPath, canManage); !ok {
 		t.Errorf("expected PATCH to be allowed when CanManage=true")
 	}

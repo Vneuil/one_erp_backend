@@ -16,8 +16,26 @@ type nameKey struct{}
 type userIDKey struct{}
 type rolesKey struct{}
 type roleIDKey struct{}
+type roleIDsKey struct{}
+type permsKey struct{}
+type rbacActiveKey struct{}
 type payrollAccessKey struct{}
 type canViewPricesKey struct{}
+type canEditPricesKey struct{}
+
+// ModulePermission represents the merged (union across all assigned roles)
+// RBAC permission flags for a single module.
+type ModulePermission struct {
+	CanView       bool
+	CanCreate     bool
+	CanEdit       bool
+	CanDelete     bool
+	CanSubmit     bool
+	CanManage     bool
+	CanApprove    bool
+	CanViewPrices bool
+	CanEditPrices bool
+}
 
 type payrollAccess struct {
 	canView bool
@@ -67,7 +85,7 @@ func DisplayNameFrom(ctx context.Context) string {
 }
 
 // WithRoles returns ctx carrying the caller's effective role names (legacy role
-// and/or assigned RBAC role name).
+// and/or assigned RBAC role names).
 func WithRoles(ctx context.Context, roles []string) context.Context {
 	seen := make(map[string]bool, len(roles))
 	clean := make([]string, 0, len(roles))
@@ -91,21 +109,164 @@ func RolesFrom(ctx context.Context) []string {
 	return roles
 }
 
-// WithRoleID returns ctx carrying the caller's assigned RBAC role UUID.
+// WithRoleID returns ctx carrying the caller's primary assigned RBAC role UUID.
 func WithRoleID(ctx context.Context, id uuid.UUID) context.Context {
 	if id == uuid.Nil {
 		return ctx
 	}
-	return context.WithValue(ctx, roleIDKey{}, id)
+	ctx = context.WithValue(ctx, roleIDKey{}, id)
+	if existing := RoleIDsFrom(ctx); len(existing) == 0 {
+		ctx = context.WithValue(ctx, roleIDsKey{}, []uuid.UUID{id})
+	}
+	return ctx
 }
 
-// RoleIDFrom returns the caller's assigned RBAC role UUID, or nil when unavailable.
+// RoleIDFrom returns the caller's primary assigned RBAC role UUID, or nil when unavailable.
 func RoleIDFrom(ctx context.Context) *uuid.UUID {
 	id, ok := ctx.Value(roleIDKey{}).(uuid.UUID)
 	if !ok || id == uuid.Nil {
 		return nil
 	}
 	return &id
+}
+
+// WithRoleIDs returns ctx carrying all assigned RBAC role UUIDs for the caller.
+// It also populates roleIDKey with the first UUID for legacy callers.
+func WithRoleIDs(ctx context.Context, ids []uuid.UUID) context.Context {
+	seen := make(map[uuid.UUID]bool, len(ids))
+	clean := make([]uuid.UUID, 0, len(ids))
+	for _, id := range ids {
+		if id == uuid.Nil || seen[id] {
+			continue
+		}
+		seen[id] = true
+		clean = append(clean, id)
+	}
+	ctx = context.WithValue(ctx, roleIDsKey{}, clean)
+	if len(clean) > 0 {
+		ctx = context.WithValue(ctx, roleIDKey{}, clean[0])
+	}
+	return ctx
+}
+
+// RoleIDsFrom returns all assigned RBAC role UUIDs stored on ctx, falling back
+// to the single RoleIDFrom when only WithRoleID was called.
+func RoleIDsFrom(ctx context.Context) []uuid.UUID {
+	if ids, ok := ctx.Value(roleIDsKey{}).([]uuid.UUID); ok && len(ids) > 0 {
+		out := make([]uuid.UUID, len(ids))
+		copy(out, ids)
+		return out
+	}
+	if id := RoleIDFrom(ctx); id != nil {
+		return []uuid.UUID{*id}
+	}
+	return nil
+}
+
+// WithRBACActive marks whether dynamic RBAC permission evaluation is active
+// for the current request (i.e. user has one or more assigned RBAC roles).
+func WithRBACActive(ctx context.Context, active bool) context.Context {
+	return context.WithValue(ctx, rbacActiveKey{}, active)
+}
+
+// IsRBACActive reports whether dynamic RBAC permissions govern this request.
+func IsRBACActive(ctx context.Context) bool {
+	v, _ := ctx.Value(rbacActiveKey{}).(bool)
+	return v
+}
+
+// WithPermissions attaches the merged per-module RBAC permissions map to ctx.
+func WithPermissions(ctx context.Context, perms map[string]ModulePermission) context.Context {
+	cp := make(map[string]ModulePermission, len(perms))
+	for k, v := range perms {
+		cp[k] = v
+	}
+	return context.WithValue(ctx, permsKey{}, cp)
+}
+
+// PermissionsFrom returns the merged RBAC permissions map and whether it was set.
+func PermissionsFrom(ctx context.Context) (map[string]ModulePermission, bool) {
+	perms, ok := ctx.Value(permsKey{}).(map[string]ModulePermission)
+	return perms, ok
+}
+
+// HasModulePermission evaluates fn against module's merged RBAC permission when
+// RBAC is active. Returns (allowed, true) if evaluated via RBAC, or (false, false)
+// when dynamic RBAC is not active on ctx.
+func HasModulePermission(ctx context.Context, module string, fn func(ModulePermission) bool) (bool, bool) {
+	if !IsRBACActive(ctx) {
+		return false, false
+	}
+	perms, ok := PermissionsFrom(ctx)
+	if !ok {
+		return false, true
+	}
+	p, exists := perms[module]
+	if !exists {
+		return false, true
+	}
+	return fn(p), true
+}
+
+func CanViewModule(ctx context.Context, module string) bool {
+	ok, evaluated := HasModulePermission(ctx, module, func(p ModulePermission) bool {
+		return p.CanView
+	})
+	return evaluated && ok
+}
+
+func CanCreateModule(ctx context.Context, module string) bool {
+	ok, evaluated := HasModulePermission(ctx, module, func(p ModulePermission) bool {
+		return p.CanCreate || p.CanManage
+	})
+	return evaluated && ok
+}
+
+func CanEditModule(ctx context.Context, module string) bool {
+	ok, evaluated := HasModulePermission(ctx, module, func(p ModulePermission) bool {
+		return p.CanEdit || p.CanManage
+	})
+	return evaluated && ok
+}
+
+func CanDeleteModule(ctx context.Context, module string) bool {
+	ok, evaluated := HasModulePermission(ctx, module, func(p ModulePermission) bool {
+		return p.CanDelete || p.CanManage
+	})
+	return evaluated && ok
+}
+
+func CanApproveModule(ctx context.Context, module string) bool {
+	ok, evaluated := HasModulePermission(ctx, module, func(p ModulePermission) bool {
+		return p.CanApprove
+	})
+	return evaluated && ok
+}
+
+func CanViewModulePrices(ctx context.Context, module string) bool {
+	ok, evaluated := HasModulePermission(ctx, module, func(p ModulePermission) bool {
+		return p.CanViewPrices || p.CanEditPrices
+	})
+	return evaluated && ok
+}
+
+func CanEditModulePrices(ctx context.Context, module string) bool {
+	ok, evaluated := HasModulePermission(ctx, module, func(p ModulePermission) bool {
+		return p.CanEditPrices
+	})
+	return evaluated && ok
+}
+
+// CanOverrideFinalDoc reports whether the caller may edit/override finalized documents.
+// When RBAC is active, this is dynamically driven by the "final-doc-override" module permission.
+// Otherwise, it falls back to legacy admin/owner role checks.
+func CanOverrideFinalDoc(ctx context.Context) bool {
+	if allowed, evaluated := HasModulePermission(ctx, "final-doc-override", func(p ModulePermission) bool {
+		return p.CanEdit || p.CanManage || p.CanApprove
+	}); evaluated {
+		return allowed
+	}
+	return IsAdminOrOwner(ctx)
 }
 
 // IsOwner reports whether any of the caller's effective roles is strictly "owner".
@@ -145,27 +306,40 @@ func PayrollAccessFrom(ctx context.Context) (bool, bool, bool) {
 // CanViewPayroll returns true when payroll access is granted or when no HTTP
 // RBAC flag was attached to ctx (e.g., background jobs, seeds, unit tests).
 func CanViewPayroll(ctx context.Context) bool {
+	if v, ok := ctx.Value(payrollAccessKey{}).(payrollAccess); ok {
+		if !IsRBACActive(ctx) && IsAdminOrOwner(ctx) {
+			return true
+		}
+		return v.canView
+	}
+	if IsRBACActive(ctx) {
+		return CanViewModule(ctx, "payroll")
+	}
 	if IsAdminOrOwner(ctx) {
 		return true
 	}
-	v, ok := ctx.Value(payrollAccessKey{}).(payrollAccess)
-	if !ok {
-		return true
-	}
-	return v.canView
+	return true
 }
 
 // CanEditPayroll returns true when payroll mutation access is granted or when
 // no HTTP RBAC flag was attached to ctx.
 func CanEditPayroll(ctx context.Context) bool {
+	if v, ok := ctx.Value(payrollAccessKey{}).(payrollAccess); ok {
+		if !IsRBACActive(ctx) && IsAdminOrOwner(ctx) {
+			return true
+		}
+		return v.canEdit
+	}
+	if IsRBACActive(ctx) {
+		allowed, _ := HasModulePermission(ctx, "payroll", func(p ModulePermission) bool {
+			return p.CanEdit || p.CanManage || p.CanCreate
+		})
+		return allowed
+	}
 	if IsAdminOrOwner(ctx) {
 		return true
 	}
-	v, ok := ctx.Value(payrollAccessKey{}).(payrollAccess)
-	if !ok {
-		return true
-	}
-	return v.canEdit
+	return true
 }
 
 // WithCanViewPrices stores whether the caller is permitted to view monetary/price fields.
@@ -173,10 +347,15 @@ func WithCanViewPrices(ctx context.Context, canView bool) context.Context {
 	return context.WithValue(ctx, canViewPricesKey{}, canView)
 }
 
+func canViewPricesSet(ctx context.Context) (bool, bool) {
+	v, ok := ctx.Value(canViewPricesKey{}).(bool)
+	return v, ok
+}
+
 // CanViewPricesFrom reports whether monetary/price fields should be visible to the caller.
-// Defaults to true for admins/owners and background/test contexts without an HTTP RBAC flag.
+// Defaults to true for legacy admins/owners and background/test contexts without an HTTP RBAC flag.
 func CanViewPricesFrom(ctx context.Context) bool {
-	if IsAdminOrOwner(ctx) {
+	if !IsRBACActive(ctx) && IsAdminOrOwner(ctx) {
 		return true
 	}
 	v, ok := ctx.Value(canViewPricesKey{}).(bool)
@@ -184,4 +363,15 @@ func CanViewPricesFrom(ctx context.Context) bool {
 		return true
 	}
 	return v
+}
+
+// WithCanEditPrices stores whether the caller is permitted to edit/set price fields.
+func WithCanEditPrices(ctx context.Context, canEdit bool) context.Context {
+	return context.WithValue(ctx, canEditPricesKey{}, canEdit)
+}
+
+// CanEditPricesFrom reports whether price-edit access was explicitly set and its value.
+func CanEditPricesFrom(ctx context.Context) (bool, bool) {
+	v, ok := ctx.Value(canEditPricesKey{}).(bool)
+	return v, ok
 }

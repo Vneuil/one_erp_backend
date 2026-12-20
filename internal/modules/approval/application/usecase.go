@@ -384,8 +384,13 @@ func roleMatchesStep(ctx context.Context, actorRole string, step *domain.Approva
 		return true
 	}
 	if step.ApproverRoleID != nil {
-		if actorRoleID := actor.RoleIDFrom(ctx); actorRoleID != nil {
-			return *step.ApproverRoleID == *actorRoleID
+		if actorRoleIDs := actor.RoleIDsFrom(ctx); len(actorRoleIDs) > 0 {
+			for _, id := range actorRoleIDs {
+				if *step.ApproverRoleID == id {
+					return true
+				}
+			}
+			return false
 		}
 	}
 	return roleMatchesActor(ctx, actorRole, step.ApproverRole)

@@ -91,6 +91,28 @@ func (r *stubRBACRepo) GetPermission(_ context.Context, roleID uuid.UUID, module
 	return nil, nil
 }
 
+func (r *stubRBACRepo) ListRolesByIDs(_ context.Context, ids []uuid.UUID) ([]domain.Role, error) {
+	var out []domain.Role
+	for _, id := range ids {
+		if role, ok := r.roles[id]; ok {
+			out = append(out, *role)
+		}
+	}
+	return out, nil
+}
+
+func (r *stubRBACRepo) ListPermissionsByRoleIDs(_ context.Context, roleIDs []uuid.UUID) ([]domain.Permission, error) {
+	var out []domain.Permission
+	for _, id := range roleIDs {
+		out = append(out, r.perms[id]...)
+	}
+	return out, nil
+}
+
+func (r *stubRBACRepo) ListUserRoleIDs(_ context.Context, _ uuid.UUID) ([]uuid.UUID, error) {
+	return []uuid.UUID{}, nil
+}
+
 func TestCreateRoleRequiresJobDescription(t *testing.T) {
 	ctx := context.Background()
 	companyID := uuid.New()

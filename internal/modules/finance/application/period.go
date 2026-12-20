@@ -78,8 +78,13 @@ var periodManageRoles = []string{
 	"accounting", "akuntan", "accountant", "finance",
 }
 
-// CanManagePeriods reports whether the caller has Owner, Admin, Accounting, or Finance authority.
+// CanManagePeriods reports whether the caller may manage accounting periods.
+// When dynamic RBAC is active, this checks the "finance" module's CanApprove
+// (or CanManage) permission instead of hardcoded role names.
 func CanManagePeriods(ctx context.Context) bool {
+	if actor.IsRBACActive(ctx) {
+		return actor.CanApproveModule(ctx, "finance")
+	}
 	if len(actor.RolesFrom(ctx)) == 0 {
 		return true
 	}

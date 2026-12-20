@@ -27,15 +27,31 @@ func NewUserEmployeeSyncer(cpDB *gorm.DB, mgr *tenantMgr.Manager) userApp.Employ
 	return &userEmployeeSyncer{cpDB: cpDB, tenantMgr: mgr}
 }
 
-func (s *userEmployeeSyncer) lookupRoleDetails(ctx context.Context, roleID *uuid.UUID) (name, jobDesc string) {
-	if s.cpDB == nil || roleID == nil || *roleID == uuid.Nil {
-		return "", ""
+func (s *userEmployeeSyncer) lookupRolesDetails(ctx context.Context, roleIDs []uuid.UUID) (names []string, jobDesc string) {
+	if s.cpDB == nil || len(roleIDs) == 0 {
+		return nil, ""
 	}
 	rbacRepo := rbacInfra.NewRBACRepository(s.cpDB)
-	if r, err := rbacRepo.GetRoleByID(ctx, *roleID); err == nil && r != nil {
-		return r.Name, r.JobDescription
+	roles, err := rbacRepo.ListRolesByIDs(ctx, roleIDs)
+	if err != nil || len(roles) == 0 {
+		return nil, ""
 	}
-	return "", ""
+	byID := make(map[uuid.UUID]struct{ name, jd string }, len(roles))
+	for _, r := range roles {
+		byID[r.ID] = struct{ name, jd string }{r.Name, r.JobDescription}
+	}
+	var jds []string
+	for _, id := range roleIDs {
+		if info, ok := byID[id]; ok {
+			if info.name != "" {
+				names = append(names, info.name)
+			}
+			if jd := strings.TrimSpace(info.jd); jd != "" {
+				jds = append(jds, jd)
+			}
+		}
+	}
+	return names, strings.Join(jds, "\n\n")
 }
 
 func (s *userEmployeeSyncer) SyncUserToEmployee(
@@ -60,9 +76,18 @@ func (s *userEmployeeSyncer) SyncUserToEmployee(
 		}
 	}
 
-	roleName, roleJobDesc := s.lookupRoleDetails(ctx, u.RoleID)
+	roleIDs := u.RoleIDs
+	if len(roleIDs) == 0 && u.RoleID != nil && *u.RoleID != uuid.Nil {
+		roleIDs = []uuid.UUID{*u.RoleID}
+	}
+	roleNames, roleJobDesc := s.lookupRolesDetails(ctx, roleIDs)
+	primaryRoleName := ""
+	if len(roleNames) > 0 {
+		primaryRoleName = roleNames[0]
+	}
 	info := &userApp.LinkedEmployeeInfo{
-		RoleName: roleName,
+		RoleName:  primaryRoleName,
+		RoleNames: roleNames,
 	}
 
 	if s.tenantMgr == nil {
@@ -195,9 +220,21 @@ func (s *userEmployeeSyncer) EnrichUsers(
 	}
 
 	for i := range users {
-		if users[i].RoleID != nil {
-			if name, ok := roleNames[*users[i].RoleID]; ok {
-				users[i].RoleName = name
+		rids := users[i].RoleIDs
+		if len(rids) == 0 && users[i].RoleID != nil && *users[i].RoleID != uuid.Nil {
+			rids = []uuid.UUID{*users[i].RoleID}
+			users[i].RoleIDs = rids
+		}
+		if len(rids) > 0 {
+			var names []string
+			for _, rid := range rids {
+				if name, ok := roleNames[rid]; ok && name != "" {
+					names = append(names, name)
+				}
+			}
+			if len(names) > 0 {
+				users[i].RoleNames = names
+				users[i].RoleName = names[0]
 			}
 		}
 		var matched *domain.Employee
