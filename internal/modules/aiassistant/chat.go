@@ -95,7 +95,7 @@ func (h *Handler) runTurn(ctx, userCtx context.Context, db *gorm.DB, cl Caller, 
 		return nil, apperrors.NewForbidden("Role Anda tidak memiliki akses ke data yang dapat dijawab oleh Asisten AI.")
 	}
 
-	conv, history, err := h.openConversation(ctx, db, cl, req.ConversationID, text)
+	conv, history, err := h.openConversation(ctx, db, cl, req.ConversationID, text, s.MemoryMessages)
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +195,7 @@ func (h *Handler) Chat(c *fiber.Ctx) error {
 // openConversation returns the caller's conversation (creating one when no id is
 // given) and its recent history. A conversation owned by someone else is
 // reported as not found so ids cannot be probed.
-func (h *Handler) openConversation(ctx context.Context, db *gorm.DB, cl Caller, idStr, firstText string) (*Conversation, []ChatMessage, error) {
+func (h *Handler) openConversation(ctx context.Context, db *gorm.DB, cl Caller, idStr, firstText string, memory int) (*Conversation, []ChatMessage, error) {
 	ctx = audit.WithSkip(ctx)
 	if strings.TrimSpace(idStr) == "" {
 		title := []rune(firstText)
@@ -216,12 +216,22 @@ func (h *Handler) openConversation(ctx context.Context, db *gorm.DB, cl Caller, 
 	if err := db.WithContext(ctx).Where("id = ? AND user_id = ?", id, cl.UserID).First(&conv).Error; err != nil {
 		return nil, nil, apperrors.NewNotFound("Percakapan tidak ditemukan")
 	}
+	if memory <= 0 {
+		return &conv, nil, nil
+	}
+	if memory > historyLimit {
+		memory = historyLimit
+	}
 	var rows []Message
-	if err := db.WithContext(ctx).Where("conversation_id = ?", conv.ID).Order("created_at desc").Limit(historyLimit).Find(&rows).Error; err != nil {
+	if err := db.WithContext(ctx).Where("conversation_id = ?", conv.ID).Order("created_at desc").Limit(memory).Find(&rows).Error; err != nil {
 		return nil, nil, err
 	}
 	hist := make([]ChatMessage, 0, len(rows))
 	for i := len(rows) - 1; i >= 0; i-- {
+		// the context must begin with a user turn (required by some providers)
+		if len(hist) == 0 && rows[i].Role != "user" {
+			continue
+		}
 		hist = append(hist, ChatMessage{Role: rows[i].Role, Content: rows[i].Content})
 	}
 	return &conv, hist, nil

@@ -29,6 +29,7 @@ type settingsView struct {
 	KeyHint          string         `json:"keyHint"`
 	WriteEnabled     bool           `json:"writeEnabled"`
 	DailyTokenBudget int            `json:"dailyTokenBudget"`
+	MemoryMessages   int            `json:"memoryMessages"`
 	Providers        []ProviderInfo `json:"providers"`
 }
 
@@ -72,7 +73,7 @@ func view(s *Settings) settingsView {
 	if s == nil {
 		return v
 	}
-	v.Provider, v.Model, v.WriteEnabled, v.DailyTokenBudget = s.Provider, s.Model, s.WriteEnabled, s.DailyTokenBudget
+	v.Provider, v.Model, v.WriteEnabled, v.DailyTokenBudget, v.MemoryMessages = s.Provider, s.Model, s.WriteEnabled, s.DailyTokenBudget, s.MemoryMessages
 	if key, err := crypto.Decrypt(s.APIKey); err == nil && key != "" {
 		v.HasAPIKey = true
 		if len(key) > 4 {
@@ -107,6 +108,7 @@ func (h *Handler) Save(c *fiber.Ctx) error {
 		APIKey           string `json:"apiKey"`
 		WriteEnabled     *bool  `json:"writeEnabled"`
 		DailyTokenBudget *int   `json:"dailyTokenBudget"`
+		MemoryMessages   *int   `json:"memoryMessages"`
 	}
 	if err := c.BodyParser(&in); err != nil {
 		return apperrors.NewBadRequest("Invalid request body")
@@ -136,6 +138,12 @@ func (h *Handler) Save(c *fiber.Ctx) error {
 	}
 	if in.WriteEnabled != nil {
 		s.WriteEnabled = *in.WriteEnabled
+	}
+	if in.MemoryMessages != nil {
+		if *in.MemoryMessages < 0 || *in.MemoryMessages > historyLimit {
+			return apperrors.NewBadRequest(fmt.Sprintf("Memori percakapan harus antara 0 dan %d pesan", historyLimit))
+		}
+		s.MemoryMessages = *in.MemoryMessages
 	}
 	if in.DailyTokenBudget != nil {
 		if *in.DailyTokenBudget < 0 || *in.DailyTokenBudget > 1_000_000_000 {
