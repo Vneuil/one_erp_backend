@@ -14,11 +14,23 @@ type fakeSOApprovalUC struct {
 	approvalApp.ApprovalUseCase
 	requiresApproval bool
 	submitCalls      int
+	activeReq        *approvalApp.RequestResponseDTO
 }
 
 func (f *fakeSOApprovalUC) SubmitDocument(_ context.Context, _ approvalApp.SubmitDocumentDTO) (*approvalApp.SubmitResultDTO, error) {
 	f.submitCalls++
-	return &approvalApp.SubmitResultDTO{RequiresApproval: f.requiresApproval}, nil
+	return &approvalApp.SubmitResultDTO{RequiresApproval: f.requiresApproval, Request: f.activeReq}, nil
+}
+
+func (f *fakeSOApprovalUC) GetActiveRequestForDocument(_ context.Context, _ string, _ uuid.UUID) (*approvalApp.RequestResponseDTO, error) {
+	return f.activeReq, nil
+}
+
+func (f *fakeSOApprovalUC) ApproveStep(_ context.Context, _ uuid.UUID, _ approvalApp.ActOnStepDTO) (*approvalApp.RequestResponseDTO, error) {
+	if f.activeReq != nil {
+		f.activeReq.Status = "approved"
+	}
+	return f.activeReq, nil
 }
 
 type fakeSOWorkflowRepo struct {
@@ -157,5 +169,49 @@ func TestSalesOrderFiveStatusAndOwnerLock(t *testing.T) {
 	})
 	if err != nil || mpOrder.Status != "Confirmed" {
 		t.Fatalf("expected marketplace order to remain Confirmed, got %v err=%v", mpOrder, err)
+	}
+}
+
+func TestApproveOrderDoesNotStampRejectionAndRejectStampsReason(t *testing.T) {
+	ctx := actor.WithEmail(actor.WithRoles(context.Background(), []string{"manager"}), "approver@example.com")
+	orderID := uuid.New()
+	reqID := uuid.New()
+	repo := &fakeSOWorkflowRepo{
+		order: &domain.SalesOrder{
+			OrderNumber:    "SO-APPR-001",
+			Status:         "pending_approval",
+			DPPaid:         true,
+			CreatedByEmail: "creator@example.com",
+		},
+	}
+	repo.order.ID = orderID
+	approvalUC := &fakeSOApprovalUC{
+		activeReq: &approvalApp.RequestResponseDTO{
+			ID:           reqID,
+			DocumentType: salesOrderDocumentType,
+			DocumentID:   orderID,
+			Status:       "pending",
+		},
+	}
+	uc := NewSalesUseCase(repo, nil, nil, approvalUC)
+
+	if _, err := uc.ApproveOrder(ctx, orderID, SalesApprovalActionDTO{
+		ActorName: "Approver",
+		ActorRole: "manager",
+		Comments:  "Disetujui",
+	}); err != nil {
+		t.Fatalf("ApproveOrder failed: %v", err)
+	}
+	if repo.order.RejectedBy != "" || repo.order.RejectionReason != "" || repo.order.RejectedAt != nil {
+		t.Fatalf("ApproveOrder must NOT stamp rejection fields: by=%q reason=%q at=%v",
+			repo.order.RejectedBy, repo.order.RejectionReason, repo.order.RejectedAt)
+	}
+
+	if err := uc.FinalizeOrderRejectedWithReason(ctx, orderID, "Harga kurang sesuai", "Ibu Mimin"); err != nil {
+		t.Fatalf("FinalizeOrderRejectedWithReason failed: %v", err)
+	}
+	if repo.order.Status != "rejected" || repo.order.RejectedBy != "Ibu Mimin" || repo.order.RejectionReason != "Harga kurang sesuai" {
+		t.Fatalf("expected rejection metadata stamped, got status=%q by=%q reason=%q",
+			repo.order.Status, repo.order.RejectedBy, repo.order.RejectionReason)
 	}
 }

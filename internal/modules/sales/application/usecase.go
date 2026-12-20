@@ -82,6 +82,7 @@ type SalesUseCase interface {
 	// is never deducted twice.
 	FinalizeOrderApproved(ctx context.Context, id uuid.UUID) error
 	FinalizeOrderRejected(ctx context.Context, id uuid.UUID) error
+	FinalizeOrderRejectedWithReason(ctx context.Context, id uuid.UUID, reason, actorName string) error
 
 	CreateQuotation(ctx context.Context, dto CreateQuotationDTO) (*QuotationResponseDTO, error)
 	GetQuotationByID(ctx context.Context, id uuid.UUID) (*QuotationResponseDTO, error)
@@ -130,6 +131,8 @@ type SalesUseCase interface {
 	// SubmitCustomerPO sends a Draft PO Masuk to the approval workflow. With
 	// no matching workflow it goes straight to "Pending" (Menunggu Review).
 	SubmitCustomerPO(ctx context.Context, id uuid.UUID) (*CustomerPOResponseDTO, error)
+	ApproveCustomerPO(ctx context.Context, id uuid.UUID, dto SalesApprovalActionDTO) (*CustomerPOResponseDTO, error)
+	RejectCustomerPO(ctx context.Context, id uuid.UUID, dto SalesApprovalActionDTO) (*CustomerPOResponseDTO, error)
 	// FinalizeCustomerPOApproved / Rejected apply a final approval decision
 	// (called by the approval module's callback).
 	FinalizeCustomerPOApproved(ctx context.Context, id uuid.UUID) error
@@ -409,6 +412,7 @@ func (uc *salesUseCase) SubmitOrder(ctx context.Context, id uuid.UUID) (*SalesOr
 			DocumentNumber: order.OrderNumber,
 			Amount:         order.TotalAmount,
 			RequesterName:  order.CustomerName,
+			RequesterEmail: order.CreatedByEmail,
 		})
 		if err != nil {
 			return nil, err
@@ -471,11 +475,13 @@ func (uc *salesUseCase) ApproveOrder(ctx context.Context, id uuid.UUID, dto Sale
 		}
 		if activeReq == nil && (order.Status == "pending_approval" || order.Status == "submitted") {
 			submitRes, submitErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
-				DocumentType:   salesOrderDocumentType,
-				DocumentID:     order.ID,
-				DocumentNumber: order.OrderNumber,
-				Amount:         order.TotalAmount,
-				RequesterName:  order.CustomerName,
+				DocumentType:           salesOrderDocumentType,
+				DocumentID:             order.ID,
+				DocumentNumber:         order.OrderNumber,
+				Amount:                 order.TotalAmount,
+				RequesterName:          order.CustomerName,
+				RequesterEmail:         order.CreatedByEmail,
+				SkipActorEmailFallback: true,
 			})
 			if submitErr == nil && submitRes != nil && submitRes.RequiresApproval && submitRes.Request != nil {
 				activeReq = submitRes.Request
@@ -495,9 +501,6 @@ func (uc *salesUseCase) ApproveOrder(ctx context.Context, id uuid.UUID, dto Sale
 			if err != nil {
 				return nil, apperrors.NewInternal(err, "Failed to get sales order")
 			}
-			// Keep who rejected and why on the order itself, for later analysis.
-			stampRejection(order, dto)
-			_ = uc.repo.UpdateOrder(ctx, order)
 			return presentOrder(ctx, order), nil
 		}
 	}
@@ -584,11 +587,13 @@ func (uc *salesUseCase) RejectOrder(ctx context.Context, id uuid.UUID, dto Sales
 		}
 		if activeReq == nil && (order.Status == "pending_approval" || order.Status == "submitted") {
 			submitRes, submitErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
-				DocumentType:   salesOrderDocumentType,
-				DocumentID:     order.ID,
-				DocumentNumber: order.OrderNumber,
-				Amount:         order.TotalAmount,
-				RequesterName:  order.CustomerName,
+				DocumentType:           salesOrderDocumentType,
+				DocumentID:             order.ID,
+				DocumentNumber:         order.OrderNumber,
+				Amount:                 order.TotalAmount,
+				RequesterName:          order.CustomerName,
+				RequesterEmail:         order.CreatedByEmail,
+				SkipActorEmailFallback: true,
 			})
 			if submitErr == nil && submitRes != nil && submitRes.RequiresApproval && submitRes.Request != nil {
 				activeReq = submitRes.Request
@@ -627,6 +632,10 @@ func (uc *salesUseCase) RejectOrder(ctx context.Context, id uuid.UUID, dto Sales
 // path. Stock was never deducted while the order was pending, so there is
 // nothing to reverse.
 func (uc *salesUseCase) FinalizeOrderRejected(ctx context.Context, id uuid.UUID) error {
+	return uc.FinalizeOrderRejectedWithReason(ctx, id, "", "")
+}
+
+func (uc *salesUseCase) FinalizeOrderRejectedWithReason(ctx context.Context, id uuid.UUID, reason, actorName string) error {
 	order, err := uc.repo.GetOrderByID(ctx, id)
 	if err != nil {
 		return apperrors.NewInternal(err, "Failed to get sales order")
@@ -638,6 +647,9 @@ func (uc *salesUseCase) FinalizeOrderRejected(ctx context.Context, id uuid.UUID)
 		return nil
 	}
 	order.Status = "rejected"
+	if strings.TrimSpace(reason) != "" || strings.TrimSpace(actorName) != "" {
+		stampRejection(order, SalesApprovalActionDTO{ActorName: actorName, Comments: reason})
+	}
 	if err := uc.repo.UpdateOrder(ctx, order); err != nil {
 		return apperrors.NewInternal(err, "Failed to update sales order")
 	}
@@ -2664,10 +2676,11 @@ func (uc *salesUseCase) CreateCustomerPO(ctx context.Context, dto CreateCustomer
 		CustomerName:  customerName,
 		PoDate:        poDate,
 		Attachment:    strings.TrimSpace(dto.Attachment),
-		Currency:      cur,
-		TotalAmount:   math.Round(total*100) / 100,
-		Status:        customerPOStatusDraft,
-		PaymentTermID: dto.PaymentTermID,
+		Currency:       cur,
+		TotalAmount:    math.Round(total*100) / 100,
+		Status:         customerPOStatusDraft,
+		CreatedByEmail: actor.EmailFrom(ctx),
+		PaymentTermID:  dto.PaymentTermID,
 		PaymentTerm:   strings.TrimSpace(dto.PaymentTerm),
 		TaxRateID:     dto.TaxRateID,
 		VATRate:       dto.VATRate,
@@ -2874,6 +2887,91 @@ func (uc *salesUseCase) SubmitCustomerPO(ctx context.Context, id uuid.UUID) (*Cu
 		return nil, apperrors.NewInternal(err, "Gagal mengirim PO Masuk untuk approval")
 	}
 	return ToCustomerPOResponse(po), nil
+}
+
+func (uc *salesUseCase) ApproveCustomerPO(ctx context.Context, id uuid.UUID, dto SalesApprovalActionDTO) (*CustomerPOResponseDTO, error) {
+	po, err := uc.repo.GetCustomerPOByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal mengambil data PO Masuk")
+	}
+	if po == nil {
+		return nil, apperrors.NewNotFound("PO Masuk tidak ditemukan")
+	}
+	if err := sod.ForbidSelfApproval(ctx, po.CreatedByEmail); err != nil {
+		return nil, err
+	}
+	if po.Status != customerPOStatusPendingApproval {
+		return nil, apperrors.NewConflict("PO Masuk ini tidak sedang menunggu approval")
+	}
+
+	if uc.approvalUC != nil {
+		activeReq, err := uc.approvalUC.GetActiveRequestForDocument(ctx, customerPODocumentType, po.ID)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Gagal memeriksa status approval PO Masuk")
+		}
+		if activeReq != nil && activeReq.Status == "pending" {
+			if _, err := uc.approvalUC.ApproveStep(ctx, activeReq.ID, approvalApp.ActOnStepDTO{
+				ActorName: dto.ActorName, ActorRole: dto.ActorRole, Comments: dto.Comments,
+			}); err != nil {
+				return nil, err
+			}
+			updated, err := uc.repo.GetCustomerPOByID(ctx, id)
+			if err != nil {
+				return nil, apperrors.NewInternal(err, "Gagal mengambil data PO Masuk")
+			}
+			return ToCustomerPOResponse(updated), nil
+		}
+	}
+
+	if err := uc.FinalizeCustomerPOApproved(ctx, id); err != nil {
+		return nil, err
+	}
+	updated, err := uc.repo.GetCustomerPOByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal mengambil data PO Masuk")
+	}
+	return ToCustomerPOResponse(updated), nil
+}
+
+func (uc *salesUseCase) RejectCustomerPO(ctx context.Context, id uuid.UUID, dto SalesApprovalActionDTO) (*CustomerPOResponseDTO, error) {
+	po, err := uc.repo.GetCustomerPOByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal mengambil data PO Masuk")
+	}
+	if po == nil {
+		return nil, apperrors.NewNotFound("PO Masuk tidak ditemukan")
+	}
+	if po.Status != customerPOStatusPendingApproval {
+		return nil, apperrors.NewConflict("PO Masuk ini tidak sedang menunggu approval")
+	}
+
+	if uc.approvalUC != nil {
+		activeReq, err := uc.approvalUC.GetActiveRequestForDocument(ctx, customerPODocumentType, po.ID)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Gagal memeriksa status approval PO Masuk")
+		}
+		if activeReq != nil && activeReq.Status == "pending" {
+			if _, err := uc.approvalUC.RejectStep(ctx, activeReq.ID, approvalApp.ActOnStepDTO{
+				ActorName: dto.ActorName, ActorRole: dto.ActorRole, Comments: dto.Comments,
+			}); err != nil {
+				return nil, err
+			}
+			updated, err := uc.repo.GetCustomerPOByID(ctx, id)
+			if err != nil {
+				return nil, apperrors.NewInternal(err, "Gagal mengambil data PO Masuk")
+			}
+			return ToCustomerPOResponse(updated), nil
+		}
+	}
+
+	if err := uc.FinalizeCustomerPORejected(ctx, id); err != nil {
+		return nil, err
+	}
+	updated, err := uc.repo.GetCustomerPOByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal mengambil data PO Masuk")
+	}
+	return ToCustomerPOResponse(updated), nil
 }
 
 // FinalizeCustomerPOApproved moves an approved PO Masuk to "Pending"

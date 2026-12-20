@@ -295,11 +295,11 @@ func (uc *approvalUseCase) SubmitDocument(ctx context.Context, dto SubmitDocumen
 	}
 
 	requesterEmail := strings.TrimSpace(dto.RequesterEmail)
-	if requesterEmail == "" {
+	if requesterEmail == "" && !dto.SkipActorEmailFallback {
 		requesterEmail = strings.TrimSpace(actor.EmailFrom(ctx))
 	}
 	requesterID := dto.RequesterID
-	if requesterID == nil {
+	if requesterID == nil && !dto.SkipActorEmailFallback {
 		if uid := actor.UserIDFrom(ctx); uid != uuid.Nil {
 			requesterID = &uid
 		}
@@ -384,15 +384,14 @@ func roleMatchesStep(ctx context.Context, actorRole string, step *domain.Approva
 		return true
 	}
 	if step.ApproverRoleID != nil {
-		if actorRoleIDs := actor.RoleIDsFrom(ctx); len(actorRoleIDs) > 0 {
-			for _, id := range actorRoleIDs {
-				if *step.ApproverRoleID == id {
-					return true
-				}
+		for _, id := range actor.RoleIDsFrom(ctx) {
+			if *step.ApproverRoleID == id {
+				return true
 			}
-			return false
 		}
 	}
+	// Fall back to role name even when ApproverRoleID is set so renamed/recreated
+	// roles with the same name never cause an orphaned approval step deadlock.
 	return roleMatchesActor(ctx, actorRole, step.ApproverRole)
 }
 

@@ -1057,6 +1057,46 @@ func (h *Handler) SubmitCustomerPO(c *fiber.Ctx) error {
 	return response.OK(c, "PO Masuk dikirim untuk approval", po)
 }
 
+func (h *Handler) ApproveCustomerPO(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("ID PO Masuk tidak valid")
+	}
+	var body struct {
+		Comments string `json:"comments"`
+	}
+	_ = c.BodyParser(&body)
+	po, err := uc.ApproveCustomerPO(h.ctx(c), id, actorFromRequest(c, body.Comments))
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "PO Masuk berhasil disetujui", po)
+}
+
+func (h *Handler) RejectCustomerPO(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("ID PO Masuk tidak valid")
+	}
+	var body struct {
+		Comments string `json:"comments"`
+	}
+	_ = c.BodyParser(&body)
+	po, err := uc.RejectCustomerPO(h.ctx(c), id, actorFromRequest(c, body.Comments))
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "PO Masuk berhasil ditolak", po)
+}
+
 func (h *Handler) AgreeCustomerPO(c *fiber.Ctx) error {
 	uc, err := h.resolve(c)
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/crmplus/infrastructure"
 	projectapp "github.com/divinecoid/one-backend/internal/modules/project/application"
 	projectinfra "github.com/divinecoid/one-backend/internal/modules/project/infrastructure"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
@@ -57,7 +58,11 @@ func (h *Handler) resolve(c *fiber.Ctx) (*application.Service, application.Calle
 		return nil, application.Caller{}, apperrors.NewForbidden("Not authenticated")
 	}
 	role := strings.ToLower(claims.Role)
-	return serviceFor(db).WithStorage(h.store), application.Caller{Email: claims.Email, Privileged: role == "admin" || role == "manager"}, nil
+	privileged := role == "admin" || role == "manager"
+	if actor.IsRBACActive(c.UserContext()) {
+		privileged = actor.CanEditModule(c.UserContext(), "crm") || actor.CanApproveModule(c.UserContext(), "crm")
+	}
+	return serviceFor(db).WithStorage(h.store), application.Caller{Email: claims.Email, Privileged: privileged}, nil
 }
 
 func (h *Handler) ctx(c *fiber.Ctx) context.Context {

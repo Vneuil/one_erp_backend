@@ -811,3 +811,55 @@ func TestSubmitDocumentRejectsDuplicatePendingAndAllowsResubmitAfterRejection(t 
 		t.Fatalf("expected fresh request at level 1, got %+v", sub2.Request)
 	}
 }
+
+func TestSkipActorEmailFallbackAndResilientRoleNameMatch(t *testing.T) {
+	repo := newMockApprovalRepo()
+	uc := NewApprovalUseCase(repo)
+
+	oldRoleID := uuid.New()
+	recreatedRoleID := uuid.New()
+	if _, err := uc.CreateWorkflow(context.Background(), CreateWorkflowDTO{
+		DocumentType: "sales_order",
+		Name:         "SO Flow",
+		MinAmount:    0,
+		Levels: []WorkflowLevelDTO{
+			{LevelOrder: 1, ApproverRoleID: &oldRoleID, ApproverRole: "Finance"},
+		},
+	}); err != nil {
+		t.Fatalf("CreateWorkflow failed: %v", err)
+	}
+
+	// Approver triggers lazy SubmitDocument with SkipActorEmailFallback: true
+	approverCtx := actor.WithRoleIDs(
+		actor.WithRoles(actor.WithEmail(context.Background(), "mimin@company.com"), []string{"staff", "Finance"}),
+		[]uuid.UUID{recreatedRoleID},
+	)
+	sub, err := uc.SubmitDocument(approverCtx, SubmitDocumentDTO{
+		DocumentType:           "sales_order",
+		DocumentID:             uuid.New(),
+		DocumentNumber:         "SO-LAZY-001",
+		Amount:                 100000,
+		RequesterName:          "Customer",
+		RequesterEmail:         "",
+		SkipActorEmailFallback: true,
+	})
+	if err != nil || !sub.RequiresApproval || sub.Request == nil {
+		t.Fatalf("SubmitDocument failed: %v %+v", err, sub)
+	}
+	if sub.Request.RequesterEmail != "" {
+		t.Fatalf("expected empty RequesterEmail with SkipActorEmailFallback=true, got %q", sub.Request.RequesterEmail)
+	}
+
+	// Resilient role matching: user holds recreatedRoleID (different UUID) but same role name "Finance"
+	approved, err := uc.ApproveStep(approverCtx, sub.Request.ID, ActOnStepDTO{
+		ActorName: "Ibu Mimin",
+		ActorRole: "staff",
+		Comments:  "OK",
+	})
+	if err != nil {
+		t.Fatalf("expected resilient role-name match to succeed even after role recreation, got %v", err)
+	}
+	if approved.Status != domain.StatusApproved {
+		t.Fatalf("expected approved status, got %q", approved.Status)
+	}
+}

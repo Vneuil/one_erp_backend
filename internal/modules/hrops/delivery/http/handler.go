@@ -16,6 +16,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/hrops/application"
 	"github.com/divinecoid/one-backend/internal/modules/hrops/infrastructure"
 	reimbursementinfra "github.com/divinecoid/one-backend/internal/modules/reimbursement/infrastructure"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
@@ -35,7 +36,11 @@ func (h *Handler) resolve(c *fiber.Ctx) (*application.Service, application.Calle
 		return nil, application.Caller{}, apperrors.NewForbidden("Not authenticated")
 	}
 	role := strings.ToLower(claims.Role)
-	caller := application.Caller{Email: claims.Email, Privileged: role == "admin" || role == "manager"}
+	privileged := role == "admin" || role == "manager"
+	if actor.IsRBACActive(c.UserContext()) {
+		privileged = actor.CanEditModule(c.UserContext(), "hrm") || actor.CanApproveModule(c.UserContext(), "hrm")
+	}
+	caller := application.Caller{Email: claims.Email, Privileged: privileged}
 	svc := application.NewService(infrastructure.NewRepository(db), hrminfra.NewHRMRepository(db)).WithClaims(reimbursementinfra.NewReimbursementRepository(db)).
 		WithLedger(financeApp.NewLedgerPoster(financeInfra.NewFinanceRepository(db))).
 		WithLeave(newLeaveBridge(db)).WithStorage(h.store)

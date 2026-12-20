@@ -383,6 +383,7 @@ func (uc *procurementUseCase) SubmitPurchaseRequest(ctx context.Context, id uuid
 			DocumentNumber: pr.RequestNo,
 			Amount:         totalAmount,
 			RequesterName:  pr.RequestedBy,
+			RequesterEmail: pr.RequestedBy,
 		})
 		if err != nil {
 			return nil, err
@@ -431,11 +432,13 @@ func (uc *procurementUseCase) ApprovePurchaseRequest(ctx context.Context, id uui
 				}
 			}
 			submitRes, submitErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
-				DocumentType:   purchaseRequestDocumentType,
-				DocumentID:     pr.ID,
-				DocumentNumber: pr.RequestNo,
-				Amount:         totalAmount,
-				RequesterName:  pr.RequestedBy,
+				DocumentType:           purchaseRequestDocumentType,
+				DocumentID:             pr.ID,
+				DocumentNumber:         pr.RequestNo,
+				Amount:                 totalAmount,
+				RequesterName:          pr.RequestedBy,
+				RequesterEmail:         pr.RequestedBy,
+				SkipActorEmailFallback: true,
 			})
 			if submitErr == nil && submitRes != nil && submitRes.RequiresApproval && submitRes.Request != nil {
 				activeReq = submitRes.Request
@@ -501,11 +504,13 @@ func (uc *procurementUseCase) RejectPurchaseRequest(ctx context.Context, id uuid
 				}
 			}
 			submitRes, submitErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
-				DocumentType:   purchaseRequestDocumentType,
-				DocumentID:     pr.ID,
-				DocumentNumber: pr.RequestNo,
-				Amount:         totalAmount,
-				RequesterName:  pr.RequestedBy,
+				DocumentType:           purchaseRequestDocumentType,
+				DocumentID:             pr.ID,
+				DocumentNumber:         pr.RequestNo,
+				Amount:                 totalAmount,
+				RequesterName:          pr.RequestedBy,
+				RequesterEmail:         pr.RequestedBy,
+				SkipActorEmailFallback: true,
 			})
 			if submitErr == nil && submitRes != nil && submitRes.RequiresApproval && submitRes.Request != nil {
 				activeReq = submitRes.Request
@@ -894,6 +899,7 @@ func (uc *procurementUseCase) SubmitPurchaseOrder(ctx context.Context, id uuid.U
 			DocumentNumber: po.OrderNo,
 			Amount:         po.TotalAmount,
 			RequesterName:  po.CreatedByEmail,
+			RequesterEmail: po.CreatedByEmail,
 		})
 		if err != nil {
 			return nil, err
@@ -977,11 +983,13 @@ func (uc *procurementUseCase) ApprovePurchaseOrder(ctx context.Context, id uuid.
 		}
 		if activeReq == nil && (po.Status == "pending_approval" || po.Status == "submitted") {
 			submitRes, submitErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
-				DocumentType:   purchaseOrderDocumentType,
-				DocumentID:     po.ID,
-				DocumentNumber: po.OrderNo,
-				Amount:         po.TotalAmount,
-				RequesterName:  po.CreatedByEmail,
+				DocumentType:           purchaseOrderDocumentType,
+				DocumentID:             po.ID,
+				DocumentNumber:         po.OrderNo,
+				Amount:                 po.TotalAmount,
+				RequesterName:          po.CreatedByEmail,
+				RequesterEmail:         po.CreatedByEmail,
+				SkipActorEmailFallback: true,
 			})
 			if submitErr == nil && submitRes != nil && submitRes.RequiresApproval && submitRes.Request != nil {
 				activeReq = submitRes.Request
@@ -1036,11 +1044,13 @@ func (uc *procurementUseCase) RejectPurchaseOrder(ctx context.Context, id uuid.U
 		}
 		if activeReq == nil && (po.Status == "pending_approval" || po.Status == "submitted") {
 			submitRes, submitErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
-				DocumentType:   purchaseOrderDocumentType,
-				DocumentID:     po.ID,
-				DocumentNumber: po.OrderNo,
-				Amount:         po.TotalAmount,
-				RequesterName:  po.CreatedByEmail,
+				DocumentType:           purchaseOrderDocumentType,
+				DocumentID:             po.ID,
+				DocumentNumber:         po.OrderNo,
+				Amount:                 po.TotalAmount,
+				RequesterName:          po.CreatedByEmail,
+				RequesterEmail:         po.CreatedByEmail,
+				SkipActorEmailFallback: true,
 			})
 			if submitErr == nil && submitRes != nil && submitRes.RequiresApproval && submitRes.Request != nil {
 				activeReq = submitRes.Request

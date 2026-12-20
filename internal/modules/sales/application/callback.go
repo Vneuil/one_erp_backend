@@ -32,6 +32,10 @@ func (c *salesOrderApprovalCallback) OnRejected(ctx context.Context, documentID 
 	return c.uc.FinalizeOrderRejected(ctx, documentID)
 }
 
+func (c *salesOrderApprovalCallback) OnRejectedWithReason(ctx context.Context, documentID uuid.UUID, reason string, actorName string) error {
+	return c.uc.FinalizeOrderRejectedWithReason(ctx, documentID, reason, actorName)
+}
+
 // SalesOrderDocumentType exposes salesOrderDocumentType for registration in
 // module.go (RegisterCallbackFactory needs the exact string SubmitDocument
 // used).

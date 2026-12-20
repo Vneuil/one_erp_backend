@@ -133,3 +133,105 @@ func TestDynamicApprovalAndMethodChecks(t *testing.T) {
 		t.Fatalf("legacy roleId fallback failed, got %v", got)
 	}
 }
+
+func TestWorkflowDocumentFromPathAndCrossModuleRules(t *testing.T) {
+	id := uuid.New()
+	idStr := id.String()
+
+	wfCases := []struct {
+		path    string
+		docType string
+	}{
+		{"/api/v1/sales/orders/" + idStr + "/approve", "sales_order"},
+		{"/api/v1/sales/orders/" + idStr + "/reject", "sales_order"},
+		{"/api/v1/sales/customer-pos/" + idStr + "/approve", "customer_po"},
+		{"/api/v1/sales/invoices/" + idStr + "/reject", "sales_invoice"},
+		{"/api/v1/procurement/requests/" + idStr + "/approve", "purchase_request"},
+		{"/api/v1/procurement/orders/" + idStr + "/reject", "purchase_order"},
+		{"/api/v1/procurement/invoices/" + idStr + "/approve", "purchase_invoice"},
+		{"/api/v1/assets/reassessments/" + idStr + "/approve", "asset_reassessment"},
+		{"/api/v1/qc/sieving/cmt/monthly/" + idStr + "/approve", "qc_magnet_trap_monthly"},
+		{"/api/v1/qc/sieving/cmt/" + idStr + "/approve", "qc_magnet_trap_cmt"},
+	}
+	for _, tc := range wfCases {
+		dt, gotID, ok := workflowDocumentFromPath(http.MethodPost, tc.path)
+		if !ok || dt != tc.docType || gotID != id {
+			t.Errorf("workflowDocumentFromPath(%q) = (%q, %s, %v), want (%q, %s, true)", tc.path, dt, gotID, ok, tc.docType, id)
+		}
+	}
+	if _, _, ok := workflowDocumentFromPath(http.MethodGet, "/api/v1/sales/orders/"+idStr+"/approve"); ok {
+		t.Fatal("GET must not match workflowDocumentFromPath")
+	}
+
+	// Verify newly added approvalRules
+	addedRules := []struct{ path, wantPrimary string }{
+		{"/api/v1/sales/customer-pos/" + idStr + "/approve", "sales"},
+		{"/api/v1/assets/reassessments/" + idStr + "/reject", "assets"},
+		{"/api/v1/finance/cash-advances/" + idStr + "/approve-cr", "finance"},
+		{"/api/v1/finance/cash-advances/" + idStr + "/disburse", "finance"},
+		{"/api/v1/finance/periods/activate-cutoff", "finance"},
+		{"/api/v1/finance/periods/2026-12/close", "finance"},
+		{"/api/v1/finance/periods/2026-12/reopen", "finance"},
+		{"/api/v1/finance/transfers/" + idStr + "/void", "finance"},
+		{"/api/v1/finance/notes/" + idStr + "/void", "finance"},
+	}
+	for _, tc := range addedRules {
+		if mod, ok := approvalModuleFor(http.MethodPost, tc.path); !ok || mod != tc.wantPrimary {
+			t.Errorf("approvalModuleFor(%q) = (%q, %v), want (%q, true)", tc.path, mod, ok, tc.wantPrimary)
+		}
+	}
+
+	// Cross-module altModules checks
+	checkAlt := func(path string, rolePerms map[string]actor.ModulePermission, want bool) {
+		mods, ok := approvalModulesFor(http.MethodPost, path)
+		if !ok {
+			t.Fatalf("expected approval rule for %q", path)
+		}
+		if got := anyModuleCanApprove(rolePerms, mods); got != want {
+			t.Errorf("%s with %v (mods=%v): got %v, want %v", path, rolePerms, mods, got, want)
+		}
+	}
+	checkAlt("/api/v1/manufacturing/requisitions/"+idStr+"/acc-gudang",
+		map[string]actor.ModulePermission{"inventory": {CanView: true, CanApprove: true}}, true)
+	checkAlt("/api/v1/manufacturing/requisitions/"+idStr+"/reject",
+		map[string]actor.ModulePermission{"warehouse": {CanView: true, CanApprove: true}}, true)
+	checkAlt("/api/v1/inventory/raw-material-stock/"+idStr+"/release",
+		map[string]actor.ModulePermission{"qa": {CanView: true, CanApprove: true}}, true)
+	checkAlt("/api/v1/inventory/raw-material-stock/"+idStr+"/void",
+		map[string]actor.ModulePermission{"qa": {CanView: true, CanApprove: true}}, false)
+	checkAlt("/api/v1/qc/sieving/cmt/"+idStr+"/approve",
+		map[string]actor.ModulePermission{"qa": {CanView: true, CanApprove: true}}, true)
+	checkAlt("/api/v1/qc/sieving/cmt/monthly/"+idStr+"/approve",
+		map[string]actor.ModulePermission{"qa": {CanView: true, CanApprove: true}}, true)
+	checkAlt("/api/v1/sales/down-payments/"+idStr+"/apply",
+		map[string]actor.ModulePermission{"finance": {CanView: true, CanApprove: true}}, true)
+
+	// candidateModulesFor LST & down-payments
+	lstQC := candidateModulesFor(http.MethodPost, "/api/v1/manufacturing/lst/"+idStr+"/verify-qc", "manufacturing")
+	if len(lstQC) == 0 || lstQC[0] != "qc" {
+		t.Fatalf("expected qc primary for verify-qc, got %v", lstQC)
+	}
+	lstWH := candidateModulesFor(http.MethodPost, "/api/v1/manufacturing/lst/"+idStr+"/accept-warehouse", "manufacturing")
+	if len(lstWH) == 0 || lstWH[0] != "inventory" {
+		t.Fatalf("expected inventory primary for accept-warehouse, got %v", lstWH)
+	}
+	dpMods := candidateModulesFor(http.MethodPost, "/api/v1/sales/down-payments/"+idStr+"/apply", "sales")
+	if len(dpMods) != 2 || dpMods[1] != "finance" {
+		t.Fatalf("expected [sales finance] for down-payments apply, got %v", dpMods)
+	}
+
+	// Pure approver role (CanView=true, CanApprove=true, CanCreate=false, CanEdit=false)
+	pureApprover := actor.ModulePermission{CanView: true, CanApprove: true}
+	if ok, msg := permissionAllowsMethod(http.MethodPut, "/api/v1/payroll/entries/"+idStr+"/status", pureApprover); !ok {
+		t.Fatalf("pure approver must be allowed PUT on payroll approval endpoint: %s", msg)
+	}
+	if ok, msg := permissionAllowsMethod(http.MethodPut, "/api/v1/kpi/"+idStr+"/status", pureApprover); !ok {
+		t.Fatalf("pure approver must be allowed PUT on kpi approval endpoint: %s", msg)
+	}
+	if ok, msg := permissionAllowsMethod(http.MethodPost, "/api/v1/finance/periods/2026-12/close", pureApprover); !ok {
+		t.Fatalf("pure approver must be allowed POST on period close: %s", msg)
+	}
+	if ok, _ := permissionAllowsMethod(http.MethodPut, "/api/v1/sales/orders/"+idStr, pureApprover); ok {
+		t.Fatal("pure approver must NOT be allowed PUT on regular edit endpoint")
+	}
+}

@@ -128,6 +128,10 @@ type SubmitDocumentDTO struct {
 	RequesterID    *uuid.UUID
 	RequesterName  string
 	RequesterEmail string
+	// SkipActorEmailFallback prevents lazy SubmitDocument calls triggered by an
+	// approver/rejector from accidentally recording the approver as the requester
+	// (which would trigger a false self-approval 403).
+	SkipActorEmailFallback bool `json:"-"`
 }
 
 type SubmitResultDTO struct {

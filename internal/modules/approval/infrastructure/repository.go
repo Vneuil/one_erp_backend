@@ -194,7 +194,7 @@ func (r *approvalRepository) ListPendingStepsForRole(ctx context.Context, role s
 		}
 		if roleIDs := actor.RoleIDsFrom(ctx); len(roleIDs) > 0 {
 			query = query.Where(
-				"(approval_steps.approver_role_id IN ? OR (approval_steps.approver_role_id IS NULL AND LOWER(approval_steps.approver_role) IN ?))",
+				"(approval_steps.approver_role_id IN ? OR LOWER(approval_steps.approver_role) IN ?)",
 				roleIDs, roleNames,
 			)
 		} else {
@@ -202,6 +202,6 @@ func (r *approvalRepository) ListPendingStepsForRole(ctx context.Context, role s
 		}
 	}
 
-	err := query.Order("approval_steps.created_at asc").Find(&steps).Error
+	err := query.Order("approval_steps.created_at desc").Find(&steps).Error
 	return steps, err
 }

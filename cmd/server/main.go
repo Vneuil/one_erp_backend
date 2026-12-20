@@ -5,6 +5,7 @@ import (
 	"github.com/google/uuid"
 	"log"
 	"log/slog"
+	"strings"
 
 	"github.com/divinecoid/one-backend/internal/foundation/ai"
 	"github.com/divinecoid/one-backend/internal/foundation/audit"
@@ -169,10 +170,62 @@ func main() {
 	// an admin deactivates their account, instead of waiting for their
 	// existing JWT to expire naturally. See RequireActiveUser's doc comment.
 	server.V1.Use(middleware.RequireActiveUser(db, cfg.JWT.Secret))
-	server.V1.Use(rbac.Enforce(db))
+	workflowStepChecker := rbac.WithWorkflowStepChecker(func(
+		ctx context.Context,
+		companyID uuid.UUID,
+		tenantID *uuid.UUID,
+		docType string,
+		docID uuid.UUID,
+		roleIDs []uuid.UUID,
+		roleNames []string,
+	) bool {
+		tdb, err := tenantManager.GetDB(ctx, companyID)
+		if err != nil || tdb == nil {
+			return false
+		}
+		if !tdb.Migrator().HasTable("approval_requests") || !tdb.Migrator().HasTable("approval_steps") {
+			return false
+		}
+		q := tdb.WithContext(ctx).
+			Table("approval_steps").
+			Joins("JOIN approval_requests ON approval_requests.id = approval_steps.request_id").
+			Where(
+				"approval_requests.document_type = ? AND approval_requests.document_id = ? AND approval_requests.status = 'pending' AND approval_steps.status = 'pending' AND approval_steps.level_order = approval_requests.current_level",
+				docType, docID,
+			)
+		if tenantID != nil {
+			q = q.Where("approval_requests.tenant_id = ?", *tenantID)
+		}
+		lowerNames := make([]string, 0, len(roleNames))
+		seen := make(map[string]bool, len(roleNames))
+		for _, rn := range roleNames {
+			k := strings.ToLower(strings.TrimSpace(rn))
+			if k != "" && !seen[k] {
+				seen[k] = true
+				lowerNames = append(lowerNames, k)
+			}
+		}
+		switch {
+		case len(roleIDs) > 0 && len(lowerNames) > 0:
+			q = q.Where("(approval_steps.approver_role_id IN ? OR LOWER(approval_steps.approver_role) IN ?)", roleIDs, lowerNames)
+		case len(roleIDs) > 0:
+			q = q.Where("approval_steps.approver_role_id IN ?", roleIDs)
+		case len(lowerNames) > 0:
+			q = q.Where("LOWER(approval_steps.approver_role) IN ?", lowerNames)
+		default:
+			return false
+		}
+		var count int64
+		if err := q.Count(&count).Error; err != nil {
+			return false
+		}
+		return count > 0
+	})
+	server.V1.Use(rbac.Enforce(db, workflowStepChecker))
 	// Approval-type actions (approve/reject/pay/post) additionally need approval
-	// rights: admin, a manager account, or a custom role with CanApprove.
-	server.V1.Use(rbac.ApprovalGate(db))
+	// rights: admin, a manager account, a custom role with CanApprove, or being
+	// the active approver on the document's dynamic approval workflow.
+	server.V1.Use(rbac.ApprovalGate(db, workflowStepChecker))
 	// Make the caller's identity available to use cases (self-approval checks).
 	server.V1.Use(middleware.ActorContext())
 	// First use of a company by a member creates their HR employee record.

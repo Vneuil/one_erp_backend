@@ -9,7 +9,10 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/company/delivery/http"
 	"github.com/divinecoid/one-backend/internal/modules/company/domain"
 	"github.com/divinecoid/one-backend/internal/modules/company/infrastructure"
+	rbacDomain "github.com/divinecoid/one-backend/internal/modules/rbac/domain"
+	rbacInfra "github.com/divinecoid/one-backend/internal/modules/rbac/infrastructure"
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -35,6 +38,20 @@ func NewModule(db *gorm.DB, router fiber.Router, jwtSecret string, store storage
 	repo := infrastructure.NewCompanyRepository(db)
 	uc := application.NewCompanyUseCase(repo)
 	handler := http.NewHandler(uc, store)
+	rbacRepo := rbacInfra.NewRBACRepository(db)
+	handler.SetCompanyPermissionChecker(func(ctx context.Context, userID uuid.UUID) bool {
+		roleIDs, err := rbacRepo.ListUserRoleIDs(ctx, userID)
+		if err != nil || len(roleIDs) == 0 {
+			return false
+		}
+		perms, err := rbacRepo.ListPermissionsByRoleIDs(ctx, roleIDs)
+		if err != nil {
+			return false
+		}
+		merged := rbacDomain.MergeRolePermissions(rbacDomain.GroupPermissionsByRole(perms))
+		p := merged["company"]
+		return p.CanEdit || p.CanManage
+	})
 
 	handler.RegisterRoutes(router, jwtSecret)
 

@@ -1,15 +1,19 @@
 package tenant
 
 import (
+	"context"
 	"log/slog"
 
 	"github.com/divinecoid/one-backend/internal/foundation/config"
 	tenantMgr "github.com/divinecoid/one-backend/internal/foundation/tenant"
+	rbacDomain "github.com/divinecoid/one-backend/internal/modules/rbac/domain"
+	rbacInfra "github.com/divinecoid/one-backend/internal/modules/rbac/infrastructure"
 	"github.com/divinecoid/one-backend/internal/modules/tenant/application"
 	"github.com/divinecoid/one-backend/internal/modules/tenant/delivery/http"
 	"github.com/divinecoid/one-backend/internal/modules/tenant/domain"
 	"github.com/divinecoid/one-backend/internal/modules/tenant/infrastructure"
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -36,7 +40,22 @@ func NewModule(db *gorm.DB, router fiber.Router, jwtSecret string, dbCfg *config
 	uc := application.NewTenantUseCase(repo, dbCfg)
 	handler := http.NewHandler(uc)
 
-	handler.RegisterRoutes(router, jwtSecret, manager)
+	rbacRepo := rbacInfra.NewRBACRepository(db)
+	canManageTenant := func(userID uuid.UUID) bool {
+		ctx := context.Background()
+		roleIDs, err := rbacRepo.ListUserRoleIDs(ctx, userID)
+		if err != nil || len(roleIDs) == 0 {
+			return false
+		}
+		perms, err := rbacRepo.ListPermissionsByRoleIDs(ctx, roleIDs)
+		if err != nil {
+			return false
+		}
+		merged := rbacDomain.MergeRolePermissions(rbacDomain.GroupPermissionsByRole(perms))
+		p := merged["tenant"]
+		return p.CanEdit || p.CanManage || p.CanCreate
+	}
+	handler.RegisterRoutes(router, jwtSecret, manager, canManageTenant)
 
 	tenantMgr.RegisterSchema(tenantMgr.SchemaMigrator{
 		Name: "tenant-demo",

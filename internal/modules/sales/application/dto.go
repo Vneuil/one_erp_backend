@@ -302,6 +302,7 @@ type CustomerPOResponseDTO struct {
 	Currency           string                  `json:"currency"`
 	TotalAmount        float64                 `json:"totalAmount"`
 	Status             string                  `json:"status"`
+	CreatedByEmail     string                  `json:"createdByEmail,omitempty"`
 	Notes              string                  `json:"notes,omitempty"`
 	QuotationID        *uuid.UUID              `json:"quotationId,omitempty"`
 	QuotationNumber    string                  `json:"quotationNumber,omitempty"`
@@ -331,6 +332,7 @@ func ToCustomerPOResponse(p *domain.CustomerPO) *CustomerPOResponseDTO {
 		Currency:           p.Currency,
 		TotalAmount:        p.TotalAmount,
 		Status:             p.Status,
+		CreatedByEmail:     p.CreatedByEmail,
 		Notes:              p.Notes,
 		QuotationID:        p.QuotationID,
 		QuotationNumber:    p.QuotationNumber,

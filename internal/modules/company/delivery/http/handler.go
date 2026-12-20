@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -22,12 +23,17 @@ import (
 const maxCompanyAssetBytes = 5 << 20 // 5 MB
 
 type Handler struct {
-	uc    application.CompanyUseCase
-	store storage.Storage
+	uc             application.CompanyUseCase
+	store          storage.Storage
+	canEditCompany func(ctx context.Context, userID uuid.UUID) bool
 }
 
 func NewHandler(uc application.CompanyUseCase, store storage.Storage) *Handler {
 	return &Handler{uc: uc, store: store}
+}
+
+func (h *Handler) SetCompanyPermissionChecker(fn func(ctx context.Context, userID uuid.UUID) bool) {
+	h.canEditCompany = fn
 }
 
 func resolveTargetCompanyID(c *fiber.Ctx, useCurrent bool) (uuid.UUID, error) {
@@ -50,7 +56,7 @@ func resolveTargetCompanyID(c *fiber.Ctx, useCurrent bool) (uuid.UUID, error) {
 	return id, nil
 }
 
-func requireCompanyAdmin(c *fiber.Ctx) error {
+func (h *Handler) requireCompanyAdmin(c *fiber.Ctx) error {
 	claims := middleware.CurrentUser(c)
 	if claims == nil {
 		return apperrors.NewUnauthorized("Sesi login diperlukan. Silakan login terlebih dahulu.")
@@ -58,7 +64,10 @@ func requireCompanyAdmin(c *fiber.Ctx) error {
 	if claims.IsConsultant() || strings.EqualFold(claims.Role, "admin") {
 		return nil
 	}
-	return apperrors.NewForbidden("Hanya admin perusahaan yang dapat mengubah profil perusahaan")
+	if h.canEditCompany != nil && h.canEditCompany(c.UserContext(), claims.UserID) {
+		return nil
+	}
+	return apperrors.NewForbidden("Role Anda tidak memiliki izin pada modul Company untuk mengubah profil perusahaan")
 }
 
 func readCompanyImageUpload(fh *multipart.FileHeader) ([]byte, error) {
@@ -85,7 +94,7 @@ func readCompanyImageUpload(fh *multipart.FileHeader) ([]byte, error) {
 }
 
 func (h *Handler) Create(c *fiber.Ctx) error {
-	if err := requireCompanyAdmin(c); err != nil {
+	if err := h.requireCompanyAdmin(c); err != nil {
 		return err
 	}
 	var dto application.CreateCompanyDTO
@@ -158,7 +167,7 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 }
 
 func (h *Handler) update(c *fiber.Ctx, useCurrent bool) error {
-	if err := requireCompanyAdmin(c); err != nil {
+	if err := h.requireCompanyAdmin(c); err != nil {
 		return err
 	}
 	id, err := resolveTargetCompanyID(c, useCurrent)
@@ -180,7 +189,7 @@ func (h *Handler) update(c *fiber.Ctx, useCurrent bool) error {
 }
 
 func (h *Handler) Delete(c *fiber.Ctx) error {
-	if err := requireCompanyAdmin(c); err != nil {
+	if err := h.requireCompanyAdmin(c); err != nil {
 		return err
 	}
 	id, err := resolveTargetCompanyID(c, false)
@@ -212,7 +221,7 @@ func (h *Handler) UploadSignature(c *fiber.Ctx) error {
 }
 
 func (h *Handler) uploadAsset(c *fiber.Ctx, useCurrent bool, kind string) error {
-	if err := requireCompanyAdmin(c); err != nil {
+	if err := h.requireCompanyAdmin(c); err != nil {
 		return err
 	}
 	if h.store == nil || !h.store.Enabled() {
@@ -337,7 +346,7 @@ func (h *Handler) DeleteSignature(c *fiber.Ctx) error {
 }
 
 func (h *Handler) deleteAsset(c *fiber.Ctx, useCurrent bool, kind string) error {
-	if err := requireCompanyAdmin(c); err != nil {
+	if err := h.requireCompanyAdmin(c); err != nil {
 		return err
 	}
 	id, err := resolveTargetCompanyID(c, useCurrent)

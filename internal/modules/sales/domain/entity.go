@@ -182,6 +182,7 @@ type CustomerPO struct {
 	Currency       string           `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
 	TotalAmount    float64          `gorm:"type:decimal(15,2);not null;default:0" json:"totalAmount"`
 	Status         string           `gorm:"type:varchar(50);default:'Pending'" json:"status"` // Pending | Agreed | Negotiating | Cancelled
+	CreatedByEmail string           `gorm:"type:varchar(255);default:''" json:"createdByEmail,omitempty"`
 	Notes              string           `gorm:"type:text" json:"notes,omitempty"`
 	QuotationID        *uuid.UUID       `gorm:"type:uuid;index" json:"quotationId,omitempty"`
 	QuotationNumber    string           `gorm:"type:varchar(100)" json:"quotationNumber,omitempty"`

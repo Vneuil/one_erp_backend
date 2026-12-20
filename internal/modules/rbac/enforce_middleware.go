@@ -76,6 +76,45 @@ func loadMergedPermissions(db *gorm.DB, roleIDs []uuid.UUID) ([]string, map[stri
 	return names, merged, nil
 }
 
+// candidateModulesFor returns the ordered list of RBAC modules allowed to satisfy
+// a request. Cross-department factory/finance handover endpoints list secondary
+// modules so e.g. Finance can apply down payments, Warehouse can ACC BPB, and
+// QA can release quarantine or approve CMT without granting full access to the
+// owning module.
+func candidateModulesFor(method, path, primary string) []string {
+	clean := strings.TrimRight(path, "/")
+
+	// LST cross-department handover routes
+	if strings.HasPrefix(clean, "/api/v1/manufacturing/lst") {
+		if method == fiber.MethodPost && strings.HasSuffix(clean, "/verify-qc") {
+			return []string{"qc", "qa", "manufacturing"}
+		}
+		if method == fiber.MethodPost && strings.HasSuffix(clean, "/accept-warehouse") {
+			return []string{"inventory", "warehouse", "manufacturing"}
+		}
+		if method == fiber.MethodGet || method == fiber.MethodHead {
+			return []string{"manufacturing", "inventory", "warehouse", "qc"}
+		}
+	}
+
+	// Sales down-payments ("Pelunasan Piutang") also accessible to Finance/Accounting
+	if strings.HasPrefix(clean, "/api/v1/sales/down-payments") {
+		return []string{"sales", "finance"}
+	}
+
+	// Activity log reads fall back to report module view permission
+	if primary == "activity-logs" && (method == fiber.MethodGet || method == fiber.MethodHead) {
+		return []string{"activity-logs", "report"}
+	}
+
+	// Approval rules with explicit cross-module altModules
+	if mods, isApproval := approvalModulesFor(method, path); isApproval && len(mods) > 1 {
+		return mods
+	}
+
+	return []string{primary}
+}
+
 // Enforce is the global dynamic RBAC permission gate.
 //
 // A legacy root "admin" account bypasses checks so the primary company account
@@ -83,7 +122,8 @@ func loadMergedPermissions(db *gorm.DB, roleIDs []uuid.UUID) ([]string, map[stri
 // (user_roles) is governed 100% dynamically by the UNION (logical OR) of
 // permissions across all its assigned roles. A legacy account with 0 assigned
 // RBAC roles remains opt-in except for sensitive restricted paths.
-func Enforce(db *gorm.DB) fiber.Handler {
+func Enforce(db *gorm.DB, opts ...Option) fiber.Handler {
+	cfg := buildGateConfig(opts)
 	return func(c *fiber.Ctx) error {
 		path := c.Path()
 		for _, exempt := range pathsExemptFromEnforcement {
@@ -179,11 +219,23 @@ func Enforce(db *gorm.DB) fiber.Handler {
 		if module == "approval" {
 			// Approval requests and active approval queries are cross-cutting workflow
 			// features accessible to any authenticated user involved in document approvals.
-			// Modifying workflows themselves (/approval/workflows) requires rbac edit/manage.
-			isMutating := c.Method() != fiber.MethodGet && c.Method() != fiber.MethodHead && c.Method() != fiber.MethodOptions
+			// Modifying workflows themselves (/approval/workflows) requires matching rbac permission.
+			method := c.Method()
+			isMutating := method != fiber.MethodGet && method != fiber.MethodHead && method != fiber.MethodOptions
 			if strings.Contains(path, "/approval/workflows") && isMutating {
 				rbacPerm := mergedPerms["rbac"]
-				if !rbacPerm.CanEdit && !rbacPerm.CanManage {
+				allowed := false
+				switch method {
+				case fiber.MethodPost:
+					allowed = rbacPerm.CanCreate || rbacPerm.CanManage
+				case fiber.MethodPut, fiber.MethodPatch:
+					allowed = rbacPerm.CanEdit || rbacPerm.CanManage
+				case fiber.MethodDelete:
+					allowed = rbacPerm.CanDelete || rbacPerm.CanManage
+				default:
+					allowed = rbacPerm.CanManage
+				}
+				if !allowed {
 					return errors.NewForbidden("Role Anda tidak memiliki izin untuk mengubah approval workflow")
 				}
 			}
@@ -191,41 +243,91 @@ func Enforce(db *gorm.DB) fiber.Handler {
 			return c.Next()
 		}
 
-		perm, ok := mergedPerms[module]
-		if !ok || !domain.HasAnyGrant(perm) {
-			if module == "activity-logs" && (c.Method() == fiber.MethodGet || c.Method() == fiber.MethodHead) {
-				if rep, hasRep := mergedPerms["report"]; hasRep && rep.CanView {
-					perm = rep
-					ok = true
+		checkWorkflowBypass := func() bool {
+			if cfg.workflowChecker == nil || claims.CompanyID == nil {
+				return false
+			}
+			docType, docID, isWF := workflowDocumentFromPath(c.Method(), path)
+			if !isWF {
+				return false
+			}
+			return cfg.workflowChecker(
+				ctx,
+				*claims.CompanyID,
+				middleware.CurrentTenantID(c),
+				docType,
+				docID,
+				roleIDs,
+				roles,
+			)
+		}
+
+		// Evaluate primary module and any cross-module fallbacks (e.g. LST, down-payments, altModules).
+		candidates := candidateModulesFor(c.Method(), path, module)
+		var matchedPerm actor.ModulePermission
+		var hasAnyCandidate bool
+		var allowMsg string
+		methodAllowed := false
+
+		for _, mod := range candidates {
+			p, ok := mergedPerms[mod]
+			if !ok || !domain.HasAnyGrant(p) {
+				continue
+			}
+			if !hasAnyCandidate {
+				matchedPerm = p
+				hasAnyCandidate = true
+			}
+			// Special rule for AI Assistant chat: any role with ai-assistant CanView may chat.
+			if mod == "ai-assistant" && c.Method() == fiber.MethodPost && strings.HasSuffix(strings.TrimRight(path, "/"), "/ai/chat") {
+				if p.CanView || p.CanCreate || p.CanManage {
+					matchedPerm = p
+					methodAllowed = true
+					break
 				}
+				allowMsg = "Your role does not have permission to use AI Assistant"
+				continue
+			}
+			if allowed, msg := permissionAllowsMethod(c.Method(), path, p); allowed {
+				matchedPerm = p
+				methodAllowed = true
+				break
+			} else if allowMsg == "" {
+				allowMsg = msg
 			}
 		}
-		if !ok || !domain.HasAnyGrant(perm) {
+
+		// If module permissions didn't grant access, check if the caller is the active
+		// approver on the document's dynamic approval workflow step.
+		if !methodAllowed && checkWorkflowBypass() {
+			ctx = actor.WithCanViewPrices(ctx, matchedPerm.CanViewPrices || matchedPerm.CanEditPrices)
+			ctx = actor.WithCanEditPrices(ctx, matchedPerm.CanEditPrices)
+			ctx = withWorkflowStepAuthorized(ctx)
+			c.SetUserContext(ctx)
+			return c.Next()
+		}
+
+		if !hasAnyCandidate {
 			return errors.NewForbidden("Your role does not have access to this module")
 		}
 
 		// Field-level price visibility propagated strictly from RBAC flags (no CanManage leak).
-		ctx = actor.WithCanViewPrices(ctx, perm.CanViewPrices || perm.CanEditPrices)
-		ctx = actor.WithCanEditPrices(ctx, perm.CanEditPrices)
+		ctx = actor.WithCanViewPrices(ctx, matchedPerm.CanViewPrices || matchedPerm.CanEditPrices)
+		ctx = actor.WithCanEditPrices(ctx, matchedPerm.CanEditPrices)
 		c.SetUserContext(ctx)
 
 		// Confidential price endpoint check.
 		if strings.Contains(path, "/last-price") {
-			if !perm.CanViewPrices && !perm.CanEditPrices {
+			if !matchedPerm.CanViewPrices && !matchedPerm.CanEditPrices {
 				return errors.NewForbidden("Your role does not have permission to view pricing in this module")
 			}
 		}
 
-		// Special rule for AI Assistant chat: any role with ai-assistant CanView may chat.
-		if module == "ai-assistant" && c.Method() == fiber.MethodPost && strings.HasSuffix(strings.TrimRight(path, "/"), "/ai/chat") {
-			if !perm.CanView && !perm.CanCreate && !perm.CanManage {
-				return errors.NewForbidden("Your role does not have permission to use AI Assistant")
+		if !methodAllowed {
+			if allowMsg == "" {
+				allowMsg = "Your role does not have permission to perform this action"
 			}
-			return c.Next()
-		}
-
-		if allowed, msg := permissionAllowsMethod(c.Method(), path, perm); !allowed {
-			return errors.NewForbidden(msg)
+			return errors.NewForbidden(allowMsg)
 		}
 
 		return c.Next()
@@ -243,7 +345,11 @@ func permissionAllowsMethod(method, path string, perm actor.ModulePermission) (b
 			return false, "Your role does not have permission to delete records in this module"
 		}
 	case fiber.MethodPut, fiber.MethodPatch:
-		if !perm.CanEdit && !perm.CanManage {
+		if _, isApproval := approvalModuleFor(method, path); isApproval {
+			if !perm.CanApprove && !perm.CanEdit && !perm.CanManage {
+				return false, "Your role does not have permission to approve or edit documents in this module"
+			}
+		} else if !perm.CanEdit && !perm.CanManage {
 			return false, "Your role does not have permission to edit records in this module"
 		}
 	case fiber.MethodPost:
@@ -306,27 +412,27 @@ func staffBlockedFromPath(path, method string, role userDomain.UserRole) bool {
 // moduleAliases maps the first URL segment of routes that don't share their
 // name with a permission module (see allModules) onto the module they belong to.
 var moduleAliases = map[string]string{
-	"leaves":                "hrm",
-	"reimbursements":        "hrm",
-	"kpi":                   "hrm",
-	"cooperative":           "hrm",
-	"products":              "product",
-	"product-categories":    "product",
+	"leaves":                 "hrm",
+	"reimbursements":         "hrm",
+	"kpi":                    "hrm",
+	"cooperative":            "hrm",
+	"products":               "product",
+	"product-categories":     "product",
 	"product-certifications": "product",
-	"reports":               "report",
-	"projects":              "project",
-	"project-tasks":         "project",
-	"project-work-orders":   "project",
-	"project-profitability": "project",
-	"project-tickets":       "project",
-	"devices":               "device",
-	"tax":                   "finance",
-	"hr-letters":            "hrm",
-	"fingerprint":           "hrm",
-	"currencies":            "finance",
-	"exchange-rates":        "finance",
-	"commission":            "commission",
-	"warehouse":             "warehouse",
+	"reports":                "report",
+	"projects":               "project",
+	"project-tasks":          "project",
+	"project-work-orders":    "project",
+	"project-profitability":  "project",
+	"project-tickets":        "project",
+	"devices":                "device",
+	"tax":                    "finance",
+	"hr-letters":             "hrm",
+	"fingerprint":            "hrm",
+	"currencies":             "finance",
+	"exchange-rates":         "finance",
+	"commission":             "commission",
+	"warehouse":              "warehouse",
 	// Master Data TOP & Pricing
 	"payment-terms":  "pricing",
 	"customer-types": "pricing",
