@@ -104,3 +104,37 @@ func TestReverseEntryMirrorsAnyPostedEntryOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestVoidCashVoucherSucceedsWhenLinesMissingByReversingJournal(t *testing.T) {
+	repo := testRepo()
+	uc := NewFinanceUseCase(repo)
+	ctx := context.Background()
+	v := voucher(t, uc, "payment", "2026-12-20", "1010",
+		CashVoucherLineInput{AccountCode: AccountExpense, Amount: 5000000, Description: "GAJI"})
+	repo.entries[0].ID = uuid.New()
+	v.JournalEntryID = &repo.entries[0].ID
+	// Simulate historical rows where SaveCashVoucherFull soft-deleted voucher lines.
+	v.Lines = nil
+
+	out, err := uc.VoidCashVoucher(ctx, v.ID, "batal gaji")
+	if err != nil {
+		t.Fatalf("expected void to succeed by reversing journal even with empty lines, got %v", err)
+	}
+	if !out.Voided || out.Status != "void" || out.VoidReason != "batal gaji" {
+		t.Fatalf("unexpected voided voucher state: %+v", out)
+	}
+	if len(repo.entries) != 2 {
+		t.Fatalf("expected original and reversal journal entries, got %d", len(repo.entries))
+	}
+	net := map[uuid.UUID]float64{}
+	for _, e := range repo.entries {
+		for _, l := range e.Lines {
+			net[l.AccountID] += l.Debit - l.Credit
+		}
+	}
+	for id, n := range net {
+		if n != 0 {
+			t.Fatalf("account %s nets to %v, expected 0", id, n)
+		}
+	}
+}

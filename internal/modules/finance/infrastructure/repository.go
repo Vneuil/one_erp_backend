@@ -498,12 +498,25 @@ func (r *financeRepository) CreateCashVoucher(ctx context.Context, v *domain.Cas
 
 func (r *financeRepository) UpdateCashVoucher(ctx context.Context, v *domain.CashVoucher) error {
 	return r.db.WithContext(ctx).Model(&domain.CashVoucher{}).Where("id = ?", v.ID).
-		Updates(map[string]any{"posted": v.Posted}).Error
+		Updates(map[string]any{
+			"number":           v.Number,
+			"status":           v.Status,
+			"posted":           v.Posted,
+			"posted_at":        v.PostedAt,
+			"posted_by":        v.PostedBy,
+			"journal_entry_id": v.JournalEntryID,
+		}).Error
 }
 
 func (r *financeRepository) VoidCashVoucher(ctx context.Context, v *domain.CashVoucher) error {
 	return r.db.WithContext(ctx).Model(&domain.CashVoucher{}).Where("id = ?", v.ID).
-		Updates(map[string]any{"voided": true, "voided_at": v.VoidedAt, "voided_by": v.VoidedBy, "void_reason": v.VoidReason}).Error
+		Updates(map[string]any{
+			"status":      "void",
+			"voided":      true,
+			"voided_at":   v.VoidedAt,
+			"voided_by":   v.VoidedBy,
+			"void_reason": v.VoidReason,
+		}).Error
 }
 
 func (r *financeRepository) GetCashVoucherByID(ctx context.Context, id uuid.UUID) (*domain.CashVoucher, error) {

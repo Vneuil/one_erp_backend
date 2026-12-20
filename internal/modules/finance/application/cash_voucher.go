@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -418,9 +419,6 @@ func (uc *financeUseCase) CreateCashVoucher(ctx context.Context, in CashVoucherI
 	if err := uc.repo.UpdateCashVoucher(ctx, v); err != nil {
 		return v, apperrors.NewInternal(err, "Posted to the ledger but the voucher could not be marked as posted")
 	}
-	if ext, ok := uc.repo.(domain.ExtendedCashVoucherRepository); ok {
-		_ = ext.SaveCashVoucherFull(ctx, v)
-	}
 	return v, nil
 }
 
@@ -474,11 +472,7 @@ func (uc *financeUseCase) PostCashVoucher(ctx context.Context, id uuid.UUID) (*d
 	if err := uc.postVoucherToLedger(ctx, v, ""); err != nil {
 		return nil, err
 	}
-	if ext, ok := uc.repo.(domain.ExtendedCashVoucherRepository); ok {
-		if err := ext.SaveCashVoucherFull(ctx, v); err != nil {
-			return v, apperrors.NewInternal(err, "Gagal memperbarui status voucher")
-		}
-	} else if err := uc.repo.UpdateCashVoucher(ctx, v); err != nil {
+	if err := uc.repo.UpdateCashVoucher(ctx, v); err != nil {
 		return v, apperrors.NewInternal(err, "Gagal memperbarui status voucher")
 	}
 	return v, nil
@@ -583,18 +577,42 @@ func (uc *financeUseCase) VoidCashVoucher(ctx context.Context, id uuid.UUID, rea
 		return nil, err
 	}
 	if v.Posted {
+		poster := newLedgerPosterInternal(uc.repo)
+		sourceKey := strings.TrimSpace(v.SourceDoc)
+		if sourceKey == "" {
+			sourceKey = CashVoucherSourcePrefix + v.ID.String()
+		}
+		revKey := CashVoucherVoidSourcePrefix + v.ID.String()
 		e := CashVoucherVoidEntry(v)
-		if _, err := newLedgerPosterInternal(uc.repo).PostDetailedEntry(ctx, DetailedLedgerEntry{
-			Date:        today,
-			EntryPrefix: "AUTO",
-			JournalType: shortJournalCodeForKind(v.Kind, v.Type),
-			SourceDoc:   e.SourceDoc,
-			SourceType:  "manual_void",
-			SourceID:    &v.ID,
-			Memo:        e.Memo,
-			Lines:       e.Lines,
-		}); err != nil {
-			return nil, apperrors.NewInternal(err, "Failed to reverse the voucher in the ledger; nothing was changed")
+		memo := fmt.Sprintf("%s (%s)", e.Memo, reason)
+
+		reversed, revErr := poster.ReverseEntry(ctx, sourceKey, revKey, today, memo)
+		if revErr == nil && !reversed && v.JournalEntryID != nil && *v.JournalEntryID != uuid.Nil {
+			if origJE, jErr := uc.repo.GetJournalEntryByID(ctx, *v.JournalEntryID); jErr == nil && origJE != nil && strings.TrimSpace(origJE.SourceDoc) != "" {
+				reversed, revErr = poster.ReverseEntry(ctx, origJE.SourceDoc, revKey, today, memo)
+			}
+		}
+		if revErr == nil && !reversed {
+			if len(v.Lines) == 0 {
+				return nil, apperrors.NewConflict("Jurnal asal voucher tidak ditemukan untuk dibatalkan")
+			}
+			_, revErr = poster.PostDetailedEntry(ctx, DetailedLedgerEntry{
+				Date:        today,
+				EntryPrefix: "AUTO",
+				JournalType: shortJournalCodeForKind(v.Kind, v.Type),
+				SourceDoc:   revKey,
+				SourceType:  "manual_void",
+				SourceID:    &v.ID,
+				Memo:        memo,
+				Lines:       e.Lines,
+			})
+		}
+		if revErr != nil {
+			var appErr *apperrors.AppError
+			if errors.As(revErr, &appErr) {
+				return nil, appErr
+			}
+			return nil, apperrors.NewInternal(revErr, "Failed to reverse the voucher in the ledger; nothing was changed")
 		}
 	}
 	now := time.Now()
@@ -602,9 +620,6 @@ func (uc *financeUseCase) VoidCashVoucher(ctx context.Context, id uuid.UUID, rea
 	v.Voided, v.VoidedAt, v.VoidedBy, v.VoidReason = true, &now, actor.EmailFrom(ctx), reason
 	if err := uc.repo.VoidCashVoucher(ctx, v); err != nil {
 		return v, apperrors.NewInternal(err, "The journal was reversed but the voucher could not be marked void; void it again to finish")
-	}
-	if ext, ok := uc.repo.(domain.ExtendedCashVoucherRepository); ok {
-		_ = ext.SaveCashVoucherFull(ctx, v)
 	}
 	return v, nil
 }

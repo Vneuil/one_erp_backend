@@ -23,7 +23,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 	tenantMgr.RegisterSchema(tenantMgr.SchemaMigrator{
 		Name: "finance",
 		Migrate: func(tenantDB *gorm.DB) error {
-			return tenantDB.AutoMigrate(
+			if err := tenantDB.AutoMigrate(
 				&domain.Account{},
 				&domain.JournalEntry{},
 				&domain.JournalLine{},
@@ -47,7 +47,31 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 				&domain.OtherParty{},
 				&domain.DebitCreditNote{},
 				&domain.DebitCreditNoteLine{},
-			)
+			); err != nil {
+				return err
+			}
+			// Self-heal voucher lines that were soft-deleted by the previous SaveCashVoucherFull bug.
+			if err := tenantDB.Exec(`
+				UPDATE finance_cash_voucher_lines AS l
+				SET deleted_at = NULL
+				FROM (
+					SELECT l2.voucher_id, MAX(l2.deleted_at) AS max_del
+					FROM finance_cash_voucher_lines AS l2
+					JOIN finance_cash_vouchers AS v ON v.id = l2.voucher_id
+					WHERE v.deleted_at IS NULL
+					  AND l2.deleted_at IS NOT NULL
+					  AND NOT EXISTS (
+						  SELECT 1 FROM finance_cash_voucher_lines AS active
+						  WHERE active.voucher_id = v.id AND active.deleted_at IS NULL
+					  )
+					GROUP BY l2.voucher_id
+				) AS target
+				WHERE l.voucher_id = target.voucher_id
+				  AND l.deleted_at >= target.max_del - INTERVAL '2 seconds'
+			`).Error; err != nil {
+				slog.Warn("finance: failed to restore soft-deleted cash voucher lines", "error", err)
+			}
+			return nil
 		},
 		SeedKind: tenantMgr.SeedReference, // the default chart of accounts is needed by every company
 		Seed: func(tenantDB *gorm.DB) error {

@@ -432,10 +432,6 @@ func (s *cashBankService) CancelFromSource(ctx context.Context, sourceType strin
 	if err := s.repo.VoidCashVoucher(ctx, v); err != nil {
 		return nil, apperrors.NewInternal(err, "Jurnal dibalik tetapi gagal menandai voucher batal")
 	}
-	// Ensure status column is updated as well as voided fields.
-	if ext, ok := s.repo.(domain.ExtendedCashVoucherRepository); ok {
-		_ = ext.SaveCashVoucherFull(ctx, v)
-	}
 	return v, nil
 }
 

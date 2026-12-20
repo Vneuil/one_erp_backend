@@ -183,13 +183,17 @@ func (r *financeRepository) GetCashVoucherBySourceDoc(ctx context.Context, sourc
 
 func (r *financeRepository) SaveCashVoucherFull(ctx context.Context, v *domain.CashVoucher) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("voucher_id = ?", v.ID).Delete(&domain.CashVoucherLine{}).Error; err != nil {
+		if len(v.Lines) == 0 {
+			return tx.Omit("Lines").Save(v).Error
+		}
+		if err := tx.Unscoped().Where("voucher_id = ?", v.ID).Delete(&domain.CashVoucherLine{}).Error; err != nil {
 			return err
 		}
-		if err := tx.Save(v).Error; err != nil {
-			return err
+		for i := range v.Lines {
+			v.Lines[i].VoucherID = v.ID
+			v.Lines[i].DeletedAt = gorm.DeletedAt{}
 		}
-		return nil
+		return tx.Session(&gorm.Session{FullSaveAssociations: true}).Save(v).Error
 	})
 }
 
@@ -397,8 +401,12 @@ func (r *financeRepository) CreateNote(ctx context.Context, n *domain.DebitCredi
 
 func (r *financeRepository) UpdateNote(ctx context.Context, n *domain.DebitCreditNote) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("note_id = ?", n.ID).Delete(&domain.DebitCreditNoteLine{}).Error; err != nil {
+		if err := tx.Unscoped().Where("note_id = ?", n.ID).Delete(&domain.DebitCreditNoteLine{}).Error; err != nil {
 			return err
+		}
+		for i := range n.Lines {
+			n.Lines[i].NoteID = n.ID
+			n.Lines[i].DeletedAt = gorm.DeletedAt{}
 		}
 		return tx.Session(&gorm.Session{FullSaveAssociations: true}).Save(n).Error
 	})

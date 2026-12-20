@@ -417,6 +417,17 @@ func (p *ledgerPoster) ReverseEntry(ctx context.Context, sourceDoc, reversalDoc,
 	}
 	lines := make([]domain.JournalLine, len(orig.Lines))
 	for i, l := range orig.Lines {
+		desc := "Batal " + l.Description
+		if len(desc) > 255 {
+			r := []rune(desc)
+			if len(r) > 255 {
+				desc = string(r[:255])
+			}
+			for len(desc) > 255 {
+				r = []rune(desc)
+				desc = string(r[:len(r)-1])
+			}
+		}
 		lines[i] = domain.JournalLine{
 			AccountID:    l.AccountID,
 			Debit:        l.Credit,
@@ -428,7 +439,7 @@ func (p *ledgerPoster) ReverseEntry(ctx context.Context, sourceDoc, reversalDoc,
 			PartyType:    l.PartyType,
 			PartyID:      l.PartyID,
 			PartyName:    l.PartyName,
-			Description:  "Batal " + l.Description,
+			Description:  desc,
 		}
 	}
 	entryNo, err := docseq.Next(ctx, p.repo, "AUTO", date)
