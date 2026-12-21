@@ -17,6 +17,10 @@ type Product struct {
 	SKU          string     `gorm:"type:varchar(50);not null;index" json:"sku"`
 	Name         string     `gorm:"type:varchar(255);not null" json:"name"`
 	Category     string     `gorm:"type:varchar(100);not null" json:"category"`
+	// ItemType is "Kategori 2": BM Bahan Mentah, SJ Setengah Jadi, BJ Barang Jadi,
+	// BP Bahan Penolong, KM Kemasan. Together with the category and the date the
+	// product entered the system it forms the generated SKU.
+	ItemType     string     `gorm:"type:varchar(5);index" json:"itemType,omitempty"`
 	Unit         string     `gorm:"type:varchar(20);not null" json:"unit"`
 	Stock        int        `gorm:"default:0" json:"stock"`
 	CostPrice    float64    `gorm:"type:decimal(15,2);default:0" json:"costPrice"`
@@ -66,6 +70,8 @@ type ProductCategory struct {
 	CompanyID *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID  *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	Name      string     `gorm:"type:varchar(100);not null;index" json:"name"`
+	// Code is the short code (e.g. "GS") that starts every product code of the category.
+	Code string `gorm:"type:varchar(10)" json:"code,omitempty"`
 }
 
 func (ProductCategory) TableName() string {
@@ -105,6 +111,9 @@ func (Certification) TableName() string {
 
 type ProductRepository interface {
 	Create(ctx context.Context, product *Product) error
+	// CreateWithGeneratedSKU assigns product.SKU = NextSKU(prefix, ...) and saves it
+	// atomically, so two concurrent creates never receive the same running number.
+	CreateWithGeneratedSKU(ctx context.Context, product *Product, prefix string) error
 	GetByID(ctx context.Context, id uuid.UUID) (*Product, error)
 	GetBySKU(ctx context.Context, sku string) (*Product, error)
 	List(ctx context.Context, query types.PaginationQuery) ([]Product, int64, error)

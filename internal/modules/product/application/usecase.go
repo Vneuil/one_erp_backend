@@ -38,27 +38,55 @@ type ProductUseCase interface {
 
 type productUseCase struct {
 	repo domain.ProductRepository
+	now  func() time.Time
 }
 
 func NewProductUseCase(repo domain.ProductRepository) ProductUseCase {
-	return &productUseCase{repo: repo}
+	return &productUseCase{repo: repo, now: jakartaNow}
+}
+
+// jakartaNow is "today" for the date part of a product code: the day the product enters the system, in Manna's timezone.
+func jakartaNow() time.Time {
+	if loc, err := time.LoadLocation("Asia/Jakarta"); err == nil {
+		return time.Now().In(loc)
+	}
+	return time.Now()
+}
+
+// categoryCode returns the code of the named category: the master's code, or one
+// derived from the name when the category has none (or is not in the master).
+func (uc *productUseCase) categoryCode(ctx context.Context, name string) (string, error) {
+	items, err := uc.repo.ListCategories(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range items {
+		if strings.EqualFold(strings.TrimSpace(c.Name), name) && c.Code != "" {
+			return strings.ToUpper(c.Code), nil
+		}
+	}
+	return domain.DeriveCategoryCode(name), nil
 }
 
 func (uc *productUseCase) Create(ctx context.Context, dto CreateProductDTO) (*ProductResponseDTO, error) {
-	sku := strings.ToUpper(strings.TrimSpace(dto.SKU))
 	name := strings.TrimSpace(dto.Name)
-
-	if sku == "" || name == "" {
-		return nil, apperrors.NewBadRequest("SKU and Name are required")
+	category := strings.TrimSpace(dto.Category)
+	if name == "" {
+		return nil, apperrors.NewBadRequest("Name is required")
 	}
-
-	existing, err := uc.repo.GetBySKU(ctx, sku)
+	if category == "" {
+		return nil, apperrors.NewBadRequest("Kategori wajib dipilih")
+	}
+	itemType, ok := domain.NormalizeItemType(dto.ItemType)
+	if !ok {
+		return nil, apperrors.NewBadRequest("Kategori 2 wajib dipilih: Bahan Mentah, Setengah Jadi, Barang Jadi, Bahan Penolong, atau Kemasan")
+	}
+	// The product code is generated, never typed: <Kategori>-<Kategori 2>-<yyyymmdd>-<5 digit>.
+	catCode, err := uc.categoryCode(ctx, category)
 	if err != nil {
-		return nil, apperrors.NewInternal(err, "Failed to check existing SKU")
+		return nil, apperrors.NewInternal(err, "Failed to look up the category code")
 	}
-	if existing != nil {
-		return nil, apperrors.NewConflict("Product with this SKU already exists")
-	}
+	prefix := domain.SKUPrefix(catCode, itemType, uc.now())
 
 	status := dto.Status
 	if status == "" {
@@ -104,10 +132,10 @@ func (uc *productUseCase) Create(ctx context.Context, dto CreateProductDTO) (*Pr
 	product := &domain.Product{
 		VariantOf:        variantOf,
 		VariantLabel:     variantLabel,
-		SKU:              sku,
 		Barcode:          strings.TrimSpace(dto.Barcode),
 		Name:             name,
-		Category:         dto.Category,
+		Category:         category,
+		ItemType:         itemType,
 		Unit:             dto.Unit,
 		Stock:            dto.Stock,
 		CostPrice:        dto.CostPrice,
@@ -131,7 +159,7 @@ func (uc *productUseCase) Create(ctx context.Context, dto CreateProductDTO) (*Pr
 		Remarks:          strings.TrimSpace(dto.Remarks),
 	}
 
-	if err := uc.repo.Create(ctx, product); err != nil {
+	if err := uc.repo.CreateWithGeneratedSKU(ctx, product, prefix); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to create product")
 	}
 
@@ -169,20 +197,7 @@ func (uc *productUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdatePr
 		return nil, apperrors.NewNotFound("Product not found")
 	}
 
-	if dto.SKU != nil {
-		sku := strings.ToUpper(strings.TrimSpace(*dto.SKU))
-		if sku == "" || len(sku) > 50 {
-			return nil, apperrors.NewBadRequest("SKU is required and must be at most 50 characters")
-		}
-		existing, err := uc.repo.GetBySKU(ctx, sku)
-		if err != nil {
-			return nil, apperrors.NewInternal(err, "Failed to check SKU")
-		}
-		if existing != nil && existing.ID != id {
-			return nil, apperrors.NewConflict("Product with this SKU already exists")
-		}
-		product.SKU = sku
-	}
+	// The product code (SKU) is system-generated and never changes; dto.SKU is ignored.
 	if dto.Barcode != nil {
 		barcode := strings.TrimSpace(*dto.Barcode)
 		if len(barcode) > 100 {
@@ -193,8 +208,25 @@ func (uc *productUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdatePr
 	if dto.Name != nil {
 		product.Name = *dto.Name
 	}
-	if dto.Category != nil {
-		product.Category = *dto.Category
+	// The classification (Kategori / Kategori 2) is what the product code was built from,
+	// so only a product approver may change it.
+	if dto.Category != nil && strings.TrimSpace(*dto.Category) != product.Category {
+		if err := requireClassificationAccess(ctx); err != nil {
+			return nil, err
+		}
+		product.Category = strings.TrimSpace(*dto.Category)
+	}
+	if dto.ItemType != nil {
+		t, ok := domain.NormalizeItemType(*dto.ItemType)
+		if !ok {
+			return nil, apperrors.NewBadRequest("Kategori 2 harus Bahan Mentah, Setengah Jadi, Barang Jadi, Bahan Penolong, atau Kemasan")
+		}
+		if t != product.ItemType {
+			if err := requireClassificationAccess(ctx); err != nil {
+				return nil, err
+			}
+			product.ItemType = t
+		}
 	}
 	if dto.Unit != nil {
 		product.Unit = *dto.Unit
@@ -335,19 +367,52 @@ func (uc *productUseCase) CreateCategory(ctx context.Context, dto CreateCategory
 	if name == "" {
 		return nil, apperrors.NewBadRequest("Category name is required")
 	}
-	c := &domain.ProductCategory{Name: name}
+	code, err := uc.resolveCategoryCode(ctx, uuid.Nil, dto.Code, name)
+	if err != nil {
+		return nil, err
+	}
+	c := &domain.ProductCategory{Name: name, Code: code}
 	if err := uc.repo.CreateCategory(ctx, c); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to create category")
 	}
-	return &CategoryResponseDTO{ID: c.ID, Name: c.Name}, nil
+	resp := categoryResponse(*c)
+	return &resp, nil
 }
 
-var defaultCategories = []string{
-	"Raw Material",
-	"Packaging",
-	"Finished Goods",
-	"WIP / Setengah Jadi",
-	"Consumables",
+// resolveCategoryCode validates an explicit category code, or derives one from the
+// name, and makes sure no other category already uses it.
+func (uc *productUseCase) resolveCategoryCode(ctx context.Context, self uuid.UUID, code, name string) (string, error) {
+	explicit := strings.TrimSpace(code) != ""
+	if explicit {
+		c, ok := domain.NormalizeCategoryCode(code)
+		if !ok {
+			return "", apperrors.NewBadRequest("Kode kategori harus 1-5 huruf/angka tanpa spasi, mis. GS")
+		}
+		code = c
+	} else {
+		code = domain.DeriveCategoryCode(name)
+	}
+	items, err := uc.repo.ListCategories(ctx)
+	if err != nil {
+		return "", apperrors.NewInternal(err, "Failed to check category codes")
+	}
+	for _, c := range items {
+		if c.ID != self && strings.EqualFold(c.Code, code) {
+			if explicit {
+				return "", apperrors.NewConflict("Kode kategori " + code + " sudah dipakai kategori " + c.Name)
+			}
+			return "", apperrors.NewConflict("Kode kategori otomatis " + code + " sudah dipakai kategori " + c.Name + "; isi kode kategori secara manual")
+		}
+	}
+	return code, nil
+}
+
+var defaultCategories = []struct{ Name, Code string }{
+	{"Raw Material", "RM"},
+	{"Packaging", "PK"},
+	{"Finished Goods", "FG"},
+	{"WIP / Setengah Jadi", "WIP"},
+	{"Consumables", "CS"},
 }
 
 func (uc *productUseCase) ListCategories(ctx context.Context) ([]CategoryResponseDTO, error) {
@@ -356,8 +421,8 @@ func (uc *productUseCase) ListCategories(ctx context.Context) ([]CategoryRespons
 		return nil, apperrors.NewInternal(err, "Failed to list categories")
 	}
 	if len(items) == 0 {
-		for _, catName := range defaultCategories {
-			c := &domain.ProductCategory{Name: catName}
+		for _, def := range defaultCategories {
+			c := &domain.ProductCategory{Name: def.Name, Code: def.Code}
 			_ = uc.repo.CreateCategory(ctx, c)
 		}
 		items, err = uc.repo.ListCategories(ctx)
@@ -382,13 +447,22 @@ func (uc *productUseCase) UpdateCategory(ctx context.Context, id uuid.UUID, dto 
 	}
 	oldName := c.Name
 	c.Name = name
+	// Keep the existing code unless a new one is given; categories that predate codes get one now.
+	if strings.TrimSpace(dto.Code) != "" || c.Code == "" {
+		code, err := uc.resolveCategoryCode(ctx, c.ID, dto.Code, name)
+		if err != nil {
+			return nil, err
+		}
+		c.Code = code
+	}
 	if err := uc.repo.UpdateCategory(ctx, c); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update category")
 	}
 	if oldName != "" && oldName != name {
 		_ = uc.repo.UpdateProductCategoryName(ctx, oldName, name)
 	}
-	return &CategoryResponseDTO{ID: c.ID, Name: c.Name}, nil
+	resp := categoryResponse(*c)
+	return &resp, nil
 }
 
 func (uc *productUseCase) DeleteCategory(ctx context.Context, id uuid.UUID) error {
@@ -479,8 +553,8 @@ func (uc *productUseCase) SeedInitialData(ctx context.Context) error {
 
 	initial := []CreateProductDTO{
 		{
-			SKU:          "PRD-RAW-001",
 			Name:         "Aluminum Ingot 99.7% A7",
+			ItemType:     "BM",
 			Category:     "Raw Material",
 			Unit:         "KG",
 			Stock:        4500,
@@ -489,8 +563,8 @@ func (uc *productUseCase) SeedInitialData(ctx context.Context) error {
 			Status:       "in_stock",
 		},
 		{
-			SKU:          "PRD-RAW-004",
 			Name:         "Stainless Steel Coil 304 2mm",
+			ItemType:     "BM",
 			Category:     "Raw Material",
 			Unit:         "Roll",
 			Stock:        4,
@@ -499,8 +573,8 @@ func (uc *productUseCase) SeedInitialData(ctx context.Context) error {
 			Status:       "out_of_stock",
 		},
 		{
-			SKU:          "PRD-ELC-018",
 			Name:         "Servo Drive Controller 750W",
+			ItemType:     "BP",
 			Category:     "Electronics",
 			Unit:         "Unit",
 			Stock:        12,
@@ -509,8 +583,8 @@ func (uc *productUseCase) SeedInitialData(ctx context.Context) error {
 			Status:       "low_stock",
 		},
 		{
-			SKU:          "PRD-FGD-102",
 			Name:         "Automatic Hydraulic Press Machine 50T",
+			ItemType:     "BJ",
 			Category:     "Finished Goods",
 			Unit:         "Unit",
 			Stock:        8,
@@ -519,8 +593,8 @@ func (uc *productUseCase) SeedInitialData(ctx context.Context) error {
 			Status:       "in_stock",
 		},
 		{
-			SKU:          "PRD-RAW-012",
 			Name:         "Kertas Kraft Roll 125 GSM",
+			ItemType:     "KM",
 			Category:     "Packaging",
 			Unit:         "Roll",
 			Stock:        45,
@@ -740,14 +814,24 @@ func (uc *productUseCase) checkVariant(ctx context.Context, self uuid.UUID, of *
 var densityRoles = []string{"admin", "superadmin", "owner"}
 
 func requireDensityAccess(ctx context.Context) error {
+	return requireProductApprover(ctx, "mengubah densitas", "set a product's density (kg per liter)")
+}
+
+// requireClassificationAccess guards the Kategori / Kategori 2 of a product: they
+// define the generated product code, so not everyone may change them.
+func requireClassificationAccess(ctx context.Context) error {
+	return requireProductApprover(ctx, "mengubah Kategori / Kategori 2 produk", "change a product's category or Kategori 2")
+}
+
+func requireProductApprover(ctx context.Context, whatID, whatEN string) error {
 	if actor.IsRBACActive(ctx) {
 		if actor.CanApproveModule(ctx, "product") {
 			return nil
 		}
-		return apperrors.NewForbidden("Role Anda tidak memiliki izin Approve pada modul Product untuk mengubah densitas")
+		return apperrors.NewForbidden("Role Anda tidak memiliki izin Approve pada modul Product untuk " + whatID)
 	}
 	if len(actor.RolesFrom(ctx)) == 0 || actor.HasAnyRole(ctx, densityRoles...) {
 		return nil
 	}
-	return apperrors.NewForbidden("Only an admin may set a product's density (kg per liter)")
+	return apperrors.NewForbidden("Only an admin may " + whatEN)
 }

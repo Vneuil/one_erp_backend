@@ -25,50 +25,61 @@ type CreateSupplierDTO struct {
 	NIK           string `json:"nik"`
 	Category      string `json:"category"`
 	Status        string `json:"status"`
+	// FirstPurchaseDate / JoinedSystemDate are YYYY-MM-DD; JoinedSystemDate defaults to today.
+	FirstPurchaseDate string `json:"firstPurchaseDate,omitempty"`
+	JoinedSystemDate  string `json:"joinedSystemDate,omitempty"`
+	// VendorGroup: "baru" (default) or "lama", set manually.
+	VendorGroup string `json:"vendorGroup,omitempty"`
 }
 
 type UpdateSupplierDTO struct {
-	Code          *string `json:"code,omitempty"`
-	Name          *string `json:"name,omitempty"`
-	VendorType    *string `json:"vendorType,omitempty"`
-	City          *string `json:"city,omitempty"`
-	Province      *string `json:"province,omitempty"`
-	PostalCode    *string `json:"postalCode,omitempty"`
-	Country       *string `json:"country,omitempty"`
-	PaymentTerm   *string `json:"paymentTerm,omitempty"`
-	BatchCode     *string `json:"batchCode,omitempty"`
-	ContactPerson *string `json:"contactPerson,omitempty"`
-	Email         *string `json:"email,omitempty"`
-	Phone         *string `json:"phone,omitempty"`
-	Address       *string `json:"address,omitempty"`
-	NPWP          *string `json:"npwp,omitempty"`
-	NIK           *string `json:"nik,omitempty"`
-	Category      *string `json:"category,omitempty"`
-	Status        *string `json:"status,omitempty"`
+	Code              *string `json:"code,omitempty"`
+	Name              *string `json:"name,omitempty"`
+	VendorType        *string `json:"vendorType,omitempty"`
+	City              *string `json:"city,omitempty"`
+	Province          *string `json:"province,omitempty"`
+	PostalCode        *string `json:"postalCode,omitempty"`
+	Country           *string `json:"country,omitempty"`
+	PaymentTerm       *string `json:"paymentTerm,omitempty"`
+	BatchCode         *string `json:"batchCode,omitempty"`
+	ContactPerson     *string `json:"contactPerson,omitempty"`
+	Email             *string `json:"email,omitempty"`
+	Phone             *string `json:"phone,omitempty"`
+	Address           *string `json:"address,omitempty"`
+	NPWP              *string `json:"npwp,omitempty"`
+	NIK               *string `json:"nik,omitempty"`
+	Category          *string `json:"category,omitempty"`
+	Status            *string `json:"status,omitempty"`
+	FirstPurchaseDate *string `json:"firstPurchaseDate,omitempty"`
+	JoinedSystemDate  *string `json:"joinedSystemDate,omitempty"`
+	VendorGroup       *string `json:"vendorGroup,omitempty"`
 }
 
 type SupplierResponseDTO struct {
-	ID            uuid.UUID                 `json:"id"`
-	Code          string                    `json:"code"`
-	BatchCode     string                    `json:"batchCode,omitempty"`
-	Name          string                    `json:"name"`
-	ContactPerson string                    `json:"contactPerson"`
-	Email         string                    `json:"email"`
-	Phone         string                    `json:"phone"`
-	Address       string                    `json:"address"`
-	VendorType    string                    `json:"vendorType,omitempty"`
-	City          string                    `json:"city"`
-	Province      string                    `json:"province,omitempty"`
-	PostalCode    string                    `json:"postalCode,omitempty"`
-	Country       string                    `json:"country"`
-	PaymentTerm   string                    `json:"paymentTerm,omitempty"`
-	NPWP          string                    `json:"npwp"`
-	NIK           string                    `json:"nik"`
-	Category      string                    `json:"category"`
-	Status        string                    `json:"status"`
-	Codes         []SupplierCodeResponseDTO `json:"codes"`
-	CreatedAt     time.Time                 `json:"createdAt"`
-	UpdatedAt     time.Time                 `json:"updatedAt"`
+	ID                uuid.UUID                 `json:"id"`
+	Code              string                    `json:"code"`
+	BatchCode         string                    `json:"batchCode,omitempty"`
+	Name              string                    `json:"name"`
+	ContactPerson     string                    `json:"contactPerson"`
+	Email             string                    `json:"email"`
+	Phone             string                    `json:"phone"`
+	Address           string                    `json:"address"`
+	VendorType        string                    `json:"vendorType,omitempty"`
+	City              string                    `json:"city"`
+	Province          string                    `json:"province,omitempty"`
+	PostalCode        string                    `json:"postalCode,omitempty"`
+	Country           string                    `json:"country"`
+	PaymentTerm       string                    `json:"paymentTerm,omitempty"`
+	NPWP              string                    `json:"npwp"`
+	NIK               string                    `json:"nik"`
+	Category          string                    `json:"category"`
+	Status            string                    `json:"status"`
+	FirstPurchaseDate string                    `json:"firstPurchaseDate,omitempty"`
+	JoinedSystemDate  string                    `json:"joinedSystemDate,omitempty"`
+	VendorGroup       string                    `json:"vendorGroup,omitempty"`
+	Codes             []SupplierCodeResponseDTO `json:"codes"`
+	CreatedAt         time.Time                 `json:"createdAt"`
+	UpdatedAt         time.Time                 `json:"updatedAt"`
 }
 
 type CreateSupplierCodeDTO struct {
@@ -151,27 +162,30 @@ func ToSupplierResponse(s *domain.Supplier) *SupplierResponseDTO {
 	}
 
 	return &SupplierResponseDTO{
-		ID:            s.ID,
-		Code:          s.Code,
-		BatchCode:     s.BatchCode,
-		Name:          s.Name,
-		ContactPerson: s.ContactPerson,
-		Email:         s.Email,
-		Phone:         s.Phone,
-		Address:       s.Address,
-		VendorType:    s.VendorType,
-		City:          s.City,
-		Province:      s.Province,
-		PostalCode:    s.PostalCode,
-		Country:       defaultCountry(s.Country),
-		PaymentTerm:   s.PaymentTerm,
-		NPWP:          s.NPWP,
-		NIK:           s.NIK,
-		Category:      s.Category,
-		Status:        s.Status,
-		Codes:         codes,
-		CreatedAt:     s.CreatedAt,
-		UpdatedAt:     s.UpdatedAt,
+		ID:                s.ID,
+		Code:              s.Code,
+		BatchCode:         s.BatchCode,
+		Name:              s.Name,
+		ContactPerson:     s.ContactPerson,
+		Email:             s.Email,
+		Phone:             s.Phone,
+		Address:           s.Address,
+		VendorType:        s.VendorType,
+		City:              s.City,
+		Province:          s.Province,
+		PostalCode:        s.PostalCode,
+		Country:           defaultCountry(s.Country),
+		PaymentTerm:       s.PaymentTerm,
+		NPWP:              s.NPWP,
+		NIK:               s.NIK,
+		Category:          s.Category,
+		Status:            s.Status,
+		FirstPurchaseDate: s.FirstPurchaseDate,
+		JoinedSystemDate:  joinedDateOrCreated(s.JoinedSystemDate, s.CreatedAt),
+		VendorGroup:       vendorGroupOrDefault(s.VendorGroup),
+		Codes:             codes,
+		CreatedAt:         s.CreatedAt,
+		UpdatedAt:         s.UpdatedAt,
 	}
 }
 
@@ -185,4 +199,20 @@ func ToSupplierResponseList(suppliers []domain.Supplier) []SupplierResponseDTO {
 
 type SetStatusDTO struct {
 	Status string `json:"status"`
+}
+
+// vendorGroupOrDefault: legacy rows predate the grouping and count as existing ("lama") vendors.
+func vendorGroupOrDefault(g string) string {
+	if g == "" {
+		return VendorGroupOld
+	}
+	return g
+}
+
+// joinedDateOrCreated: vendors that predate the field joined the system on their creation date.
+func joinedDateOrCreated(joined string, created time.Time) string {
+	if joined != "" || created.IsZero() {
+		return joined
+	}
+	return created.Format("2006-01-02")
 }

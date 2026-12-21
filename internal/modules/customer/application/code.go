@@ -12,39 +12,68 @@ import (
 )
 
 const (
-	CustomerTypeB2B = "B2B" // perusahaan
-	CustomerTypeB2C = "B2C" // perorangan
+	CustomerTypeB2B  = "B2B"     // perusahaan
+	CustomerTypeB2C  = "B2C"     // perorangan
+	CustomerTypeBoth = "B2B&B2C" // campuran: membeli sebagai perusahaan dan perorangan
 )
 
-var customerCodeRe = regexp.MustCompile(`^(B2B|B2C)-(\d{4,})$`)
-
-func customerCodeType(code string) (string, bool) {
-	m := customerCodeRe.FindStringSubmatch(strings.ToUpper(strings.TrimSpace(code)))
-	if m == nil {
-		return "", false
-	}
-	return m[1], true
+// CustomerTypes are the selectable options of the Tipe Pelanggan dropdown.
+var CustomerTypes = []CustomerTypeInfo{
+	{Value: CustomerTypeB2B, Label: "B2B (Perusahaan)", CodePrefix: "B2B"},
+	{Value: CustomerTypeB2C, Label: "B2C (Perorangan)", CodePrefix: "B2C"},
+	{Value: CustomerTypeBoth, Label: "B2B & B2C (Campuran)", CodePrefix: customerCodePrefixBoth},
 }
 
-// normalizeCustomerType resolves the type from the explicit value, else from an
-// explicit code's prefix, else defaults to B2B.
-func normalizeCustomerType(t, code string) (string, error) {
-	t = strings.ToUpper(strings.TrimSpace(t))
-	if t == "" {
-		if m := customerCodeRe.FindStringSubmatch(code); m != nil {
-			return m[1], nil
-		}
+type CustomerTypeInfo struct {
+	Value      string `json:"value"`
+	Label      string `json:"label"`
+	CodePrefix string `json:"codePrefix"`
+}
+
+// customerCodePrefixBoth is the code prefix of the mixed type: an "&" does not
+// belong in a code, so B2B&B2C customers are numbered B2BC-00001.
+const customerCodePrefixBoth = "B2BC"
+
+// customerCodeDigits is the width of the running number: B2B-00001.
+const customerCodeDigits = 5
+
+var customerCodeRe = regexp.MustCompile(`^(B2BC|B2B|B2C)-(\d{4,})$`)
+
+// customerCodePrefix maps a customer type onto the prefix of its code.
+func customerCodePrefix(ctype string) string {
+	if ctype == CustomerTypeBoth {
+		return customerCodePrefixBoth
+	}
+	return ctype
+}
+
+// customerTypeFromPrefix is the inverse of customerCodePrefix.
+func customerTypeFromPrefix(prefix string) string {
+	if prefix == customerCodePrefixBoth {
+		return CustomerTypeBoth
+	}
+	return prefix
+}
+
+// normalizeCustomerType validates the chosen type; an empty value defaults to B2B.
+// It accepts "B2B&B2C" with or without spaces / "dan" spellings of the mixed type.
+func normalizeCustomerType(t string) (string, error) {
+	t = strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(t), " ", ""))
+	switch t {
+	case "":
 		return CustomerTypeB2B, nil
+	case CustomerTypeB2B, CustomerTypeB2C, CustomerTypeBoth:
+		return t, nil
+	case "B2BC", "B2B/B2C", "B2B+B2C", "B2B&C":
+		return CustomerTypeBoth, nil
 	}
-	if t != CustomerTypeB2B && t != CustomerTypeB2C {
-		return "", apperrors.NewBadRequest("Customer type must be B2B (perusahaan) or B2C (perorangan)")
-	}
-	return t, nil
+	return "", apperrors.NewBadRequest("Tipe pelanggan harus B2B, B2C, atau B2B&B2C")
 }
 
-// validateB2BContact: a company customer needs a contact person and at least one phone channel.
+// validateB2BContact: a customer that buys as a company (B2B or mixed) needs a
+// contact person and at least one phone channel.
 func validateB2BContact(ctype, person, phone, mobile, wa string) error {
-	if ctype != CustomerTypeB2B {
+	if ctype != CustomerTypeB2B && ctype != CustomerTypeBoth {
 		return nil
 	}
 	if strings.TrimSpace(person) == "" {
@@ -58,9 +87,10 @@ func validateB2BContact(ctype, person, phone, mobile, wa string) error {
 
 func nextCustomerSeq(ctype string, existing []string) int {
 	max := 0
+	prefix := customerCodePrefix(ctype)
 	for _, c := range existing {
 		m := customerCodeRe.FindStringSubmatch(strings.ToUpper(c))
-		if m == nil || m[1] != ctype {
+		if m == nil || m[1] != prefix {
 			continue
 		}
 		if n, err := strconv.Atoi(m[2]); err == nil && n > max {
@@ -70,7 +100,9 @@ func nextCustomerSeq(ctype string, existing []string) int {
 	return max + 1
 }
 
-func formatCustomerCode(ctype string, seq int) string { return fmt.Sprintf("%s-%04d", ctype, seq) }
+func formatCustomerCode(ctype string, seq int) string {
+	return fmt.Sprintf("%s-%0*d", customerCodePrefix(ctype), customerCodeDigits, seq)
+}
 
 func normalizeStatus(s string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(s)) {

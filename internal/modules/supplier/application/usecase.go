@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/supplier/domain"
 	"github.com/divinecoid/one-backend/internal/shared/actor"
@@ -40,7 +41,6 @@ func NewSupplierUseCase(repo domain.SupplierRepository) SupplierUseCase {
 }
 
 func (uc *supplierUseCase) Create(ctx context.Context, dto CreateSupplierDTO) (*SupplierResponseDTO, error) {
-	code := strings.ToUpper(strings.TrimSpace(dto.Code))
 	name := strings.TrimSpace(dto.Name)
 
 	if name == "" {
@@ -52,30 +52,32 @@ func (uc *supplierUseCase) Create(ctx context.Context, dto CreateSupplierDTO) (*
 		return nil, apperrors.NewBadRequest("Vendor type must be 2-4 letters (e.g. PRD, PCK, ATK)")
 	}
 
-	if code == "" && vendorType == "" {
-		// Vendor code is optional when creating vendor, since vendor codes can be added separately
-	} else if code == "" {
+	// The code (<KATEGORI>-<5 digit>) is always generated from the vendor type; a
+	// client-supplied dto.Code is ignored. Without a type there is no code yet:
+	// vendor codes can also be added later.
+	var code string
+	if vendorType != "" {
 		generated, err := uc.nextCode(ctx, vendorType)
 		if err != nil {
 			return nil, apperrors.NewInternal(err, "Failed to generate supplier code")
 		}
 		code = generated
-	} else {
-		t, valid := vendorCodeType(code)
-		if !valid {
-			return nil, apperrors.NewBadRequest("Vendor code must follow VD-<TYPE>-<NNN>, e.g. VD-PRD-001")
-		}
-		vendorType = t
 	}
 
-	if code != "" {
-		existing, err := uc.repo.GetByCode(ctx, code)
-		if err != nil {
-			return nil, apperrors.NewInternal(err, "Failed to check existing code")
-		}
-		if existing != nil {
-			return nil, apperrors.NewConflict("Supplier with this code already exists")
-		}
+	firstPurchase, err := normalizeVendorDate("Tanggal first purchase", dto.FirstPurchaseDate)
+	if err != nil {
+		return nil, err
+	}
+	joined, err := normalizeVendorDate("Tanggal masuk sistem", dto.JoinedSystemDate)
+	if err != nil {
+		return nil, err
+	}
+	if joined == "" {
+		joined = time.Now().Format("2006-01-02")
+	}
+	group, err := normalizeVendorGroup(dto.VendorGroup, VendorGroupNew)
+	if err != nil {
+		return nil, err
 	}
 
 	status := dto.Status
@@ -114,6 +116,10 @@ func (uc *supplierUseCase) Create(ctx context.Context, dto CreateSupplierDTO) (*
 		NIK:           nik,
 		Category:      category,
 		Status:        status,
+
+		FirstPurchaseDate: firstPurchase,
+		JoinedSystemDate:  joined,
+		VendorGroup:       group,
 	}
 
 	if err := uc.repo.Create(ctx, supplier); err != nil {
@@ -198,28 +204,7 @@ func (uc *supplierUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateS
 			supplier.VendorType = t
 		}
 	}
-	if dto.Code != nil {
-		newCode := strings.ToUpper(strings.TrimSpace(*dto.Code))
-		if newCode != "" && newCode != supplier.Code {
-			t, valid := vendorCodeType(newCode)
-			if !valid {
-				return nil, apperrors.NewBadRequest("Vendor code must follow VD-<TYPE>-<NNN>, e.g. VD-PRD-001")
-			}
-			existing, err := uc.repo.GetByCode(ctx, newCode)
-			if err != nil {
-				return nil, apperrors.NewInternal(err, "Failed to check existing code")
-			}
-			if existing != nil && existing.ID != supplier.ID {
-				return nil, apperrors.NewConflict("Supplier with this code already exists")
-			}
-			supplier.Code = newCode
-			supplier.VendorType = t
-		} else if newCode != "" && supplier.VendorType == "" {
-			if t, valid := vendorCodeType(newCode); valid {
-				supplier.VendorType = t
-			}
-		}
-	}
+	// The vendor code is system-generated and never edited; dto.Code is ignored.
 	if dto.Country != nil {
 		supplier.Country = defaultCountry(*dto.Country)
 	}
@@ -270,6 +255,27 @@ func (uc *supplierUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateS
 	if dto.Category != nil {
 		supplier.Category = *dto.Category
 	}
+	if dto.FirstPurchaseDate != nil {
+		d, err := normalizeVendorDate("Tanggal first purchase", *dto.FirstPurchaseDate)
+		if err != nil {
+			return nil, err
+		}
+		supplier.FirstPurchaseDate = d
+	}
+	if dto.JoinedSystemDate != nil {
+		d, err := normalizeVendorDate("Tanggal masuk sistem", *dto.JoinedSystemDate)
+		if err != nil {
+			return nil, err
+		}
+		supplier.JoinedSystemDate = d
+	}
+	if dto.VendorGroup != nil {
+		g, err := normalizeVendorGroup(*dto.VendorGroup, supplier.VendorGroup)
+		if err != nil {
+			return nil, err
+		}
+		supplier.VendorGroup = g
+	}
 	if dto.Status != nil {
 		status, err := normalizeStatus(*dto.Status)
 		if err != nil {
@@ -313,7 +319,7 @@ func (uc *supplierUseCase) SeedInitialData(ctx context.Context) error {
 
 	initial := []CreateSupplierDTO{
 		{
-			Code:          "VD-PRD-001",
+			VendorType:    "PRD",
 			Name:          "PT Surya Perkasa Paper",
 			ContactPerson: "Hendro Wijaya",
 			Email:         "sales@suryaperkasa.com",
@@ -323,7 +329,7 @@ func (uc *supplierUseCase) SeedInitialData(ctx context.Context) error {
 			Status:        "Active",
 		},
 		{
-			Code:          "VD-PRD-002",
+			VendorType:    "PRD",
 			Name:          "PT Indo Steel Perkasa",
 			ContactPerson: "Ir. Bambang",
 			Email:         "order@indosteel.co.id",
@@ -412,19 +418,30 @@ func defaultCity(c string) string {
 	return "Semarang"
 }
 
-// nextCode returns the next free "VD-<TYPE>-NNN" code for the vendor type.
+// nextCode returns the next free "<TYPE>-NNNNN" code for the vendor type. Legacy
+// "VD-<TYPE>-NNN" codes count towards the running number so it never goes backwards.
 func (uc *supplierUseCase) nextCode(ctx context.Context, vendorType string) (string, error) {
-	existing, err := uc.repo.CodesWithPrefix(ctx, vendorCodePrefix+vendorType+"-")
+	existing, err := uc.repo.CodesWithPrefix(ctx, vendorType+"-")
 	if err != nil {
 		return "", err
 	}
-	for seq := nextVendorSeq(vendorType, existing); seq < 1000000; seq++ {
+	legacy, err := uc.repo.CodesWithPrefix(ctx, legacyVendorCodePrefix+vendorType+"-")
+	if err != nil {
+		return "", err
+	}
+	existing = append(existing, legacy...)
+	for seq := nextVendorSeq(vendorType, existing); seq < 10000000; seq++ {
 		candidate := formatVendorCode(vendorType, seq)
 		taken, err := uc.repo.GetByCode(ctx, candidate)
 		if err != nil {
 			return "", err
 		}
 		if taken == nil {
+			if sc, err := uc.repo.GetCodeByCode(ctx, candidate); err != nil {
+				return "", err
+			} else if sc != nil {
+				continue
+			}
 			return candidate, nil
 		}
 	}
@@ -448,19 +465,10 @@ func (uc *supplierUseCase) CreateCode(ctx context.Context, dto CreateSupplierCod
 		return nil, apperrors.NewBadRequest("Vendor type must be 2-4 letters (e.g. PRD, PCK, ATK)")
 	}
 
-	code := strings.ToUpper(strings.TrimSpace(dto.Code))
-	if code == "" {
-		generated, err := uc.nextCode(ctx, vendorType)
-		if err != nil {
-			return nil, apperrors.NewInternal(err, "Failed to generate supplier code")
-		}
-		code = generated
-	} else {
-		t, valid := vendorCodeType(code)
-		if !valid {
-			return nil, apperrors.NewBadRequest("Vendor code must follow VD-<TYPE>-<NNN>, e.g. VD-PRD-001")
-		}
-		vendorType = t
+	// Always generated; a client-supplied dto.Code is ignored.
+	code, err := uc.nextCode(ctx, vendorType)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to generate supplier code")
 	}
 
 	existingCode, err := uc.repo.GetCodeByCode(ctx, code)
@@ -534,33 +542,7 @@ func (uc *supplierUseCase) UpdateCode(ctx context.Context, id uuid.UUID, dto Upd
 		return nil, apperrors.NewNotFound("Supplier code not found")
 	}
 
-	if dto.VendorType != nil {
-		t, ok := normalizeVendorType(*dto.VendorType)
-		if !ok || t == "" {
-			return nil, apperrors.NewBadRequest("Vendor type must be 2-4 letters (e.g. PRD, PCK, ATK)")
-		}
-		sc.VendorType = t
-	}
-
-	if dto.Code != nil {
-		newCode := strings.ToUpper(strings.TrimSpace(*dto.Code))
-		if newCode != "" && newCode != sc.Code {
-			t, valid := vendorCodeType(newCode)
-			if !valid {
-				return nil, apperrors.NewBadRequest("Vendor code must follow VD-<TYPE>-<NNN>, e.g. VD-PRD-001")
-			}
-			existing, err := uc.repo.GetCodeByCode(ctx, newCode)
-			if err != nil {
-				return nil, apperrors.NewInternal(err, "Failed to check existing code")
-			}
-			if existing != nil && existing.ID != sc.ID {
-				return nil, apperrors.NewConflict("Vendor code already exists")
-			}
-			sc.Code = newCode
-			sc.VendorType = t
-		}
-	}
-
+	// The code and its vendor type are system-generated and fixed; dto.Code / dto.VendorType are ignored.
 	if dto.BatchCode != nil {
 		sc.BatchCode = strings.ToUpper(strings.TrimSpace(*dto.BatchCode))
 	}

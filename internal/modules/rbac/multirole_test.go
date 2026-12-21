@@ -68,6 +68,7 @@ func TestDynamicModuleRoutingAliases(t *testing.T) {
 		{"/api/v1/ai/settings", "ai-assistant"},
 		{"/api/v1/supplier-codes", "suppliers"},
 		{"/api/v1/supplier-certificates", "suppliers"},
+		{"/api/v1/certification-bodies", "suppliers"},
 		{"/api/v1/users/123/roles", "users"},
 	}
 	for _, tc := range cases {

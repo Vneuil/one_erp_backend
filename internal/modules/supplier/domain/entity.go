@@ -33,11 +33,18 @@ type Supplier struct {
 	// PaymentTerm is the name of a master Payment Term (e.g. "Net 30").
 	PaymentTerm string `gorm:"type:varchar(100)" json:"paymentTerm,omitempty"`
 	// NPWP (15/16 digits) and NIK (16 digits) identify the seller on Faktur Pajak Masukan.
-	NPWP     string         `gorm:"type:varchar(20)" json:"npwp"`
-	NIK      string         `gorm:"type:varchar(20)" json:"nik"`
-	Category string         `gorm:"type:varchar(100);default:'Raw Materials'" json:"category"`
-	Status   string         `gorm:"type:varchar(50);default:'Active'" json:"status"`
-	Codes    []SupplierCode `gorm:"foreignKey:SupplierID" json:"codes,omitempty"`
+	NPWP     string `gorm:"type:varchar(20)" json:"npwp"`
+	NIK      string `gorm:"type:varchar(20)" json:"nik"`
+	Category string `gorm:"type:varchar(100);default:'Raw Materials'" json:"category"`
+	// FirstPurchaseDate is the date of the first purchase from this vendor (YYYY-MM-DD).
+	FirstPurchaseDate string `gorm:"type:varchar(10)" json:"firstPurchaseDate,omitempty"`
+	// JoinedSystemDate is when the vendor entered the system (YYYY-MM-DD); defaults to the creation date.
+	JoinedSystemDate string `gorm:"type:varchar(10)" json:"joinedSystemDate,omitempty"`
+	// VendorGroup is the manual grouping "baru" (new) / "lama" (existing) vendor.
+	// Empty on rows that predate the field; those read back as "lama".
+	VendorGroup string         `gorm:"type:varchar(10);index" json:"vendorGroup,omitempty"`
+	Status      string         `gorm:"type:varchar(50);default:'Active'" json:"status"`
+	Codes       []SupplierCode `gorm:"foreignKey:SupplierID" json:"codes,omitempty"`
 }
 
 func (Supplier) TableName() string {

@@ -26,6 +26,24 @@ func (r *productRepository) Create(ctx context.Context, product *domain.Product)
 	return r.db.WithContext(ctx).Create(product).Error
 }
 
+func (r *productRepository) CreateWithGeneratedSKU(ctx context.Context, product *domain.Product, prefix string) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Serialise generation per prefix: the running number is max+1, so concurrent
+		// creates must not read the same max.
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "product-sku:"+prefix).Error; err != nil {
+			return err
+		}
+		var existing []string
+		if err := tenantctx.Scope(ctx, tx.Model(&domain.Product{}).Unscoped()).
+			Where("sku LIKE ?", prefix+"-%").Pluck("sku", &existing).Error; err != nil {
+			return err
+		}
+		product.SKU = domain.NextSKU(prefix, existing)
+		tenantctx.SetTenantID(ctx, &product.TenantID)
+		return tx.Create(product).Error
+	})
+}
+
 func (r *productRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Product, error) {
 	var product domain.Product
 	err := r.db.WithContext(ctx).Where("id = ?", id).First(&product).Error

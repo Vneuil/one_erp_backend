@@ -141,5 +141,5 @@ func (h *Handler) CopyProducts(c *fiber.Ctx) error {
 }
 
 func copiedProduct(source domain.Product, tenantID uuid.UUID) domain.Product {
-	return domain.Product{TenantID: &tenantID, SKU: strings.ToUpper(strings.TrimSpace(source.SKU)), Barcode: source.Barcode, Name: source.Name, Category: source.Category, Unit: source.Unit, CostPrice: source.CostPrice, SellingPrice: source.SellingPrice, Stock: 0, Status: "out_of_stock"}
+	return domain.Product{TenantID: &tenantID, SKU: strings.ToUpper(strings.TrimSpace(source.SKU)), Barcode: source.Barcode, Name: source.Name, Category: source.Category, ItemType: source.ItemType, Unit: source.Unit, CostPrice: source.CostPrice, SellingPrice: source.SellingPrice, Stock: 0, Status: "out_of_stock"}
 }

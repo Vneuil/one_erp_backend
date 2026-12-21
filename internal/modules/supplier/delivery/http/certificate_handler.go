@@ -21,7 +21,7 @@ func (h *Handler) resolveCerts(c *fiber.Ctx) (application.CertificateUseCase, er
 	if tenantDB == nil {
 		return nil, apperrors.NewBadRequest("No active company. Please select or provision a company first.")
 	}
-	return application.NewCertificateUseCase(infrastructure.NewCertificateRepository(tenantDB)), nil
+	return application.NewCertificateUseCase(infrastructure.NewCertificateRepository(tenantDB), infrastructure.NewCertificationBodyRepository(tenantDB)), nil
 }
 
 func (h *Handler) ListCertificates(c *fiber.Ctx) error {
@@ -58,6 +58,23 @@ func (h *Handler) CreateCertificate(c *fiber.Ctx) error {
 		return err
 	}
 	return response.Created(c, "Certificate created successfully", item)
+}
+
+// CreateCertificatesBatch registers several certificates (one per Jenis Sertifikat) for one vendor.
+func (h *Handler) CreateCertificatesBatch(c *fiber.Ctx) error {
+	uc, err := h.resolveCerts(c)
+	if err != nil {
+		return err
+	}
+	var dto application.BatchCreateCertificatesDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	items, err := uc.CreateBatch(h.ctx(c), dto)
+	if err != nil {
+		return err
+	}
+	return response.Created(c, "Certificates created successfully", items)
 }
 
 func (h *Handler) UpdateCertificate(c *fiber.Ctx) error {

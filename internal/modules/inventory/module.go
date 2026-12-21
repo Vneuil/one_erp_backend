@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	tenantMgr "github.com/divinecoid/one-backend/internal/foundation/tenant"
@@ -63,17 +64,22 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 	}
 }
 
-// renameLegacyWarehouseCodes moves the old demo codes (WH-CKR, WH-SBY) onto the
-// "GDG NN" scheme Manna uses. It only renames when the target code is free and
-// the table already exists, so it is safe to run on every migrate.
+// renameLegacyWarehouseCodes moves older warehouse codes (the demo WH-CKR /
+// WH-SBY and the later "GDG NN" scheme) onto the WH-NN scheme. It only renames
+// when the target code is free and the table already exists, so it is safe to
+// run on every migrate.
 func renameLegacyWarehouseCodes(db *gorm.DB) error {
 	if !db.Migrator().HasTable(&domain.Warehouse{}) {
 		return nil
 	}
-	for old, next := range map[string]string{"WH-CKR": "GDG 01", "WH-SBY": "GDG 02"} {
+	renames := [][2]string{{"WH-CKR", "WH-01"}, {"WH-SBY", "WH-02"}}
+	for i := 1; i <= 99; i++ {
+		renames = append(renames, [2]string{fmt.Sprintf("GDG %02d", i), fmt.Sprintf("WH-%02d", i)})
+	}
+	for _, r := range renames {
 		if err := db.Exec(
 			"UPDATE inventory_warehouses SET code = ? WHERE code = ? AND NOT EXISTS (SELECT 1 FROM inventory_warehouses WHERE code = ?)",
-			next, old, next,
+			r[1], r[0], r[1],
 		).Error; err != nil {
 			return err
 		}

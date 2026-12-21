@@ -262,6 +262,8 @@ type InventoryRepository interface {
 	UpdateWarehouse(ctx context.Context, w *Warehouse) error
 	DeleteWarehouse(ctx context.Context, id uuid.UUID) error
 	CountWarehouses(ctx context.Context) (int64, error)
+	// WarehouseCodes returns every warehouse code (active or not) so the next WH-NN can be derived.
+	WarehouseCodes(ctx context.Context) ([]string, error)
 
 	// Stock levels
 	GetStockLevel(ctx context.Context, productID, warehouseID uuid.UUID) (*StockLevel, error)

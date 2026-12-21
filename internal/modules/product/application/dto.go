@@ -8,10 +8,14 @@ import (
 )
 
 type CreateProductDTO struct {
-	Barcode          string  `json:"barcode"`
-	SKU              string  `json:"sku"`
-	Name             string  `json:"name"`
-	Category         string  `json:"category"`
+	Barcode string `json:"barcode"`
+	// SKU is ignored: the product code is generated as
+	// <Kategori>-<Kategori 2>-<yyyymmdd>-<5 digit>, e.g. GS-SJ-20261221-00001.
+	SKU      string `json:"sku"`
+	Name     string `json:"name"`
+	Category string `json:"category"`
+	// ItemType is Kategori 2: BM | SJ | BJ | BP | KM (or its label, e.g. "Setengah Jadi").
+	ItemType         string  `json:"itemType"`
 	Unit             string  `json:"unit"`
 	Stock            int     `json:"stock"`
 	CostPrice        float64 `json:"costPrice"`
@@ -39,10 +43,12 @@ type CreateProductDTO struct {
 }
 
 type UpdateProductDTO struct {
+	// SKU is ignored: the product code never changes once generated.
 	SKU              *string  `json:"sku,omitempty"`
 	Barcode          *string  `json:"barcode,omitempty"`
 	Name             *string  `json:"name,omitempty"`
 	Category         *string  `json:"category,omitempty"`
+	ItemType         *string  `json:"itemType,omitempty"`
 	Unit             *string  `json:"unit,omitempty"`
 	Stock            *int     `json:"stock,omitempty"`
 	CostPrice        *float64 `json:"costPrice,omitempty"`
@@ -76,6 +82,8 @@ type ProductResponseDTO struct {
 	SKU                  string     `json:"sku"`
 	Name                 string     `json:"name"`
 	Category             string     `json:"category"`
+	ItemType             string     `json:"itemType,omitempty"`
+	ItemTypeLabel        string     `json:"itemTypeLabel,omitempty"`
 	Unit                 string     `json:"unit"`
 	Stock                int        `json:"stock"`
 	CostPrice            float64    `json:"costPrice"`
@@ -116,6 +124,8 @@ func ToProductResponse(p *domain.Product) *ProductResponseDTO {
 		Barcode:              p.Barcode,
 		Name:                 p.Name,
 		Category:             p.Category,
+		ItemType:             p.ItemType,
+		ItemTypeLabel:        domain.ItemTypeLabel(p.ItemType),
 		Unit:                 p.Unit,
 		Stock:                p.Stock,
 		CostPrice:            p.CostPrice,
@@ -157,21 +167,36 @@ func ToProductResponseList(products []domain.Product) []ProductResponseDTO {
 
 type CreateCategoryDTO struct {
 	Name string `json:"name"`
+	// Code is the 1-5 letter/digit code that starts product codes (e.g. "GS");
+	// derived from the name when empty.
+	Code string `json:"code,omitempty"`
 }
 
 type UpdateCategoryDTO struct {
 	Name string `json:"name"`
+	// Code: empty keeps the current code.
+	Code string `json:"code,omitempty"`
 }
 
 type CategoryResponseDTO struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
+	// Code is the effective code (derived from the name for categories created before codes existed).
+	Code string `json:"code"`
+}
+
+func categoryResponse(c domain.ProductCategory) CategoryResponseDTO {
+	code := c.Code
+	if code == "" {
+		code = domain.DeriveCategoryCode(c.Name)
+	}
+	return CategoryResponseDTO{ID: c.ID, Name: c.Name, Code: code}
 }
 
 func ToCategoryResponseList(items []domain.ProductCategory) []CategoryResponseDTO {
 	result := make([]CategoryResponseDTO, len(items))
 	for i, c := range items {
-		result[i] = CategoryResponseDTO{ID: c.ID, Name: c.Name}
+		result[i] = categoryResponse(c)
 	}
 	return result
 }

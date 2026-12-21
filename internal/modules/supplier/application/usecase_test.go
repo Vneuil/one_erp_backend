@@ -91,53 +91,64 @@ func (m *memSupplierRepo) ListCodes(_ context.Context, _ *uuid.UUID, _ string) (
 func (m *memSupplierRepo) UpdateCode(_ context.Context, _ *domain.SupplierCode) error { return nil }
 func (m *memSupplierRepo) DeleteCode(_ context.Context, _ uuid.UUID) error { return nil }
 
-func TestUpdateLegacyCodePreservesDerivedVendorType(t *testing.T) {
+func TestVendorCodeIsGeneratedAndNeverEdited(t *testing.T) {
 	repo := newMemSupplierRepo()
 	uc := NewSupplierUseCase(repo)
 	ctx := context.Background()
 
-	legacy := &domain.Supplier{
-		Code:   "PCK-001",
-		Name:   "PT Kemas Jaya",
-		City:   "Semarang",
-		Status: "Active",
-	}
+	legacy := &domain.Supplier{Code: "VD-PCK-003", VendorType: "PCK", Name: "PT Kemas Jaya", City: "Semarang", Status: "Active"}
 	if err := repo.Create(ctx, legacy); err != nil {
 		t.Fatal(err)
 	}
 
-	// Frontend sends empty vendorType alongside the updated code VD-PCK-001.
-	newCode := "VD-PCK-001"
-	emptyType := ""
-	updated, err := uc.Update(ctx, legacy.ID, UpdateSupplierDTO{
-		Code:       &newCode,
-		VendorType: &emptyType,
-	})
+	// A client-supplied code is ignored on create; the next number follows the legacy code.
+	created, err := uc.Create(ctx, CreateSupplierDTO{VendorType: "PCK", Code: "HACK-999", Name: "CV Kardus"})
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatal(err)
 	}
-	if updated.Code != "VD-PCK-001" {
-		t.Fatalf("code = %q, want VD-PCK-001", updated.Code)
+	if created.Code != "PCK-00004" {
+		t.Fatalf("code = %q, want PCK-00004", created.Code)
 	}
-	if updated.VendorType != "PCK" {
-		t.Fatalf("vendorType = %q, want PCK", updated.VendorType)
+	if created.VendorGroup != "baru" || created.JoinedSystemDate == "" || created.FirstPurchaseDate != "" {
+		t.Fatalf("defaults: group=%q joined=%q first=%q", created.VendorGroup, created.JoinedSystemDate, created.FirstPurchaseDate)
 	}
 
-	// Invalid prefix V-PCK-001 must be rejected.
-	badCode := "V-PCK-001"
-	if _, err := uc.Update(ctx, legacy.ID, UpdateSupplierDTO{Code: &badCode}); err == nil {
-		t.Fatal("expected error for V-PCK-001")
+	atk, err := uc.Create(ctx, CreateSupplierDTO{VendorType: "ATK", Name: "Toko ATK", FirstPurchaseDate: "2026-12-01", VendorGroup: "lama"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if atk.Code != "ATK-00001" || atk.VendorGroup != "lama" || atk.FirstPurchaseDate != "2026-12-01" {
+		t.Fatalf("atk = %+v", atk)
+	}
+
+	// Update never changes the code.
+	newCode := "ATK-00099"
+	updated, err := uc.Update(ctx, atk.ID, UpdateSupplierDTO{Code: &newCode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Code != "ATK-00001" {
+		t.Fatalf("code changed to %q", updated.Code)
+	}
+
+	group, joined := "baru", "2026-01-15"
+	updated, err = uc.Update(ctx, atk.ID, UpdateSupplierDTO{VendorGroup: &group, JoinedSystemDate: &joined})
+	if err != nil || updated.VendorGroup != "baru" || updated.JoinedSystemDate != "2026-01-15" {
+		t.Fatalf("update group/joined: %+v %v", updated, err)
+	}
+	bad := "15/01/2026"
+	if _, err := uc.Update(ctx, atk.ID, UpdateSupplierDTO{FirstPurchaseDate: &bad}); err == nil {
+		t.Fatal("bad date format must fail")
 	}
 }
 
-func TestCreateDefaultsCityToSemarangAndSyncsVendorType(t *testing.T) {
+func TestCreateDefaultsCityToSemarangAndGeneratesCodeFromType(t *testing.T) {
 	repo := newMemSupplierRepo()
 	uc := NewSupplierUseCase(repo)
 	ctx := context.Background()
 
 	created, err := uc.Create(ctx, CreateSupplierDTO{
 		VendorType:  "PRD",
-		Code:        "VD-ATK-002",
 		Name:        "CV Kertas Makmur",
 		PaymentTerm: "Net 30",
 	})
@@ -147,8 +158,8 @@ func TestCreateDefaultsCityToSemarangAndSyncsVendorType(t *testing.T) {
 	if created.City != "Semarang" {
 		t.Fatalf("city = %q, want Semarang", created.City)
 	}
-	if created.VendorType != "ATK" {
-		t.Fatalf("vendorType = %q, want ATK", created.VendorType)
+	if created.VendorType != "PRD" || created.Code != "PRD-00001" {
+		t.Fatalf("vendorType/code = %q/%q, want PRD / PRD-00001", created.VendorType, created.Code)
 	}
 	if created.PaymentTerm != "Net 30" {
 		t.Fatalf("paymentTerm = %q, want Net 30", created.PaymentTerm)

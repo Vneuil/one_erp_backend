@@ -32,7 +32,7 @@ func (f *fakeCustomerRepo) Create(_ context.Context, c *domain.Customer) error {
 }
 
 func TestCustomerCodeFollowsTypeAndNeverCollides(t *testing.T) {
-	repo := &fakeCustomerRepo{byCode: map[string]*domain.Customer{"B2B-0001": {}, "B2B-0003": {}, "B2C-0001": {}}}
+	repo := &fakeCustomerRepo{byCode: map[string]*domain.Customer{"B2B-0001": {}, "B2B-00003": {}, "B2C-0001": {}}}
 	uc := NewCustomerUseCase(repo)
 	ctx := context.Background()
 
@@ -41,20 +41,39 @@ func TestCustomerCodeFollowsTypeAndNeverCollides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Code != "B2B-0004" {
-		t.Fatalf("expected B2B-0004, got %s", res.Code)
+	if res.Code != "B2B-00004" {
+		t.Fatalf("expected B2B-00004, got %s", res.Code)
 	}
 
 	res, err = uc.Create(ctx, CreateCustomerDTO{Name: "Ibu Sari", CustomerType: "B2C"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Code != "B2C-0002" {
-		t.Fatalf("expected B2C-0002, got %s", res.Code)
+	if res.Code != "B2C-00002" {
+		t.Fatalf("expected B2C-00002, got %s", res.Code)
 	}
 
-	if _, err := uc.Create(ctx, CreateCustomerDTO{Code: "b2b-0001", Name: "Dup", ContactPerson: "x", ContactPhone: "1"}); err == nil {
-		t.Fatal("an explicit duplicate code must still be rejected")
+	// A client-supplied code is ignored: the system always generates it.
+	res, err = uc.Create(ctx, CreateCustomerDTO{Code: "b2b-0001", Name: "Dup", ContactPerson: "x", ContactPhone: "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Code != "B2B-00005" {
+		t.Fatalf("client code must be ignored, got %s", res.Code)
+	}
+
+	res, err = uc.Create(ctx, CreateCustomerDTO{Name: "Toko Campur", CustomerType: "B2B&B2C", ContactPerson: "Ani", ContactMobile: "0812"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Code != "B2BC-00001" || res.CustomerType != "B2B&B2C" {
+		t.Fatalf("mixed customer: got %s / %s", res.Code, res.CustomerType)
+	}
+	if _, err := uc.Create(ctx, CreateCustomerDTO{Name: "Toko Campur 2", CustomerType: "B2B&B2C"}); err == nil {
+		t.Fatal("mixed customer needs a contact person like B2B")
+	}
+	if _, err := uc.Create(ctx, CreateCustomerDTO{Name: "X", CustomerType: "XYZ"}); err == nil {
+		t.Fatal("unknown type must be rejected")
 	}
 	if _, err := uc.Create(ctx, CreateCustomerDTO{}); err == nil {
 		t.Fatal("a name is still required")

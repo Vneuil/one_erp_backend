@@ -138,26 +138,23 @@ func (uc *inventoryUseCase) EnsureActiveWarehouse(ctx context.Context, id uuid.U
 // Warehouses
 
 func (uc *inventoryUseCase) CreateWarehouse(ctx context.Context, dto CreateWarehouseDTO) (*WarehouseResponseDTO, error) {
-	dto.Code = strings.TrimSpace(dto.Code)
 	dto.Name = strings.TrimSpace(dto.Name)
 	dto.Address = strings.TrimSpace(dto.Address)
 	if dto.Name == "" {
 		return nil, apperrors.NewBadRequest("Warehouse name is required")
 	}
-	if dto.Code == "" {
-		// Default scheme: "GDG 01", "GDG 02", ...
-		n, err := uc.repo.CountWarehouses(ctx)
-		if err != nil {
-			return nil, apperrors.NewInternal(err, "Failed to generate warehouse code")
-		}
-		dto.Code = fmt.Sprintf("GDG %02d", n+1)
+	// The code is always generated (WH-01, WH-02, ...); any client-supplied code is ignored.
+	existing, err := uc.repo.WarehouseCodes(ctx)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to generate warehouse code")
 	}
+	code := formatWarehouseCode(nextWarehouseSeq(existing))
 	isActive := true
 	if dto.IsActive != nil {
 		isActive = *dto.IsActive
 	}
 	w := &domain.Warehouse{
-		Code:     dto.Code,
+		Code:     code,
 		Name:     dto.Name,
 		Address:  dto.Address,
 		IsActive: isActive,
@@ -186,9 +183,7 @@ func (uc *inventoryUseCase) UpdateWarehouse(ctx context.Context, id uuid.UUID, d
 	if w == nil {
 		return nil, apperrors.NewNotFound("Warehouse not found")
 	}
-	if code := strings.TrimSpace(dto.Code); code != "" {
-		w.Code = code
-	}
+	// The warehouse code is system-generated and never changes; dto.Code is ignored.
 	if name := strings.TrimSpace(dto.Name); name != "" {
 		w.Name = name
 	}
@@ -806,8 +801,8 @@ func (uc *inventoryUseCase) SeedInitialData(ctx context.Context) error {
 	}
 
 	warehouses := []CreateWarehouseDTO{
-		{Code: "GDG 01", Name: "Gudang Utama", Address: "Semarang, Jawa Tengah"},
-		{Code: "GDG 02", Name: "Gudang Kemasan", Address: "Semarang, Jawa Tengah"},
+		{Name: "Gudang Utama", Address: "Semarang, Jawa Tengah"},
+		{Name: "Gudang Kemasan", Address: "Semarang, Jawa Tengah"},
 	}
 	for _, w := range warehouses {
 		_, _ = uc.CreateWarehouse(ctx, w)

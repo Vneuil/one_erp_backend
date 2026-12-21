@@ -116,23 +116,15 @@ func TestUpdateCustomerCodeAndBlockStaffStatusChange(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Updating legacy code to B2C-0001 syncs CustomerType and saves Code.
+	// The customer code is system-generated: an Update never changes it,
+	// whatever the client sends.
 	newCode := "B2C-0001"
 	updated, err := uc.Update(ctx, legacy.ID, UpdateCustomerDTO{Code: &newCode})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if updated.Code != "B2C-0001" || updated.CustomerType != "B2C" {
-		t.Fatalf("got code=%q type=%q, want B2C-0001 / B2C", updated.Code, updated.CustomerType)
-	}
-
-	// Invalid manual code on Update or Create must be rejected.
-	bad := "CUST-99"
-	if _, err := uc.Update(ctx, legacy.ID, UpdateCustomerDTO{Code: &bad}); err == nil {
-		t.Fatal("expected invalid code on update to fail")
-	}
-	if _, err := uc.Create(ctx, CreateCustomerDTO{Code: "CUST-99", CustomerType: "B2C", Name: "Bad"}); err == nil {
-		t.Fatal("expected invalid code on create to fail")
+	if updated.Code != "CUST-001" || updated.CustomerType != "B2B" {
+		t.Fatalf("got code=%q type=%q, want CUST-001 / B2B (unchanged)", updated.Code, updated.CustomerType)
 	}
 
 	// Staff cannot change status via Update, Manager can.

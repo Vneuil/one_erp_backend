@@ -32,11 +32,19 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	certs := router.Group("/supplier-certificates", protected, tenantCtx)
 	certs.Get("/", h.ListCertificates)
 	certs.Post("/", h.CreateCertificate)
+	certs.Post("/batch", h.CreateCertificatesBatch)
 	certs.Put("/:id", h.UpdateCertificate)
 	certs.Post("/:id/file", h.UploadCertificateFile)
 	certs.Get("/:id/file", h.DownloadCertificateFile)
 	certs.Patch("/:id/status", h.SetCertificateStatus)
 	certs.Delete("/:id", h.DeleteCertificate)
+
+	// Lembaga Sertifikasi master (issuer dropdown of the vendor certificate form).
+	bodies := router.Group("/certification-bodies", protected, tenantCtx)
+	bodies.Get("/", h.ListCertificationBodies)
+	bodies.Post("/", h.CreateCertificationBody)
+	bodies.Put("/:id", h.UpdateCertificationBody)
+	bodies.Delete("/:id", h.DeleteCertificationBody)
 
 	suppliers.Post("/:supplierId/certificates/:certId/file", h.UploadCertificateFile)
 	suppliers.Get("/:supplierId/certificates/:certId/file", h.DownloadCertificateFile)

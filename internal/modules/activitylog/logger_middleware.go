@@ -43,6 +43,7 @@ var moduleAliases = map[string]string{
 	"product-categories":     "product",
 	"product-certifications": "product",
 	"supplier-certificates":  "suppliers",
+	"certification-bodies":   "suppliers",
 	"customer-countries":     "customers",
 	"customer-cities":        "customers",
 	"payment-terms":          "pricing",

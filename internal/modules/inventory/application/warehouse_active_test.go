@@ -67,6 +67,14 @@ func (r *whMemRepo) CountWarehouses(_ context.Context) (int64, error) {
 	return int64(len(r.warehouses)), nil
 }
 
+func (r *whMemRepo) WarehouseCodes(_ context.Context) ([]string, error) {
+	var out []string
+	for _, w := range r.warehouses {
+		out = append(out, w.Code)
+	}
+	return out, nil
+}
+
 func TestWarehouseActiveToggleAndGuards(t *testing.T) {
 	ctx := context.Background()
 	repo := newWHMemRepo()
@@ -83,16 +91,16 @@ func TestWarehouseActiveToggleAndGuards(t *testing.T) {
 	}
 	uc := &inventoryUseCase{repo: repo, productRepo: pRepo}
 
-	activeWH, err := uc.CreateWarehouse(ctx, CreateWarehouseDTO{Code: " GDG 01 ", Name: " Gudang Aktif ", Address: " Jl. A "})
+	activeWH, err := uc.CreateWarehouse(ctx, CreateWarehouseDTO{Code: " IGNORED ", Name: " Gudang Aktif ", Address: " Jl. A "})
 	if err != nil {
 		t.Fatalf("CreateWarehouse active failed: %v", err)
 	}
-	if !activeWH.IsActive || activeWH.Code != "GDG 01" || activeWH.Name != "Gudang Aktif" {
+	if !activeWH.IsActive || activeWH.Code != "WH-01" || activeWH.Name != "Gudang Aktif" {
 		t.Fatalf("unexpected active warehouse: %+v", activeWH)
 	}
 
 	inactiveFlag := false
-	inactiveWH, err := uc.CreateWarehouse(ctx, CreateWarehouseDTO{Code: "GDG 02", Name: "Gudang Tutup", Address: "Jl. B", IsActive: &inactiveFlag})
+	inactiveWH, err := uc.CreateWarehouse(ctx, CreateWarehouseDTO{Name: "Gudang Tutup", Address: "Jl. B", IsActive: &inactiveFlag})
 	if err != nil {
 		t.Fatalf("CreateWarehouse inactive failed: %v", err)
 	}
@@ -105,7 +113,7 @@ func TestWarehouseActiveToggleAndGuards(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UpdateWarehouse toggle failed: %v", err)
 	}
-	if updated.IsActive || updated.Code != "GDG 01" || updated.Name != "Gudang Aktif" || updated.Address != "Jl. A" {
+	if updated.IsActive || updated.Code != "WH-01" || updated.Name != "Gudang Aktif" || updated.Address != "Jl. A" {
 		t.Fatalf("partial update corrupted fields: %+v", updated)
 	}
 

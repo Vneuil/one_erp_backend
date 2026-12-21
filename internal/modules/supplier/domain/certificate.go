@@ -24,16 +24,18 @@ type SupplierCertificate struct {
 	TenantID   *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	SupplierID uuid.UUID  `gorm:"type:uuid;not null;index" json:"supplierId"`
 	// Scheme is the certificate type, e.g. "Halal", "Organic EU", "FSSC 22000".
-	Scheme         string `gorm:"type:varchar(100);not null;index" json:"scheme"`
-	Number         string `gorm:"type:varchar(100)" json:"number"`
-	Issuer         string `gorm:"type:varchar(150)" json:"issuer,omitempty"`
-	ValidFrom      string `gorm:"type:varchar(20)" json:"validFrom,omitempty"`
-	ValidUntil     string `gorm:"type:varchar(20);index" json:"validUntil,omitempty"`
-	Status         string `gorm:"type:varchar(20);not null;default:'active'" json:"status"`
-	StatusReason   string `gorm:"type:varchar(255)" json:"statusReason,omitempty"`
-	Attachment     string `gorm:"type:text" json:"attachment,omitempty"`
-	AttachmentName string `gorm:"type:varchar(255)" json:"attachmentName,omitempty"`
-	Notes          string `gorm:"type:varchar(255)" json:"notes,omitempty"`
+	Scheme string `gorm:"type:varchar(100);not null;index" json:"scheme"`
+	Number string `gorm:"type:varchar(100)" json:"number"`
+	Issuer string `gorm:"type:varchar(150)" json:"issuer,omitempty"`
+	// IssuerID links to the Lembaga Sertifikasi master; Issuer keeps its name.
+	IssuerID       *uuid.UUID `gorm:"type:uuid;index" json:"issuerId,omitempty"`
+	ValidFrom      string     `gorm:"type:varchar(20)" json:"validFrom,omitempty"`
+	ValidUntil     string     `gorm:"type:varchar(20);index" json:"validUntil,omitempty"`
+	Status         string     `gorm:"type:varchar(20);not null;default:'active'" json:"status"`
+	StatusReason   string     `gorm:"type:varchar(255)" json:"statusReason,omitempty"`
+	Attachment     string     `gorm:"type:text" json:"attachment,omitempty"`
+	AttachmentName string     `gorm:"type:varchar(255)" json:"attachmentName,omitempty"`
+	Notes          string     `gorm:"type:varchar(255)" json:"notes,omitempty"`
 
 	// Filled by the repository from the suppliers table (read-only).
 	SupplierName string `gorm:"-" json:"supplierName,omitempty"`

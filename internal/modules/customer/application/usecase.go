@@ -32,41 +32,22 @@ func NewCustomerUseCase(repo domain.CustomerRepository) CustomerUseCase {
 }
 
 func (uc *customerUseCase) Create(ctx context.Context, dto CreateCustomerDTO) (*CustomerResponseDTO, error) {
-	code := strings.ToUpper(strings.TrimSpace(dto.Code))
 	name := strings.TrimSpace(dto.Name)
 
 	if name == "" {
 		return nil, apperrors.NewBadRequest("Customer Name is required")
 	}
-	ctype, err := normalizeCustomerType(dto.CustomerType, code)
+	ctype, err := normalizeCustomerType(dto.CustomerType)
 	if err != nil {
 		return nil, err
 	}
-	// The code is generated when the client does not supply one, so the UI never
-	// has to guess the next number (and collide with an existing record).
-	if code == "" {
-		generated, err := uc.nextCode(ctx, ctype)
-		if err != nil {
-			return nil, apperrors.NewInternal(err, "Failed to generate customer code")
-		}
-		code = generated
-	} else {
-		prefixType, valid := customerCodeType(code)
-		if !valid {
-			return nil, apperrors.NewBadRequest("Customer code must follow B2B-NNNN or B2C-NNNN, e.g. B2B-0001")
-		}
-		ctype = prefixType
+	// The code (<TIPE>-<5 digit>) is always generated; a client-supplied dto.Code is ignored.
+	code, err := uc.nextCode(ctx, ctype)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to generate customer code")
 	}
 	if err := validateB2BContact(ctype, dto.ContactPerson, dto.ContactPhone, dto.ContactMobile, dto.ContactWhatsapp); err != nil {
 		return nil, err
-	}
-
-	existing, err := uc.repo.GetByCode(ctx, code)
-	if err != nil {
-		return nil, apperrors.NewInternal(err, "Failed to check existing code")
-	}
-	if existing != nil {
-		return nil, apperrors.NewConflict("Customer with this code already exists")
 	}
 
 	status := dto.Status
@@ -166,8 +147,10 @@ func (uc *customerUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateC
 	if dto.Name != nil {
 		customer.Name = *dto.Name
 	}
+	// The customer code is system-generated and stays stable even if the type later
+	// changes; dto.Code is ignored.
 	if dto.CustomerType != nil {
-		t, err := normalizeCustomerType(*dto.CustomerType, "")
+		t, err := normalizeCustomerType(*dto.CustomerType)
 		if err != nil {
 			return nil, err
 		}
@@ -184,28 +167,6 @@ func (uc *customerUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateC
 	}
 	if dto.PaymentTermName != nil {
 		customer.PaymentTermName = strings.TrimSpace(*dto.PaymentTermName)
-	}
-	if dto.Code != nil {
-		newCode := strings.ToUpper(strings.TrimSpace(*dto.Code))
-		if newCode != "" && newCode != customer.Code {
-			prefixType, valid := customerCodeType(newCode)
-			if !valid {
-				return nil, apperrors.NewBadRequest("Customer code must follow B2B-NNNN or B2C-NNNN, e.g. B2B-0001")
-			}
-			existing, err := uc.repo.GetByCode(ctx, newCode)
-			if err != nil {
-				return nil, apperrors.NewInternal(err, "Failed to check existing code")
-			}
-			if existing != nil && existing.ID != customer.ID {
-				return nil, apperrors.NewConflict("Customer with this code already exists")
-			}
-			customer.Code = newCode
-			customer.CustomerType = prefixType
-		} else if newCode != "" && customer.CustomerType == "" {
-			if prefixType, valid := customerCodeType(newCode); valid {
-				customer.CustomerType = prefixType
-			}
-		}
 	}
 	if dto.City != nil {
 		customer.City = strings.TrimSpace(*dto.City)
@@ -336,7 +297,6 @@ func (uc *customerUseCase) SeedInitialData(ctx context.Context) error {
 
 	initial := []CreateCustomerDTO{
 		{
-			Code:          "B2B-0001",
 			Name:          "PT Graha Konstruksi Nusantara",
 			Email:         "procurement@grahakonstruksi.co.id",
 			Phone:         "+62 21 8901 2345",
@@ -346,7 +306,6 @@ func (uc *customerUseCase) SeedInitialData(ctx context.Context) error {
 			ContactPerson: "Bagian Pengadaan", ContactPhone: "+62 21 8901 2345",
 		},
 		{
-			Code:          "B2B-0002",
 			Name:          "CV Surya Makmur Logistik",
 			Email:         "order@suryamakmur.id",
 			Phone:         "+62 31 5566 7788",
@@ -356,7 +315,6 @@ func (uc *customerUseCase) SeedInitialData(ctx context.Context) error {
 			ContactPerson: "Bagian Order", ContactPhone: "+62 31 5566 7788",
 		},
 		{
-			Code:          "B2B-0003",
 			Name:          "PT Sentosa Jaya Abadi",
 			Email:         "finance@sentosajaya.com",
 			Phone:         "+62 21 5544 3322",
@@ -411,7 +369,7 @@ func canChangeStatus(ctx context.Context) bool {
 
 // nextCode returns the next free "B2B-NNNN" / "B2C-NNNN" code.
 func (uc *customerUseCase) nextCode(ctx context.Context, ctype string) (string, error) {
-	existing, err := uc.repo.CodesWithPrefix(ctx, ctype+"-")
+	existing, err := uc.repo.CodesWithPrefix(ctx, customerCodePrefix(ctype)+"-")
 	if err != nil {
 		return "", err
 	}

@@ -443,6 +443,7 @@ var moduleAliases = map[string]string{
 	// Vendor codes & certificates are managed alongside the vendor master.
 	"supplier-codes":        "suppliers",
 	"supplier-certificates": "suppliers",
+	"certification-bodies":  "suppliers",
 	// Lot tracing belongs to Quality Assurance (with QC parent fallback).
 	"traceability": "qa",
 	// System & dynamically governed modules

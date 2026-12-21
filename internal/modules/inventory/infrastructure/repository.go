@@ -86,6 +86,12 @@ func (r *inventoryRepository) CountWarehouses(ctx context.Context) (int64, error
 	return total, err
 }
 
+func (r *inventoryRepository) WarehouseCodes(ctx context.Context) ([]string, error) {
+	var codes []string
+	err := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.Warehouse{})).Pluck("code", &codes).Error
+	return codes, err
+}
+
 // Stock levels
 
 func (r *inventoryRepository) GetStockLevel(ctx context.Context, productID, warehouseID uuid.UUID) (*domain.StockLevel, error) {
