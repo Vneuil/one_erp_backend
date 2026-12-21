@@ -54,13 +54,18 @@ func (r *repository) listBooks(ctx context.Context) ([]Book, error) {
 	return out, r.q(ctx, &Book{}).Order("created_at desc").Find(&out).Error
 }
 
+// createEntry assigns the next running number for the book and stores the entry
+// in one transaction, so numbers stay unique even under concurrent check-ins.
 func (r *repository) createEntry(ctx context.Context, v *Entry) error {
 	tenantctx.SetTenantID(ctx, &v.TenantID)
-	return r.db.WithContext(ctx).Create(v).Error
-}
-
-func (r *repository) countEntry(ctx context.Context, bookID uuid.UUID) error {
-	return r.db.WithContext(ctx).Model(&Book{}).Where("id = ?", bookID).UpdateColumn("entries", gorm.Expr("entries + 1")).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var n int
+		if err := tx.Raw("UPDATE guestbook_books SET entries = entries + 1 WHERE id = ? RETURNING entries", v.BookID).Scan(&n).Error; err != nil {
+			return err
+		}
+		v.Number = n
+		return tx.Create(v).Error
+	})
 }
 
 type entryFilter struct {
@@ -84,7 +89,7 @@ func (r *repository) listEntries(ctx context.Context, f entryFilter) ([]Entry, i
 	}
 	if s := strings.TrimSpace(f.Search); s != "" {
 		like := "%" + strings.ToLower(s) + "%"
-		q = q.Where("LOWER(name) LIKE ? OR LOWER(company) LIKE ? OR LOWER(meet_who) LIKE ? OR phone LIKE ?", like, like, like, "%"+s+"%")
+		q = q.Where("LOWER(name) LIKE ? OR LOWER(company) LIKE ? OR LOWER(meet_who) LIKE ? OR id_number LIKE ? OR phone LIKE ?", like, like, like, "%"+s+"%", "%"+s+"%")
 	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {

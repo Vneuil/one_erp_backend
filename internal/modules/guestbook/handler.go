@@ -48,13 +48,14 @@ type bookBody struct {
 	Name           string  `json:"name"`
 	WelcomeMessage string  `json:"welcomeMessage"`
 	SuccessMessage string  `json:"successMessage"`
+	Rules          string  `json:"rules"`
 	NotifyEmail    *string `json:"notifyEmail"`
 	IsActive       *bool   `json:"isActive"`
 	EnableCheckout *bool   `json:"enableCheckout"`
 }
 
 func (b bookBody) input() BookInput {
-	return BookInput{Name: b.Name, WelcomeMessage: b.WelcomeMessage, SuccessMessage: b.SuccessMessage, NotifyEmail: b.NotifyEmail, IsActive: b.IsActive, EnableCheckout: b.EnableCheckout}
+	return BookInput{Name: b.Name, WelcomeMessage: b.WelcomeMessage, SuccessMessage: b.SuccessMessage, Rules: b.Rules, NotifyEmail: b.NotifyEmail, IsActive: b.IsActive, EnableCheckout: b.EnableCheckout}
 }
 
 func (h *handler) listBooks(c *fiber.Ctx) error {
@@ -65,6 +66,9 @@ func (h *handler) listBooks(c *fiber.Ctx) error {
 	out, err := s.repo.listBooks(tenantctx.WithTenantID(c.UserContext(), middleware.CurrentTenantID(c)))
 	if err != nil {
 		return apperrors.NewInternal(err, "Failed to list guest books")
+	}
+	for i := range out {
+		out[i].Rules = rulesOf(&out[i]) // show the effective text so the editor starts from what visitors see
 	}
 	return response.OK(c, "Guest books retrieved", out)
 }
@@ -216,7 +220,7 @@ func (h *handler) info(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	return response.OK(c, "Guest book retrieved", fiber.Map{"name": book.Name, "welcomeMessage": book.WelcomeMessage, "successMessage": book.SuccessMessage, "enableCheckout": book.EnableCheckout})
+	return response.OK(c, "Guest book retrieved", fiber.Map{"name": book.Name, "welcomeMessage": book.WelcomeMessage, "successMessage": book.SuccessMessage, "enableCheckout": book.EnableCheckout, "rules": rulesOf(book)})
 }
 
 func (h *handler) submit(c *fiber.Ctx) error {
@@ -225,21 +229,23 @@ func (h *handler) submit(c *fiber.Ctx) error {
 		return err
 	}
 	var in struct {
-		Name    string `json:"name"`
-		Company string `json:"company"`
-		Phone   string `json:"phone"`
-		Email   string `json:"email"`
-		Purpose string `json:"purpose"`
-		MeetWho string `json:"meetWho"`
-		Notes   string `json:"notes"`
-		Website string `json:"website"` // honeypot
+		Name           string `json:"name"`
+		IDNumber       string `json:"idNumber"`
+		Company        string `json:"company"`
+		MeetWho        string `json:"meetWho"`
+		Purpose        string `json:"purpose"`
+		Phone          string `json:"phone"`
+		Notes          string `json:"notes"`
+		HasAppointment bool   `json:"hasAppointment"`
+		Acknowledged   bool   `json:"acknowledged"`
+		Website        string `json:"website"` // honeypot
 	}
 	if err := c.BodyParser(&in); err != nil {
 		return apperrors.NewBadRequest("Invalid request body")
 	}
 	ctx := tenantctx.WithTenantID(c.UserContext(), book.TenantID)
-	token, err := s.accept(ctx, book, Submission{Name: in.Name, Company: in.Company, Phone: in.Phone, Email: in.Email,
-		Purpose: in.Purpose, MeetWho: in.MeetWho, Notes: in.Notes, Honeypot: in.Website})
+	token, err := s.accept(ctx, book, Submission{Name: in.Name, IDNumber: in.IDNumber, Company: in.Company, MeetWho: in.MeetWho,
+		Purpose: in.Purpose, Phone: in.Phone, Notes: in.Notes, HasAppointment: in.HasAppointment, Acknowledged: in.Acknowledged, Honeypot: in.Website})
 	if err != nil {
 		return err
 	}
@@ -318,4 +324,33 @@ func (h *handler) publicCheckout(c *fiber.Ctx) error {
 		return err
 	}
 	return response.OK(c, "Checked out", nil)
+}
+
+func rulesOf(b *Book) string {
+	if b.Rules != "" {
+		return b.Rules
+	}
+	return DefaultRules
+}
+
+func (h *handler) decideEntry(c *fiber.Ctx) error {
+	s, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Decision string `json:"decision"`
+		Approver string `json:"approver"`
+	}
+	if err := c.BodyParser(&in); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	if err := s.decide(tenantctx.WithTenantID(c.UserContext(), middleware.CurrentTenantID(c)), id, in.Decision, in.Approver); err != nil {
+		return err
+	}
+	return response.OK(c, "Approval saved", nil)
 }

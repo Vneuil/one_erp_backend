@@ -84,18 +84,30 @@ func TestPublicGuestBookEndToEnd(t *testing.T) {
 	if got := call("GET", "/public/guestbook/nope", nil); got != 404 {
 		t.Fatalf("unknown key = %d", got)
 	}
-	if got := call("POST", base+"/submit", map[string]string{"name": "Budi", "phone": "081234567890", "company": "PT X", "meetWho": "Ibu Sari"}); got != 200 {
+	if got := call("POST", base+"/submit", map[string]any{"name": "Budi", "idNumber": "3171234567890001", "company": "PT X", "meetWho": "Ibu Sari", "purpose": "Meeting", "phone": "081234567890", "notes": "bawa laptop", "hasAppointment": true, "acknowledged": true}); got != 200 {
 		t.Fatalf("valid submit = %d", got)
 	}
-	if got := call("POST", base+"/submit", map[string]string{"name": "Budi"}); got != 400 {
+	if got := call("POST", base+"/submit", map[string]any{"name": "Budi", "idNumber": "3171234567890001", "meetWho": "Ibu Sari", "purpose": "Meeting"}); got != 400 {
 		t.Fatalf("missing phone = %d", got)
 	}
-	if got := call("POST", base+"/submit", map[string]string{"name": "Bot", "phone": "081234567890", "website": "spam"}); got != 200 {
+	if got := call("POST", base+"/submit", map[string]any{"name": "Bot", "website": "spam"}); got != 200 {
 		t.Fatalf("honeypot = %d", got)
 	}
 	rows, total, err := svc.repo.listEntries(context.Background(), entryFilter{Search: "budi", Limit: 10, From: time.Now().Format("2006-01-02"), To: time.Now().Format("2006-01-02")})
 	if err != nil || total != 1 || len(rows) != 1 || rows[0].MeetWho != "Ibu Sari" {
 		t.Fatalf("entries = %v total=%d err=%v", rows, total, err)
+	}
+	if rows[0].Phone != "081234567890" || rows[0].Notes != "bawa laptop" {
+		t.Fatalf("phone/notes = %q %q", rows[0].Phone, rows[0].Notes)
+	}
+	if rows[0].Number != 1 || rows[0].Approval != ApprovalPending || !rows[0].HasAppointment || rows[0].AcknowledgedAt == nil {
+		t.Fatalf("entry fields = %+v", rows[0])
+	}
+	if err := svc.decide(context.Background(), rows[0].ID, ApprovalApproved, "Ibu Sari"); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := svc.repo.getEntry(context.Background(), rows[0].ID); e.Approval != ApprovalApproved || e.ApprovedBy != "Ibu Sari" || e.ApprovedAt == nil {
+		t.Fatalf("approval = %+v", e)
 	}
 	if b, _ := svc.repo.getBook(context.Background(), book.ID); b.Entries != 1 {
 		t.Fatalf("entries counter = %d", b.Entries)
@@ -108,7 +120,7 @@ func TestPublicGuestBookEndToEnd(t *testing.T) {
 	if _, err := svc.updateBook(context.Background(), book.ID, BookInput{EnableCheckout: &on}); err != nil {
 		t.Fatal(err)
 	}
-	tok, err := svc.accept(context.Background(), &Book{BaseEntity: book.BaseEntity, Name: book.Name, IsActive: true, EnableCheckout: true}, Submission{Name: "Sari", Phone: "081234567890"})
+	tok, err := svc.accept(context.Background(), &Book{BaseEntity: book.BaseEntity, Name: book.Name, IsActive: true, EnableCheckout: true}, Submission{Name: "Sari", IDNumber: "1234567890", MeetWho: "Pak A", Purpose: "Antar barang", Acknowledged: true})
 	if err != nil || tok == "" {
 		t.Fatalf("token=%q err=%v", tok, err)
 	}
@@ -125,7 +137,7 @@ func TestPublicGuestBookEndToEnd(t *testing.T) {
 	if _, err := svc.updateBook(context.Background(), book.ID, BookInput{IsActive: new(bool)}); err != nil {
 		t.Fatal(err)
 	}
-	if got := call("POST", base+"/submit", map[string]string{"name": "Budi", "phone": "081234567890"}); got != 404 {
+	if got := call("POST", base+"/submit", map[string]any{"name": "Budi", "idNumber": "3171234567890001", "meetWho": "x", "purpose": "y", "acknowledged": true}); got != 404 {
 		t.Fatalf("inactive submit = %d", got)
 	}
 }

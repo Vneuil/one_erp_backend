@@ -29,9 +29,9 @@ func newKey() (string, error) {
 }
 
 type BookInput struct {
-	Name, WelcomeMessage, SuccessMessage string
-	NotifyEmail                          *string // nil = leave unchanged
-	IsActive, EnableCheckout             *bool
+	Name, WelcomeMessage, SuccessMessage, Rules string
+	NotifyEmail                                 *string // nil = leave unchanged
+	IsActive, EnableCheckout                    *bool
 }
 
 func (s *service) createBook(ctx context.Context, companyID uuid.UUID, tenantID *uuid.UUID, in BookInput) (*Book, error) {
@@ -51,7 +51,7 @@ func (s *service) createBook(ctx context.Context, companyID uuid.UUID, tenantID 
 		return nil, apperrors.NewInternal(err, "Failed to generate key")
 	}
 	v := &Book{Key: key, Name: name, IsActive: true, EnableCheckout: in.EnableCheckout != nil && *in.EnableCheckout,
-		WelcomeMessage: strings.TrimSpace(in.WelcomeMessage), SuccessMessage: strings.TrimSpace(in.SuccessMessage),
+		WelcomeMessage: strings.TrimSpace(in.WelcomeMessage), SuccessMessage: strings.TrimSpace(in.SuccessMessage), Rules: strings.TrimSpace(in.Rules),
 		NotifyEmail: notify}
 	if v.WelcomeMessage == "" {
 		v.WelcomeMessage = "Selamat datang! Silakan isi buku tamu berikut."
@@ -106,6 +106,9 @@ func (s *service) updateBook(ctx context.Context, id uuid.UUID, in BookInput) (*
 	if in.IsActive != nil {
 		v.IsActive = *in.IsActive
 	}
+	if r := strings.TrimSpace(in.Rules); r != "" {
+		v.Rules = r
+	}
 	if in.EnableCheckout != nil {
 		v.EnableCheckout = *in.EnableCheckout
 	}
@@ -133,34 +136,41 @@ func (s *service) deleteBook(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// Submission is what a visitor sends to the public form.
+// Submission is what a visitor sends to the public form (the paper KTM form).
 type Submission struct {
-	Name, Company, Phone, Email, Purpose, MeetWho, Notes string
+	Name, IDNumber, Company, MeetWho, Purpose, Phone, Notes string
+	HasAppointment, Acknowledged                            bool
 	// Honeypot is a field real visitors never see; bots fill it in.
 	Honeypot string
 }
 
 var phoneRe = regexp.MustCompile(`^[0-9+()\-\s]{6,30}$`)
 
+var idRe = regexp.MustCompile(`^[0-9A-Za-z./\- ]{5,50}$`)
+
 func validate(in *Submission) error {
-	in.Name, in.Company, in.Phone, in.Email = strings.TrimSpace(in.Name), strings.TrimSpace(in.Company), strings.TrimSpace(in.Phone), strings.TrimSpace(in.Email)
-	in.Purpose, in.MeetWho, in.Notes = strings.TrimSpace(in.Purpose), strings.TrimSpace(in.MeetWho), strings.TrimSpace(in.Notes)
-	if in.Name == "" {
-		return apperrors.NewBadRequest("Nama wajib diisi")
-	}
-	if len(in.Name) > 255 || len(in.Company) > 255 || len(in.MeetWho) > 255 || len(in.Purpose) > 100 || len(in.Notes) > 2000 || len(in.Email) > 255 {
+	in.Name, in.IDNumber, in.Company = strings.TrimSpace(in.Name), strings.TrimSpace(in.IDNumber), strings.TrimSpace(in.Company)
+	in.MeetWho, in.Purpose = strings.TrimSpace(in.MeetWho), strings.TrimSpace(in.Purpose)
+	in.Phone, in.Notes = strings.TrimSpace(in.Phone), strings.TrimSpace(in.Notes)
+	switch {
+	case in.Name == "":
+		return apperrors.NewBadRequest("Nama pengunjung wajib diisi")
+	case in.IDNumber == "":
+		return apperrors.NewBadRequest("No KTP/SIM wajib diisi")
+	case in.MeetWho == "":
+		return apperrors.NewBadRequest("Nama yang ingin dikunjungi wajib diisi")
+	case in.Purpose == "":
+		return apperrors.NewBadRequest("Keperluan wajib diisi")
+	case len(in.Name) > 255 || len(in.Company) > 255 || len(in.MeetWho) > 255 || len(in.Purpose) > 500:
 		return apperrors.NewBadRequest("Ada isian yang terlalu panjang")
-	}
-	if in.Phone == "" {
-		return apperrors.NewBadRequest("Nomor telepon / WhatsApp wajib diisi")
-	}
-	if !phoneRe.MatchString(in.Phone) {
+	case len(in.Notes) > 2000:
+		return apperrors.NewBadRequest("Catatan terlalu panjang")
+	case in.Phone != "" && !phoneRe.MatchString(in.Phone):
 		return apperrors.NewBadRequest("Nomor telepon tidak valid")
-	}
-	if in.Email != "" {
-		if _, err := mail.ParseAddress(in.Email); err != nil {
-			return apperrors.NewBadRequest("Alamat email tidak valid")
-		}
+	case !idRe.MatchString(in.IDNumber):
+		return apperrors.NewBadRequest("No KTP/SIM tidak valid")
+	case !in.Acknowledged:
+		return apperrors.NewBadRequest("Anda harus menyetujui petunjuk dan peraturan terlebih dahulu")
 	}
 	return nil
 }
@@ -185,24 +195,50 @@ func (s *service) accept(ctx context.Context, book *Book, in Submission) (string
 		}
 		token = t
 	}
-	e := &Entry{BookID: book.ID, BookName: book.Name, Name: in.Name, Company: in.Company, Phone: in.Phone, Email: in.Email,
-		Purpose: in.Purpose, MeetWho: in.MeetWho, Notes: in.Notes, VisitedAt: s.now(), CheckoutToken: token}
+	now := s.now()
+	e := &Entry{BookID: book.ID, BookName: book.Name, Name: in.Name, IDNumber: in.IDNumber, Company: in.Company, MeetWho: in.MeetWho,
+		Purpose: in.Purpose, Phone: in.Phone, Notes: in.Notes, HasAppointment: in.HasAppointment, Approval: ApprovalPending, AcknowledgedAt: &now, VisitedAt: now, CheckoutToken: token}
 	if err := s.repo.createEntry(ctx, e); err != nil {
 		return "", apperrors.NewInternal(err, "Failed to save your entry")
 	}
-	_ = s.repo.countEntry(ctx, book.ID)
 	if book.NotifyEmail != "" {
 		who := in.Name
 		if in.Company != "" {
 			who += " (" + in.Company + ")"
 		}
-		if in.MeetWho != "" {
-			who += " ingin bertemu " + in.MeetWho
-		}
+		who += " ingin bertemu " + in.MeetWho
 		_ = s.repo.db.WithContext(ctx).Create(&hropsdomain.Notification{RecipientEmail: book.NotifyEmail,
 			Title: "Tamu baru: " + book.Name, Body: who, Link: "/guestbook"}).Error
 	}
 	return token, nil
+}
+
+// decide records the visited person's approval ("Disetujui / Tidak setuju ditemui").
+func (s *service) decide(ctx context.Context, id uuid.UUID, decision, approver string) error {
+	approver = strings.TrimSpace(approver)
+	if decision != ApprovalApproved && decision != ApprovalRejected && decision != ApprovalPending {
+		return apperrors.NewBadRequest("decision must be approved, rejected or pending")
+	}
+	if len(approver) > 255 {
+		return apperrors.NewBadRequest("approver is too long")
+	}
+	e, err := s.repo.getEntry(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to load guest entry")
+	}
+	if e == nil {
+		return apperrors.NewNotFound("Guest entry not found")
+	}
+	var at any
+	if decision != ApprovalPending {
+		at = s.now()
+	} else {
+		approver = ""
+	}
+	if err := s.repo.db.WithContext(ctx).Model(&Entry{}).Where("id = ?", id).Updates(map[string]any{"approval": decision, "approved_by": approver, "approved_at": at}).Error; err != nil {
+		return apperrors.NewInternal(err, "Failed to save approval")
+	}
+	return nil
 }
 
 // checkout marks a guest as left. Idempotent: the first check-out time wins.

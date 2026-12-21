@@ -20,30 +20,45 @@ type Book struct {
 	SuccessMessage string     `gorm:"type:varchar(500)" json:"successMessage"`
 	NotifyEmail    string     `gorm:"type:varchar(100)" json:"notifyEmail"`
 	// EnableCheckout lets visitors check themselves out; it is optional, and staff can always check a guest out.
-	EnableCheckout bool `gorm:"not null;default:false" json:"enableCheckout"`
-	IsActive       bool `gorm:"not null;default:true" json:"isActive"`
-	Entries        int  `gorm:"not null;default:0" json:"entries"`
+	// Rules is the "Petunjuk dan Peraturan Memasuki Lingkungan" text shown to the visitor; empty means DefaultRules.
+	Rules          string `gorm:"type:text" json:"rules"`
+	EnableCheckout bool   `gorm:"not null;default:false" json:"enableCheckout"`
+	IsActive       bool   `gorm:"not null;default:true" json:"isActive"`
+	Entries        int    `gorm:"not null;default:0" json:"entries"`
 }
 
 func (Book) TableName() string { return "guestbook_books" }
 
-// Entry is one visitor's check-in.
+// Entry is one visitor's check-in, mirroring the paper "Form Kedatangan Tamu (KTM)".
 type Entry struct {
 	types.BaseEntity
-	TenantID      *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
-	BookID        uuid.UUID  `gorm:"type:uuid;not null;index" json:"bookId"`
-	BookName      string     `gorm:"type:varchar(255)" json:"bookName"`
-	Name          string     `gorm:"type:varchar(255);not null" json:"name"`
-	Company       string     `gorm:"type:varchar(255)" json:"company"`
-	Phone         string     `gorm:"type:varchar(30)" json:"phone"`
-	Email         string     `gorm:"type:varchar(255)" json:"email"`
-	Purpose       string     `gorm:"type:varchar(100)" json:"purpose"`
-	MeetWho       string     `gorm:"type:varchar(255)" json:"meetWho"`
-	Notes         string     `gorm:"type:varchar(2000)" json:"notes"`
-	VisitedAt     time.Time  `gorm:"not null;index" json:"visitedAt"`
-	CheckedOutAt  *time.Time `json:"checkedOutAt"`
-	CheckoutToken string     `gorm:"type:varchar(64);index" json:"-"`
+	TenantID *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	BookID   uuid.UUID  `gorm:"type:uuid;not null;index" json:"bookId"`
+	BookName string     `gorm:"type:varchar(255)" json:"bookName"`
+	// Number is the running "No." of the paper form, per guest book.
+	Number         int        `gorm:"not null;default:0" json:"number"`
+	Name           string     `gorm:"type:varchar(255);not null" json:"name"`
+	IDNumber       string     `gorm:"type:varchar(50)" json:"idNumber"` // No KTP/SIM
+	Company        string     `gorm:"type:varchar(255)" json:"company"`
+	MeetWho        string     `gorm:"type:varchar(255)" json:"meetWho"` // nama yang ingin dikunjungi
+	Purpose        string     `gorm:"type:varchar(500)" json:"purpose"`
+	Phone          string     `gorm:"type:varchar(30)" json:"phone"`
+	Notes          string     `gorm:"type:varchar(2000)" json:"notes"`
+	HasAppointment bool       `gorm:"not null;default:false" json:"hasAppointment"`                // sudah ada janji / belum
+	Approval       string     `gorm:"type:varchar(10);not null;default:'pending'" json:"approval"` // pending | approved | rejected
+	ApprovedBy     string     `gorm:"type:varchar(255)" json:"approvedBy"`                         // persetujuan dari yang dikunjungi
+	ApprovedAt     *time.Time `json:"approvedAt"`
+	AcknowledgedAt *time.Time `json:"acknowledgedAt"` // "Diketahui oleh tamu"
+	VisitedAt      time.Time  `gorm:"not null;index" json:"visitedAt"`
+	CheckedOutAt   *time.Time `json:"checkedOutAt"`
+	CheckoutToken  string     `gorm:"type:varchar(64);index" json:"-"`
 }
+
+const (
+	ApprovalPending  = "pending"
+	ApprovalApproved = "approved"
+	ApprovalRejected = "rejected"
+)
 
 func (Entry) TableName() string { return "guestbook_entries" }
 
@@ -58,3 +73,23 @@ type BookIndex struct {
 }
 
 func (BookIndex) TableName() string { return "guestbook_book_index" }
+
+// DefaultRules is the house-rules text from the paper form.
+const DefaultRules = `Setiap pengunjung wajib melapor ke Security sebelum dan setelah selesai kunjungan.
+Tidak diperkenankan memotret selama berada di area perusahaan tanpa izin.
+Jagalah kebersihan. Buanglah sampah pada tempatnya.
+Dilarang merokok selain di Smoking Area.
+
+Jika memasuki Area Produksi:
+Harus didampingi oleh PIC/Staff perusahaan.
+Harus menggunakan masker, harus mencuci tangan dengan sabun atau handsanitizer, suhu tubuh <38°C.
+Menerapkan protocol kesehatan menjaga jarak, mencuci tangan, dan memakai masker.
+Wajib menggunakan Alat Pelindung Diri (masker, hair net, jas lab) dan alat pelindung lain bila diperlukan, kecuali di area-area tertentu.
+Dilarang untuk menggunakan aksesoris di area Produksi.
+Dilarang memasuki area terbatas atau yang memerlukan ijin khusus.
+Mengisi form kesehatan tamu.
+
+Tanggap Darurat:
+Bila terdengar perintah evakuasi, setiap personel wajib segera menuju titik berkumpul (assembly point) di lokasi yang ditentukan.
+Bila Anda menemukan kecelakaan atau kebakaran, segera beritahu karyawan setempat.
+Jagalah keselamatan diri Anda dan orang lain selama berada di area perusahaan.`

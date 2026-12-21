@@ -31,6 +31,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 	admin.Put("/books/:id", h.updateBook)
 	admin.Delete("/books/:id", h.deleteBook)
 	admin.Get("/entries", h.listEntries)
+	admin.Post("/entries/:id/approval", h.decideEntry)
 	admin.Post("/entries/:id/checkout", h.checkoutEntry)
 	admin.Delete("/entries/:id", h.deleteEntry)
 
