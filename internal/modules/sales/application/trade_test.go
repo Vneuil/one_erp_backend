@@ -98,6 +98,7 @@ func TestCreateTradeInvoiceDTO_UnmarshalEmptyUUIDStrings(t *testing.T) {
 		"parentId": "",
 		"paymentTermId": "",
 		"taxRateId": "",
+		"deliveryTermId": "",
 		"lines": [
 			{
 				"productId": "",
@@ -131,7 +132,40 @@ func TestCreateTradeInvoiceDTO_UnmarshalEmptyUUIDStrings(t *testing.T) {
 	if dto.TaxRateID != nil {
 		t.Errorf("expected TaxRateID to be nil, got %v", dto.TaxRateID)
 	}
+	if dto.DeliveryTermID != nil {
+		t.Errorf("expected DeliveryTermID to be nil, got %v", dto.DeliveryTermID)
+	}
 	if len(dto.Lines) != 1 || dto.Lines[0].ProductID != nil {
 		t.Errorf("expected line ProductID to be nil, got %+v", dto.Lines)
+	}
+}
+
+func TestUpdateTradeInvoiceDTO_UnmarshalDeliveryTermID(t *testing.T) {
+	// 1. Omitted -> nil and ClearDeliveryTerm=false
+	var omitted UpdateTradeInvoiceDTO
+	if err := json.Unmarshal([]byte(`{"incoterm": "FOB"}`), &omitted); err != nil {
+		t.Fatalf("unmarshal omitted failed: %v", err)
+	}
+	if omitted.DeliveryTermID != nil || omitted.ClearDeliveryTerm {
+		t.Fatalf("expected nil & not cleared, got id=%v cleared=%v", omitted.DeliveryTermID, omitted.ClearDeliveryTerm)
+	}
+
+	// 2. Empty string -> nil and ClearDeliveryTerm=true
+	var cleared UpdateTradeInvoiceDTO
+	if err := json.Unmarshal([]byte(`{"deliveryTermId": ""}`), &cleared); err != nil {
+		t.Fatalf("unmarshal cleared failed: %v", err)
+	}
+	if cleared.DeliveryTermID != nil || !cleared.ClearDeliveryTerm {
+		t.Fatalf("expected nil & cleared=true, got id=%v cleared=%v", cleared.DeliveryTermID, cleared.ClearDeliveryTerm)
+	}
+
+	// 3. Valid UUID -> parsed and ClearDeliveryTerm=false
+	expected := uuid.New()
+	var withID UpdateTradeInvoiceDTO
+	if err := json.Unmarshal([]byte(`{"deliveryTermId": "`+expected.String()+`"}`), &withID); err != nil {
+		t.Fatalf("unmarshal valid UUID failed: %v", err)
+	}
+	if withID.DeliveryTermID == nil || *withID.DeliveryTermID != expected || withID.ClearDeliveryTerm {
+		t.Fatalf("expected id=%s & cleared=false, got id=%v cleared=%v", expected, withID.DeliveryTermID, withID.ClearDeliveryTerm)
 	}
 }

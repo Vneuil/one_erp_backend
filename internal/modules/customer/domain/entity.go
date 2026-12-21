@@ -43,6 +43,9 @@ type Customer struct {
 	// CountryID/CountryName link to the Country master (kelola via popup di Master Pelanggan).
 	CountryID   *uuid.UUID `gorm:"type:uuid;index" json:"countryId,omitempty"`
 	CountryName string     `gorm:"type:varchar(100)" json:"countryName,omitempty"`
+	// CurrencyID/CurrencyCode default from Country and can be overridden per customer.
+	CurrencyID   *uuid.UUID `gorm:"type:uuid;index" json:"currencyId,omitempty"`
+	CurrencyCode string     `gorm:"type:varchar(10);index" json:"currencyCode,omitempty"`
 	// CityID links to the City master (many cities per country); City keeps the name.
 	CityID *uuid.UUID `gorm:"type:uuid;index" json:"cityId,omitempty"`
 	Province   string `gorm:"type:varchar(100)" json:"province,omitempty"`
@@ -96,12 +99,21 @@ type CustomerRepository interface {
 // Country is a selectable country for customers (master list managed in the UI).
 type Country struct {
 	types.BaseEntity
-	CompanyID *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
-	TenantID  *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
-	Name      string     `gorm:"type:varchar(100);not null;index" json:"name"`
+	CompanyID    *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
+	TenantID     *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	Name         string     `gorm:"type:varchar(100);not null;index" json:"name"`
+	CurrencyID   *uuid.UUID `gorm:"type:uuid;index" json:"currencyId,omitempty"`
+	CurrencyCode string     `gorm:"type:varchar(10);index" json:"currencyCode,omitempty"`
 }
 
 func (Country) TableName() string { return "customer_countries" }
+
+// CurrencyRef is a lightweight projection of modules/currency's currencies table
+// to avoid a cross-module import cycle.
+type CurrencyRef struct {
+	ID   uuid.UUID
+	Code string
+}
 
 type CountryRepository interface {
 	Create(ctx context.Context, c *Country) error
@@ -117,6 +129,12 @@ type CountryRepository interface {
 	CustomersUsing(ctx context.Context, id uuid.UUID) (int64, error)
 	// RenameInCustomers keeps the denormalised customers.country_name in sync.
 	RenameInCustomers(ctx context.Context, id uuid.UUID, name string) error
+	// FindCurrencyByID/FindCurrencyByCode look up active currencies without importing modules/currency.
+	FindCurrencyByID(ctx context.Context, id uuid.UUID) (*CurrencyRef, error)
+	FindCurrencyByCode(ctx context.Context, code string) (*CurrencyRef, error)
+	// SyncCurrencyInCustomers updates customers that inherited the country's previous currency
+	// (or had no currency yet) while preserving explicit per-customer overrides.
+	SyncCurrencyInCustomers(ctx context.Context, countryID uuid.UUID, prevCurrencyID *uuid.UUID, currencyID *uuid.UUID, currencyCode string) error
 }
 
 // City belongs to exactly one Country (one country, many cities).

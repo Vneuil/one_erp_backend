@@ -3,6 +3,7 @@ package infrastructure
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/divinecoid/one-backend/internal/foundation/tenantctx"
 	"github.com/divinecoid/one-backend/internal/modules/currency/domain"
@@ -29,6 +30,19 @@ func (r *currencyRepository) ListCurrencies(ctx context.Context) ([]domain.Curre
 	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.Currency{}))
 	err := db.Order("is_base desc, code asc").Find(&items).Error
 	return items, err
+}
+
+func (r *currencyRepository) GetCurrencyByID(ctx context.Context, id uuid.UUID) (*domain.Currency, error) {
+	var c domain.Currency
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx))
+	err := db.Where("id = ?", id).First(&c).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &c, nil
 }
 
 func (r *currencyRepository) GetCurrencyByCode(ctx context.Context, code string) (*domain.Currency, error) {
@@ -63,6 +77,23 @@ func (r *currencyRepository) UpdateCurrency(ctx context.Context, c *domain.Curre
 
 func (r *currencyRepository) DeleteCurrency(ctx context.Context, id uuid.UUID) error {
 	return r.db.WithContext(ctx).Delete(&domain.Currency{}, id).Error
+}
+
+func (r *currencyRepository) HasReferences(ctx context.Context, id uuid.UUID) (bool, error) {
+	db := r.db.WithContext(ctx)
+	for _, table := range []string{"customer_countries", "customers"} {
+		var count int64
+		if err := db.Table(table).Where("currency_id = ?", id).Count(&count).Error; err != nil {
+			if strings.Contains(err.Error(), "does not exist") {
+				continue
+			}
+			return false, err
+		}
+		if count > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (r *currencyRepository) UpsertExchangeRate(ctx context.Context, rate *domain.ExchangeRate) error {

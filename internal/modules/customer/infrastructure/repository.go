@@ -35,6 +35,9 @@ func (r *customerRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain
 		}
 		return nil, err
 	}
+	if err := r.hydrateCountryCurrency(ctx, []*domain.Customer{&customer}); err != nil {
+		return nil, err
+	}
 	return &customer, nil
 }
 
@@ -47,6 +50,9 @@ func (r *customerRepository) GetByCode(ctx context.Context, code string) (*domai
 		}
 		return nil, err
 	}
+	if err := r.hydrateCountryCurrency(ctx, []*domain.Customer{&customer}); err != nil {
+		return nil, err
+	}
 	return &customer, nil
 }
 
@@ -57,6 +63,9 @@ func (r *customerRepository) GetByName(ctx context.Context, name string) (*domai
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
+		return nil, err
+	}
+	if err := r.hydrateCountryCurrency(ctx, []*domain.Customer{&customer}); err != nil {
 		return nil, err
 	}
 	return &customer, nil
@@ -92,8 +101,64 @@ func (r *customerRepository) List(ctx context.Context, query types.PaginationQue
 		Limit(query.PerPage).
 		Preload("ShippingAddresses").
 		Find(&customers).Error
+	if err != nil {
+		return customers, total, err
+	}
+	ptrs := make([]*domain.Customer, len(customers))
+	for i := range customers {
+		ptrs[i] = &customers[i]
+	}
+	if err := r.hydrateCountryCurrency(ctx, ptrs); err != nil {
+		return nil, 0, err
+	}
 
-	return customers, total, err
+	return customers, total, nil
+}
+
+func (r *customerRepository) hydrateCountryCurrency(ctx context.Context, list []*domain.Customer) error {
+	seen := make(map[uuid.UUID]struct{})
+	ids := make([]uuid.UUID, 0)
+	for _, c := range list {
+		if c != nil && c.CountryID != nil && *c.CountryID != uuid.Nil && strings.TrimSpace(c.CurrencyCode) == "" {
+			if _, ok := seen[*c.CountryID]; !ok {
+				seen[*c.CountryID] = struct{}{}
+				ids = append(ids, *c.CountryID)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	type countryCurrRow struct {
+		ID           uuid.UUID
+		CurrencyID   *uuid.UUID
+		CurrencyCode string
+	}
+	var rows []countryCurrRow
+	err := r.db.WithContext(ctx).Table("customer_countries").
+		Select("id, currency_id, currency_code").
+		Where("id IN ?", ids).
+		Find(&rows).Error
+	if err != nil {
+		if strings.Contains(err.Error(), "does not exist") {
+			return nil
+		}
+		return err
+	}
+	byID := make(map[uuid.UUID]countryCurrRow, len(rows))
+	for _, row := range rows {
+		byID[row.ID] = row
+	}
+	for _, c := range list {
+		if c == nil || c.CountryID == nil || strings.TrimSpace(c.CurrencyCode) != "" {
+			continue
+		}
+		if row, ok := byID[*c.CountryID]; ok && strings.TrimSpace(row.CurrencyCode) != "" {
+			c.CurrencyID = row.CurrencyID
+			c.CurrencyCode = row.CurrencyCode
+		}
+	}
+	return nil
 }
 
 func (r *customerRepository) Update(ctx context.Context, customer *domain.Customer) error {

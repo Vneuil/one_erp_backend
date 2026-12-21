@@ -78,3 +78,42 @@ func (r *countryRepository) CitiesIn(ctx context.Context, id uuid.UUID) (int64, 
 	err := r.db.WithContext(ctx).Model(&domain.City{}).Where("country_id = ?", id).Count(&n).Error
 	return n, err
 }
+
+func (r *countryRepository) FindCurrencyByID(ctx context.Context, id uuid.UUID) (*domain.CurrencyRef, error) {
+	var ref domain.CurrencyRef
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Table("currencies"))
+	err := db.Select("id, code").Where("id = ?", id).First(&ref).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) || strings.Contains(err.Error(), "does not exist") {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &ref, nil
+}
+
+func (r *countryRepository) FindCurrencyByCode(ctx context.Context, code string) (*domain.CurrencyRef, error) {
+	var ref domain.CurrencyRef
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Table("currencies"))
+	err := db.Select("id, code").Where("UPPER(code) = UPPER(?)", strings.TrimSpace(code)).First(&ref).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) || strings.Contains(err.Error(), "does not exist") {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &ref, nil
+}
+
+func (r *countryRepository) SyncCurrencyInCustomers(ctx context.Context, countryID uuid.UUID, prevCurrencyID *uuid.UUID, currencyID *uuid.UUID, currencyCode string) error {
+	db := r.db.WithContext(ctx).Model(&domain.Customer{}).Where("country_id = ?", countryID)
+	if prevCurrencyID != nil && *prevCurrencyID != uuid.Nil {
+		db = db.Where("(currency_id IS NULL AND (currency_code IS NULL OR currency_code = '')) OR currency_id = ?", *prevCurrencyID)
+	} else {
+		db = db.Where("currency_id IS NULL AND (currency_code IS NULL OR currency_code = '')")
+	}
+	return db.Updates(map[string]any{
+		"currency_id":   currencyID,
+		"currency_code": currencyCode,
+	}).Error
+}

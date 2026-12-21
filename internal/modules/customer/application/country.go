@@ -24,7 +24,48 @@ func NewCountryUseCase(repo domain.CountryRepository) CountryUseCase {
 	return &countryUseCase{repo: repo}
 }
 
-func toCountryDTO(c *domain.Country) *CountryDTO { return &CountryDTO{ID: c.ID, Name: c.Name} }
+func toCountryDTO(c *domain.Country) *CountryDTO {
+	return &CountryDTO{ID: c.ID, Name: c.Name, CurrencyID: c.CurrencyID, CurrencyCode: c.CurrencyCode}
+}
+
+func sameUUIDPtr(a, b *uuid.UUID) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
+}
+
+func (uc *countryUseCase) resolveCurrency(ctx context.Context, currencyID *uuid.UUID, currencyCode string) (*uuid.UUID, string, error) {
+	if currencyID != nil {
+		if *currencyID == uuid.Nil {
+			return nil, "", nil
+		}
+		ref, err := uc.repo.FindCurrencyByID(ctx, *currencyID)
+		if err != nil {
+			return nil, "", apperrors.NewInternal(err, "Failed to verify currency")
+		}
+		if ref == nil {
+			return nil, "", apperrors.NewBadRequest("Currency not found")
+		}
+		id := ref.ID
+		return &id, strings.ToUpper(strings.TrimSpace(ref.Code)), nil
+	}
+	if code := strings.ToUpper(strings.TrimSpace(currencyCode)); code != "" {
+		ref, err := uc.repo.FindCurrencyByCode(ctx, code)
+		if err != nil {
+			return nil, "", apperrors.NewInternal(err, "Failed to verify currency")
+		}
+		if ref == nil {
+			return nil, "", apperrors.NewBadRequest("Currency not found")
+		}
+		id := ref.ID
+		return &id, strings.ToUpper(strings.TrimSpace(ref.Code)), nil
+	}
+	return nil, "", nil
+}
 
 func (uc *countryUseCase) List(ctx context.Context) ([]CountryDTO, error) {
 	items, err := uc.repo.List(ctx)
@@ -58,7 +99,11 @@ func (uc *countryUseCase) Create(ctx context.Context, dto SaveCountryDTO) (*Coun
 	if err != nil {
 		return nil, err
 	}
-	c := &domain.Country{Name: name}
+	currID, currCode, err := uc.resolveCurrency(ctx, dto.CurrencyID, dto.CurrencyCode)
+	if err != nil {
+		return nil, err
+	}
+	c := &domain.Country{Name: name, CurrencyID: currID, CurrencyCode: currCode}
 	if err := uc.repo.Create(ctx, c); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to create country")
 	}
@@ -77,12 +122,27 @@ func (uc *countryUseCase) Update(ctx context.Context, id uuid.UUID, dto SaveCoun
 	if err != nil {
 		return nil, err
 	}
+	prevCurrencyID := c.CurrencyID
+	prevCurrencyCode := c.CurrencyCode
 	c.Name = name
+	if dto.CurrencyID != nil || strings.TrimSpace(dto.CurrencyCode) != "" {
+		currID, currCode, err := uc.resolveCurrency(ctx, dto.CurrencyID, dto.CurrencyCode)
+		if err != nil {
+			return nil, err
+		}
+		c.CurrencyID = currID
+		c.CurrencyCode = currCode
+	}
 	if err := uc.repo.Update(ctx, c); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update country")
 	}
 	if err := uc.repo.RenameInCustomers(ctx, id, name); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to sync customers")
+	}
+	if !sameUUIDPtr(prevCurrencyID, c.CurrencyID) || !strings.EqualFold(prevCurrencyCode, c.CurrencyCode) {
+		if err := uc.repo.SyncCurrencyInCustomers(ctx, id, prevCurrencyID, c.CurrencyID, c.CurrencyCode); err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to sync customer currencies")
+		}
 	}
 	return toCountryDTO(c), nil
 }
@@ -115,6 +175,20 @@ func (uc *countryUseCase) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+var starterCountryCurrency = map[string]string{
+	"Indonesia":       "IDR",
+	"Singapura":       "SGD",
+	"Malaysia":        "MYR",
+	"Tiongkok":        "CNY",
+	"Jepang":          "JPY",
+	"Korea Selatan":   "KRW",
+	"India":           "INR",
+	"Amerika Serikat": "USD",
+	"Belanda":         "EUR",
+	"Jerman":          "EUR",
+	"Australia":       "AUD",
+}
+
 // SeedInitialData inserts a starter list on a fresh tenant.
 func (uc *countryUseCase) SeedInitialData(ctx context.Context) error {
 	n, err := uc.repo.Count(ctx)
@@ -122,7 +196,15 @@ func (uc *countryUseCase) SeedInitialData(ctx context.Context) error {
 		return err
 	}
 	for _, name := range []string{"Indonesia", "Singapura", "Malaysia", "Tiongkok", "Jepang", "Korea Selatan", "India", "Amerika Serikat", "Belanda", "Jerman", "Australia"} {
-		if err := uc.repo.Create(ctx, &domain.Country{Name: name}); err != nil {
+		c := &domain.Country{Name: name}
+		if code, ok := starterCountryCurrency[name]; ok {
+			if ref, err := uc.repo.FindCurrencyByCode(ctx, code); err == nil && ref != nil {
+				id := ref.ID
+				c.CurrencyID = &id
+				c.CurrencyCode = strings.ToUpper(strings.TrimSpace(ref.Code))
+			}
+		}
+		if err := uc.repo.Create(ctx, c); err != nil {
 			return err
 		}
 	}

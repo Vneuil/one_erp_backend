@@ -102,6 +102,12 @@ func candidateModulesFor(method, path, primary string) []string {
 		return []string{"sales", "finance"}
 	}
 
+	// Delivery terms master data is selectable and quick-created directly from PI/CI
+	// (trade-invoices) as well as managed under Master Harga & Ketentuan (payment-terms).
+	if primary == "delivery-terms" {
+		return []string{"delivery-terms", "trade-invoices", "payment-terms", "sales", "pricing"}
+	}
+
 	// Activity log reads fall back to report module view permission
 	if primary == "activity-logs" && (method == fiber.MethodGet || method == fiber.MethodHead) {
 		return []string{"activity-logs", "report"}

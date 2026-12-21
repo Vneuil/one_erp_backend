@@ -25,17 +25,17 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 			return tenantDB.AutoMigrate(&domain.Customer{}, &domain.CustomerAddress{}, &domain.Country{}, &domain.City{})
 		},
 		Seed: func(tenantDB *gorm.DB) error {
-			repo := infrastructure.NewCustomerRepository(tenantDB)
-			uc := application.NewCustomerUseCase(repo)
-			if err := uc.SeedInitialData(context.Background()); err != nil {
-				return err
-			}
 			ctx := context.Background()
 			countryRepo := infrastructure.NewCountryRepository(tenantDB)
 			if err := application.NewCountryUseCase(countryRepo).SeedInitialData(ctx); err != nil {
 				return err
 			}
-			return application.SeedCities(ctx, infrastructure.NewCityRepository(tenantDB), countryRepo)
+			if err := application.SeedCities(ctx, infrastructure.NewCityRepository(tenantDB), countryRepo); err != nil {
+				return err
+			}
+			repo := infrastructure.NewCustomerRepository(tenantDB)
+			uc := application.NewCustomerUseCase(repo, application.WithCountryRepo(countryRepo))
+			return uc.SeedInitialData(ctx)
 		},
 	})
 

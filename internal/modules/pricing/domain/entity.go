@@ -50,6 +50,21 @@ func (TaxRate) TableName() string {
 	return "tax_rates"
 }
 
+// DeliveryTerm is a named delivery / incoterm rule (e.g. "FOB", "CIF",
+// "Ex Warehouse", "Franco Semarang") selectable on PI/CI and trade documents.
+type DeliveryTerm struct {
+	types.BaseEntity
+	CompanyID   *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
+	TenantID    *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	Name        string     `gorm:"type:varchar(100);not null;index" json:"name"`
+	Description string     `gorm:"type:varchar(255)" json:"description,omitempty"`
+	IsActive    bool       `gorm:"default:true" json:"isActive"`
+}
+
+func (DeliveryTerm) TableName() string {
+	return "delivery_terms"
+}
+
 type PricingRepository interface {
 	CreatePaymentTerm(ctx context.Context, p *PaymentTerm) error
 	GetPaymentTermByID(ctx context.Context, id uuid.UUID) (*PaymentTerm, error)
@@ -68,4 +83,11 @@ type PricingRepository interface {
 	ListTaxRates(ctx context.Context) ([]TaxRate, error)
 	UpdateTaxRate(ctx context.Context, t *TaxRate) error
 	DeleteTaxRate(ctx context.Context, id uuid.UUID) error
+
+	CreateDeliveryTerm(ctx context.Context, d *DeliveryTerm) error
+	GetDeliveryTermByID(ctx context.Context, id uuid.UUID) (*DeliveryTerm, error)
+	GetDeliveryTermByName(ctx context.Context, name string) (*DeliveryTerm, error)
+	ListDeliveryTerms(ctx context.Context) ([]DeliveryTerm, error)
+	UpdateDeliveryTerm(ctx context.Context, d *DeliveryTerm) error
+	DeleteDeliveryTerm(ctx context.Context, id uuid.UUID) error
 }

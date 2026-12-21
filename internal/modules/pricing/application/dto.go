@@ -76,3 +76,27 @@ func ToTaxRateResponseList(items []domain.TaxRate) []TaxRateResponseDTO {
 	}
 	return result
 }
+
+type CreateDeliveryTermDTO struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+type UpdateDeliveryTermDTO struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+type DeliveryTermResponseDTO struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description,omitempty"`
+}
+
+func ToDeliveryTermResponseList(items []domain.DeliveryTerm) []DeliveryTermResponseDTO {
+	result := make([]DeliveryTermResponseDTO, len(items))
+	for i, d := range items {
+		result[i] = DeliveryTermResponseDTO{ID: d.ID, Name: d.Name, Description: d.Description}
+	}
+	return result
+}

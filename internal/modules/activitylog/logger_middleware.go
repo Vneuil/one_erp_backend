@@ -49,6 +49,7 @@ var moduleAliases = map[string]string{
 	"payment-terms":          "pricing",
 	"customer-types":         "pricing",
 	"tax-rates":              "pricing",
+	"delivery-terms":         "pricing",
 	"leaves":                 "hrm",
 	"reimbursements":         "hrm",
 	"kpi":                    "hrm",

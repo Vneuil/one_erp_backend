@@ -29,7 +29,8 @@ func (h *Handler) resolve(c *fiber.Ctx) (application.CustomerUseCase, error) {
 		return nil, apperrors.NewBadRequest("No active company. Please select or provision a company first.")
 	}
 	repo := infrastructure.NewCustomerRepository(tenantDB)
-	return application.NewCustomerUseCase(repo), nil
+	countryRepo := infrastructure.NewCountryRepository(tenantDB)
+	return application.NewCustomerUseCase(repo, application.WithCountryRepo(countryRepo)), nil
 }
 
 // ctx returns the request context with the active Tenant ID (see

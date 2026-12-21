@@ -82,6 +82,7 @@ type CreateTradeInvoiceDTO struct {
 	PaymentTerm          string         `json:"paymentTerm,omitempty"`
 	TaxRateID            *uuid.UUID     `json:"taxRateId,omitempty"`
 	VATRate              *float64       `json:"vatRate,omitempty"`
+	DeliveryTermID       *uuid.UUID     `json:"deliveryTermId,omitempty"`
 	Incoterm             string         `json:"incoterm,omitempty"`
 	ShipmentSchedule     string         `json:"shipmentSchedule,omitempty"`
 	PortOfLoading        string         `json:"portOfLoading,omitempty"`
@@ -103,8 +104,9 @@ func (dto *CreateTradeInvoiceDTO) UnmarshalJSON(data []byte) error {
 		ParentID      *string `json:"parentId,omitempty"`
 		CustomerID    *string `json:"customerId,omitempty"`
 		BankAccountID *string `json:"bankAccountId,omitempty"`
-		PaymentTermID *string `json:"paymentTermId,omitempty"`
-		TaxRateID     *string `json:"taxRateId,omitempty"`
+		PaymentTermID  *string `json:"paymentTermId,omitempty"`
+		TaxRateID      *string `json:"taxRateId,omitempty"`
+		DeliveryTermID *string `json:"deliveryTermId,omitempty"`
 		*Alias
 	}{
 		Alias: (*Alias)(dto),
@@ -147,6 +149,9 @@ func (dto *CreateTradeInvoiceDTO) UnmarshalJSON(data []byte) error {
 	if dto.TaxRateID, err = parseOptionalUUID(aux.TaxRateID); err != nil {
 		return fmt.Errorf("invalid taxRateId: %w", err)
 	}
+	if dto.DeliveryTermID, err = parseOptionalUUID(aux.DeliveryTermID); err != nil {
+		return fmt.Errorf("invalid deliveryTermId: %w", err)
+	}
 	return nil
 }
 
@@ -168,6 +173,8 @@ type UpdateTradeInvoiceDTO struct {
 	TaxRateID           *uuid.UUID     `json:"taxRateId,omitempty"`
 	VATRate             *float64       `json:"vatRate,omitempty"`
 	VATExempt           *bool          `json:"vatExempt,omitempty"`
+	DeliveryTermID      *uuid.UUID     `json:"deliveryTermId,omitempty"`
+	ClearDeliveryTerm   bool           `json:"clearDeliveryTerm,omitempty"`
 	Incoterm            *string        `json:"incoterm,omitempty"`
 	ShipmentSchedule    *string        `json:"shipmentSchedule,omitempty"`
 	PortOfLoading       *string        `json:"portOfLoading,omitempty"`
@@ -184,8 +191,9 @@ func (dto *UpdateTradeInvoiceDTO) UnmarshalJSON(data []byte) error {
 	aux := struct {
 		CustomerID    *string `json:"customerId,omitempty"`
 		BankAccountID *string `json:"bankAccountId,omitempty"`
-		PaymentTermID *string `json:"paymentTermId,omitempty"`
-		TaxRateID     *string `json:"taxRateId,omitempty"`
+		PaymentTermID  *string `json:"paymentTermId,omitempty"`
+		TaxRateID      *string `json:"taxRateId,omitempty"`
+		DeliveryTermID *string `json:"deliveryTermId,omitempty"`
 		*Alias
 	}{
 		Alias: (*Alias)(dto),
@@ -223,6 +231,13 @@ func (dto *UpdateTradeInvoiceDTO) UnmarshalJSON(data []byte) error {
 	}
 	if dto.TaxRateID, _, err = parseOpt(aux.TaxRateID); err != nil {
 		return fmt.Errorf("invalid taxRateId: %w", err)
+	}
+	var deliveryTermCleared bool
+	if dto.DeliveryTermID, deliveryTermCleared, err = parseOpt(aux.DeliveryTermID); err != nil {
+		return fmt.Errorf("invalid deliveryTermId: %w", err)
+	}
+	if deliveryTermCleared {
+		dto.ClearDeliveryTerm = true
 	}
 	return nil
 }
@@ -334,7 +349,7 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 		BankAccountID: dto.BankAccountID,
 		BillingAddr:   dto.BillingAddress, ShippingAddr: dto.ShippingAddress,
 		Currency: dto.Currency, PaymentTermID: dto.PaymentTermID, PaymentTerm: dto.PaymentTerm,
-		TaxRateID: dto.TaxRateID, Incoterm: strings.TrimSpace(dto.Incoterm),
+		TaxRateID: dto.TaxRateID, DeliveryTermID: dto.DeliveryTermID, Incoterm: strings.TrimSpace(dto.Incoterm),
 		ShipmentSchedule: strings.TrimSpace(dto.ShipmentSchedule),
 		PortOfLoading:    strings.TrimSpace(dto.PortOfLoading),
 		Destination:      strings.TrimSpace(dto.Destination),
@@ -506,6 +521,9 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 		}
 		if t.PaymentTermID == nil {
 			t.PaymentTermID = p.PaymentTermID
+		}
+		if t.DeliveryTermID == nil {
+			t.DeliveryTermID = p.DeliveryTermID
 		}
 		if t.Incoterm == "" {
 			t.Incoterm = p.Incoterm
@@ -739,6 +757,11 @@ func (uc *tradeInvoiceUseCase) Update(ctx context.Context, id uuid.UUID, dto Upd
 	}
 	if dto.VATExempt != nil {
 		t.VATExempt = *dto.VATExempt
+	}
+	if dto.ClearDeliveryTerm {
+		t.DeliveryTermID = nil
+	} else if dto.DeliveryTermID != nil {
+		t.DeliveryTermID = dto.DeliveryTermID
 	}
 	if dto.Incoterm != nil {
 		t.Incoterm = strings.TrimSpace(*dto.Incoterm)

@@ -27,4 +27,10 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	taxRates.Get("/", h.ListTaxRates)
 	taxRates.Put("/:id", h.UpdateTaxRate)
 	taxRates.Delete("/:id", h.DeleteTaxRate)
+
+	deliveryTerms := router.Group("/delivery-terms", protected, tenantCtx)
+	deliveryTerms.Post("/", h.CreateDeliveryTerm)
+	deliveryTerms.Get("/", h.ListDeliveryTerms)
+	deliveryTerms.Put("/:id", h.UpdateDeliveryTerm)
+	deliveryTerms.Delete("/:id", h.DeleteDeliveryTerm)
 }

@@ -23,12 +23,63 @@ type CustomerUseCase interface {
 	SeedInitialData(ctx context.Context) error
 }
 
-type customerUseCase struct {
-	repo domain.CustomerRepository
+type CustomerOption func(*customerUseCase)
+
+func WithCountryRepo(countries domain.CountryRepository) CustomerOption {
+	return func(uc *customerUseCase) {
+		uc.countries = countries
+	}
 }
 
-func NewCustomerUseCase(repo domain.CustomerRepository) CustomerUseCase {
-	return &customerUseCase{repo: repo}
+type customerUseCase struct {
+	repo      domain.CustomerRepository
+	countries domain.CountryRepository
+}
+
+func NewCustomerUseCase(repo domain.CustomerRepository, opts ...CustomerOption) CustomerUseCase {
+	uc := &customerUseCase{repo: repo}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(uc)
+		}
+	}
+	return uc
+}
+
+func (uc *customerUseCase) resolveExplicitCurrency(ctx context.Context, currencyID *uuid.UUID, currencyCode string) (*uuid.UUID, string, error) {
+	if currencyID != nil {
+		if *currencyID == uuid.Nil {
+			return nil, "", nil
+		}
+		if uc.countries != nil {
+			ref, err := uc.countries.FindCurrencyByID(ctx, *currencyID)
+			if err != nil {
+				return nil, "", apperrors.NewInternal(err, "Failed to verify currency")
+			}
+			if ref == nil {
+				return nil, "", apperrors.NewBadRequest("Currency not found")
+			}
+			id := ref.ID
+			return &id, strings.ToUpper(strings.TrimSpace(ref.Code)), nil
+		}
+		id := *currencyID
+		return &id, strings.ToUpper(strings.TrimSpace(currencyCode)), nil
+	}
+	if code := strings.ToUpper(strings.TrimSpace(currencyCode)); code != "" {
+		if uc.countries != nil {
+			ref, err := uc.countries.FindCurrencyByCode(ctx, code)
+			if err != nil {
+				return nil, "", apperrors.NewInternal(err, "Failed to verify currency")
+			}
+			if ref == nil {
+				return nil, "", apperrors.NewBadRequest("Currency not found")
+			}
+			id := ref.ID
+			return &id, strings.ToUpper(strings.TrimSpace(ref.Code)), nil
+		}
+		return nil, code, nil
+	}
+	return nil, "", nil
 }
 
 func (uc *customerUseCase) Create(ctx context.Context, dto CreateCustomerDTO) (*CustomerResponseDTO, error) {
@@ -71,6 +122,29 @@ func (uc *customerUseCase) Create(ctx context.Context, dto CreateCustomerDTO) (*
 		return nil, err
 	}
 
+	countryName := strings.TrimSpace(dto.CountryName)
+	var currencyID *uuid.UUID
+	var currencyCode string
+	hasExplicitCurrency := (dto.CurrencyID != nil && *dto.CurrencyID != uuid.Nil) || strings.TrimSpace(dto.CurrencyCode) != ""
+	if hasExplicitCurrency {
+		currencyID, currencyCode, err = uc.resolveExplicitCurrency(ctx, dto.CurrencyID, dto.CurrencyCode)
+		if err != nil {
+			return nil, err
+		}
+	} else if dto.CountryID != nil && *dto.CountryID != uuid.Nil && uc.countries != nil {
+		country, err := uc.countries.GetByID(ctx, *dto.CountryID)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to get country")
+		}
+		if country != nil {
+			if countryName == "" {
+				countryName = country.Name
+			}
+			currencyID = country.CurrencyID
+			currencyCode = country.CurrencyCode
+		}
+	}
+
 	customer := &domain.Customer{
 		Code:             code,
 		CustomerType:     ctype,
@@ -85,7 +159,9 @@ func (uc *customerUseCase) Create(ctx context.Context, dto CreateCustomerDTO) (*
 		City:          cityOrDefault(dto.City, dto.CountryID),
 		CityID:        dto.CityID,
 		CountryID:     dto.CountryID,
-		CountryName:   strings.TrimSpace(dto.CountryName),
+		CountryName:   countryName,
+		CurrencyID:    currencyID,
+		CurrencyCode:  currencyCode,
 		Province:      dto.Province,
 		PostalCode:    dto.PostalCode,
 		NPWP:          npwp,
@@ -171,11 +247,62 @@ func (uc *customerUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateC
 	if dto.City != nil {
 		customer.City = strings.TrimSpace(*dto.City)
 	}
+	prevCountryID := customer.CountryID
 	if dto.CountryID != nil {
 		if *dto.CountryID == uuid.Nil {
 			customer.CountryID = nil
 		} else {
 			customer.CountryID = dto.CountryID
+		}
+	}
+	countryChanged := !sameUUIDPtr(prevCountryID, customer.CountryID)
+	currencyProvided := dto.CurrencyID != nil || dto.CurrencyCode != nil
+	if dto.CurrencyID != nil {
+		if *dto.CurrencyID == uuid.Nil {
+			customer.CurrencyID = nil
+			customer.CurrencyCode = ""
+		} else {
+			codeArg := ""
+			if dto.CurrencyCode != nil {
+				codeArg = *dto.CurrencyCode
+			}
+			currID, currCode, err := uc.resolveExplicitCurrency(ctx, dto.CurrencyID, codeArg)
+			if err != nil {
+				return nil, err
+			}
+			customer.CurrencyID = currID
+			customer.CurrencyCode = currCode
+		}
+	} else if dto.CurrencyCode != nil {
+		code := strings.TrimSpace(*dto.CurrencyCode)
+		if code == "" {
+			customer.CurrencyID = nil
+			customer.CurrencyCode = ""
+		} else {
+			currID, currCode, err := uc.resolveExplicitCurrency(ctx, nil, code)
+			if err != nil {
+				return nil, err
+			}
+			customer.CurrencyID = currID
+			customer.CurrencyCode = currCode
+		}
+	}
+	if countryChanged && !currencyProvided {
+		if customer.CountryID == nil {
+			customer.CurrencyID = nil
+			customer.CurrencyCode = ""
+		} else if uc.countries != nil {
+			country, err := uc.countries.GetByID(ctx, *customer.CountryID)
+			if err != nil {
+				return nil, apperrors.NewInternal(err, "Failed to get country")
+			}
+			if country != nil {
+				customer.CurrencyID = country.CurrencyID
+				customer.CurrencyCode = country.CurrencyCode
+				if dto.CountryName == nil {
+					customer.CountryName = country.Name
+				}
+			}
 		}
 	}
 	if dto.CityID != nil {

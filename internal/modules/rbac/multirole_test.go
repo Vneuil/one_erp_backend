@@ -221,6 +221,26 @@ func TestWorkflowDocumentFromPathAndCrossModuleRules(t *testing.T) {
 		t.Fatalf("expected [sales finance] for down-payments apply, got %v", dpMods)
 	}
 
+	// delivery-terms module routing and candidate modules
+	if got := moduleFromPath("/api/v1/delivery-terms"); got != "delivery-terms" {
+		t.Fatalf("moduleFromPath(/api/v1/delivery-terms) = %q, want delivery-terms", got)
+	}
+	dtMods := candidateModulesFor(http.MethodPost, "/api/v1/delivery-terms", "delivery-terms")
+	hasDT, hasTI, hasPT := false, false, false
+	for _, m := range dtMods {
+		switch m {
+		case "delivery-terms":
+			hasDT = true
+		case "trade-invoices":
+			hasTI = true
+		case "payment-terms":
+			hasPT = true
+		}
+	}
+	if !hasDT || !hasTI || !hasPT {
+		t.Fatalf("expected delivery-terms, trade-invoices, payment-terms in %v", dtMods)
+	}
+
 	// Pure approver role (CanView=true, CanApprove=true, CanCreate=false, CanEdit=false)
 	pureApprover := actor.ModulePermission{CanView: true, CanApprove: true}
 	if ok, msg := permissionAllowsMethod(http.MethodPut, "/api/v1/payroll/entries/"+idStr+"/status", pureApprover); !ok {

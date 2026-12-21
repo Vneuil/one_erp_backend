@@ -226,3 +226,68 @@ func (h *Handler) DeleteTaxRate(c *fiber.Ctx) error {
 	}
 	return response.OK(c, "Tax rate deleted successfully", nil)
 }
+
+// Delivery terms
+
+func (h *Handler) CreateDeliveryTerm(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	var dto application.CreateDeliveryTermDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	item, err := uc.CreateDeliveryTerm(h.ctx(c), dto)
+	if err != nil {
+		return err
+	}
+	return response.Created(c, "Delivery term created successfully", item)
+}
+
+func (h *Handler) ListDeliveryTerms(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	items, err := uc.ListDeliveryTerms(h.ctx(c))
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Delivery terms retrieved successfully", items)
+}
+
+func (h *Handler) UpdateDeliveryTerm(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid delivery term ID format")
+	}
+	var dto application.UpdateDeliveryTermDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	item, err := uc.UpdateDeliveryTerm(h.ctx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Delivery term updated successfully", item)
+}
+
+func (h *Handler) DeleteDeliveryTerm(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid delivery term ID format")
+	}
+	if err := uc.DeleteDeliveryTerm(h.ctx(c), id); err != nil {
+		return err
+	}
+	return response.OK(c, "Delivery term deleted successfully", nil)
+}

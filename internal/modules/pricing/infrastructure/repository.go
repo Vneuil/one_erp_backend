@@ -3,6 +3,7 @@ package infrastructure
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/divinecoid/one-backend/internal/foundation/tenantctx"
 	"github.com/divinecoid/one-backend/internal/modules/pricing/domain"
@@ -130,4 +131,49 @@ func (r *pricingRepository) UpdateTaxRate(ctx context.Context, t *domain.TaxRate
 
 func (r *pricingRepository) DeleteTaxRate(ctx context.Context, id uuid.UUID) error {
 	return r.db.WithContext(ctx).Delete(&domain.TaxRate{}, id).Error
+}
+
+func (r *pricingRepository) CreateDeliveryTerm(ctx context.Context, d *domain.DeliveryTerm) error {
+	tenantctx.SetTenantID(ctx, &d.TenantID)
+	return r.db.WithContext(ctx).Create(d).Error
+}
+
+func (r *pricingRepository) ListDeliveryTerms(ctx context.Context) ([]domain.DeliveryTerm, error) {
+	var items []domain.DeliveryTerm
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.DeliveryTerm{}))
+	err := db.Order("name asc").Find(&items).Error
+	return items, err
+}
+
+func (r *pricingRepository) GetDeliveryTermByID(ctx context.Context, id uuid.UUID) (*domain.DeliveryTerm, error) {
+	var d domain.DeliveryTerm
+	err := r.db.WithContext(ctx).Where("id = ?", id).First(&d).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &d, nil
+}
+
+func (r *pricingRepository) GetDeliveryTermByName(ctx context.Context, name string) (*domain.DeliveryTerm, error) {
+	var d domain.DeliveryTerm
+	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.DeliveryTerm{}))
+	err := db.Where("LOWER(TRIM(name)) = LOWER(?)", strings.TrimSpace(name)).First(&d).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &d, nil
+}
+
+func (r *pricingRepository) UpdateDeliveryTerm(ctx context.Context, d *domain.DeliveryTerm) error {
+	return r.db.WithContext(ctx).Save(d).Error
+}
+
+func (r *pricingRepository) DeleteDeliveryTerm(ctx context.Context, id uuid.UUID) error {
+	return r.db.WithContext(ctx).Delete(&domain.DeliveryTerm{}, id).Error
 }

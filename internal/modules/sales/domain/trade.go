@@ -69,6 +69,7 @@ type TradeInvoice struct {
 	PaymentTermID       *uuid.UUID `gorm:"type:uuid;index" json:"paymentTermId,omitempty"`
 	PaymentTerm         string     `gorm:"type:varchar(100)" json:"paymentTerm,omitempty"`
 	TaxRateID           *uuid.UUID `gorm:"type:uuid;index" json:"taxRateId,omitempty"`
+	DeliveryTermID      *uuid.UUID `gorm:"type:uuid;index" json:"deliveryTermId,omitempty"`
 	Incoterm            string     `gorm:"type:varchar(100)" json:"incoterm,omitempty"`
 	ShipmentSchedule    string     `gorm:"type:varchar(150)" json:"shipmentSchedule,omitempty"`
 	PortOfLoading       string     `gorm:"type:varchar(150)" json:"portOfLoading,omitempty"`

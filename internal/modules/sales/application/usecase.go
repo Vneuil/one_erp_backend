@@ -216,6 +216,25 @@ func parseDaysFromTerm(term string) int {
 	return 30
 }
 
+func (uc *salesUseCase) resolveCustomerCurrency(ctx context.Context, customerID *uuid.UUID, customerName string) string {
+	if uc.customers == nil {
+		return ""
+	}
+	if customerID != nil && *customerID != uuid.Nil {
+		if cust, err := uc.customers.GetByID(ctx, *customerID); err == nil && cust != nil {
+			if code := strings.ToUpper(strings.TrimSpace(cust.CurrencyCode)); code != "" {
+				return code
+			}
+		}
+	}
+	if name := strings.TrimSpace(customerName); name != "" {
+		if cust, err := uc.customers.GetByName(ctx, name); err == nil && cust != nil {
+			return strings.ToUpper(strings.TrimSpace(cust.CurrencyCode))
+		}
+	}
+	return ""
+}
+
 func (uc *salesUseCase) CreateOrder(ctx context.Context, dto CreateSalesOrderDTO) (*SalesOrderResponseDTO, error) {
 	if dto.CustomerName == "" {
 		return nil, apperrors.NewBadRequest("Customer name is required")
@@ -236,6 +255,9 @@ func (uc *salesUseCase) CreateOrder(ctx context.Context, dto CreateSalesOrderDTO
 			if dto.PaymentTerm == "" && cust.PaymentTermName != "" {
 				dto.PaymentTerm = cust.PaymentTermName
 				dto.PaymentTermID = cust.PaymentTermID
+			}
+			if strings.TrimSpace(dto.Currency) == "" && strings.TrimSpace(cust.CurrencyCode) != "" {
+				dto.Currency = strings.ToUpper(strings.TrimSpace(cust.CurrencyCode))
 			}
 		}
 	}
@@ -1013,7 +1035,10 @@ func (uc *salesUseCase) CreateQuotation(ctx context.Context, dto CreateQuotation
 		validUntil = time.Now().AddDate(0, 1, 0).Format("2006-01-02")
 	}
 
-	currency := strings.TrimSpace(dto.Currency)
+	currency := strings.ToUpper(strings.TrimSpace(dto.Currency))
+	if currency == "" {
+		currency = uc.resolveCustomerCurrency(ctx, dto.CustomerID, dto.CustomerName)
+	}
 	if currency == "" {
 		currency = "IDR"
 	}
@@ -1351,6 +1376,9 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 		if shippingCourier == "" {
 			shippingCourier = strings.TrimSpace(order.ShippingCourier)
 		}
+	}
+	if curr == "" {
+		curr = uc.resolveCustomerCurrency(ctx, customerID, dto.CustomerName)
 	}
 	if curr == "" {
 		curr = "IDR"
@@ -2648,7 +2676,10 @@ func (uc *salesUseCase) CreateCustomerPO(ctx context.Context, dto CreateCustomer
 		return nil, apperrors.NewBadRequest("Nama pelanggan wajib diisi")
 	}
 
-	cur := strings.TrimSpace(dto.Currency)
+	cur := strings.ToUpper(strings.TrimSpace(dto.Currency))
+	if cur == "" {
+		cur = uc.resolveCustomerCurrency(ctx, dto.CustomerID, customerName)
+	}
 	if cur == "" {
 		cur = "IDR"
 	}

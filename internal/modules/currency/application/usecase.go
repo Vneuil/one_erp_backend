@@ -79,6 +79,23 @@ func (uc *currencyUseCase) ListCurrencies(ctx context.Context) ([]CurrencyRespon
 }
 
 func (uc *currencyUseCase) DeleteCurrency(ctx context.Context, id uuid.UUID) error {
+	c, err := uc.repo.GetCurrencyByID(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to get currency")
+	}
+	if c == nil {
+		return apperrors.NewNotFound("Currency not found")
+	}
+	if c.IsBase {
+		return apperrors.NewBadRequest("Cannot delete base currency")
+	}
+	referenced, err := uc.repo.HasReferences(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to check currency references")
+	}
+	if referenced {
+		return apperrors.NewConflict("Cannot delete currency: it is still linked to countries or customers")
+	}
 	if err := uc.repo.DeleteCurrency(ctx, id); err != nil {
 		return apperrors.NewInternal(err, "Failed to remove currency")
 	}

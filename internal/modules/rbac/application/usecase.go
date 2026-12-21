@@ -18,7 +18,7 @@ var allModules = []string{
 	"sales", "trade-invoices", "pos", "procurement", "loyalty", "crm", "guestbook", "guesthygiene", "omnichannel", "marketplace",
 	"inventory", "warehouse", "manufacturing", "bom", "qc", "qa", "product", "customers", "suppliers",
 	"salesmen", "shipping-methods", "product-categories", "units-of-measure",
-	"payment-terms", "customer-types", "tax-rates",
+	"payment-terms", "customer-types", "tax-rates", "delivery-terms",
 	"finance", "banking", "assets", "commission", "contracts",
 	"hrm", "payroll", "recruitment", "lms", "project", "goals", "support", "device",
 	"collaboration", "docflow", "integration", "report",

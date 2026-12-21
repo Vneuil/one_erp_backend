@@ -25,6 +25,11 @@ type PricingUseCase interface {
 	ListTaxRates(ctx context.Context) ([]TaxRateResponseDTO, error)
 	UpdateTaxRate(ctx context.Context, id uuid.UUID, dto UpdateTaxRateDTO) (*TaxRateResponseDTO, error)
 	DeleteTaxRate(ctx context.Context, id uuid.UUID) error
+
+	CreateDeliveryTerm(ctx context.Context, dto CreateDeliveryTermDTO) (*DeliveryTermResponseDTO, error)
+	ListDeliveryTerms(ctx context.Context) ([]DeliveryTermResponseDTO, error)
+	UpdateDeliveryTerm(ctx context.Context, id uuid.UUID, dto UpdateDeliveryTermDTO) (*DeliveryTermResponseDTO, error)
+	DeleteDeliveryTerm(ctx context.Context, id uuid.UUID) error
 }
 
 type pricingUseCase struct {
@@ -86,8 +91,41 @@ func (uc *pricingUseCase) seedTaxRates(ctx context.Context) error {
 	return nil
 }
 
+// defaultDeliveryTerms are seeded when a tenant has none, so the Delivery Term
+// (Incoterm) dropdown on PI/CI is ready out of the box.
+var defaultDeliveryTerms = []CreateDeliveryTermDTO{
+	{Name: "EXW", Description: "Ex Works"},
+	{Name: "Ex Warehouse", Description: "Pengambilan di gudang penjual"},
+	{Name: "FCA", Description: "Free Carrier"},
+	{Name: "FOB", Description: "Free On Board"},
+	{Name: "CFR", Description: "Cost and Freight"},
+	{Name: "CIF", Description: "Cost, Insurance and Freight"},
+	{Name: "DDP", Description: "Delivered Duty Paid"},
+	{Name: "Franco Semarang", Description: "Pengiriman Franco Semarang"},
+	{Name: "Franco Gudang Pembeli", Description: "Pengiriman sampai gudang pembeli"},
+}
+
+func (uc *pricingUseCase) seedDeliveryTerms(ctx context.Context) error {
+	items, err := uc.repo.ListDeliveryTerms(ctx)
+	if err != nil {
+		return err
+	}
+	if len(items) > 0 {
+		return nil
+	}
+	for _, dt := range defaultDeliveryTerms {
+		if _, err := uc.CreateDeliveryTerm(ctx, dt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (uc *pricingUseCase) SeedReferenceData(ctx context.Context) error {
 	if err := uc.seedTaxRates(ctx); err != nil {
+		return err
+	}
+	if err := uc.seedDeliveryTerms(ctx); err != nil {
 		return err
 	}
 	items, err := uc.repo.ListPaymentTerms(ctx)
@@ -291,6 +329,88 @@ func (uc *pricingUseCase) UpdateTaxRate(ctx context.Context, id uuid.UUID, dto U
 func (uc *pricingUseCase) DeleteTaxRate(ctx context.Context, id uuid.UUID) error {
 	if err := uc.repo.DeleteTaxRate(ctx, id); err != nil {
 		return apperrors.NewInternal(err, "Failed to delete tax rate")
+	}
+	return nil
+}
+
+func (uc *pricingUseCase) CreateDeliveryTerm(ctx context.Context, dto CreateDeliveryTermDTO) (*DeliveryTermResponseDTO, error) {
+	name := strings.TrimSpace(dto.Name)
+	if name == "" {
+		return nil, apperrors.NewBadRequest("Delivery term name is required")
+	}
+	if len(name) > 100 {
+		return nil, apperrors.NewBadRequest("Delivery term name must be at most 100 characters")
+	}
+	desc := strings.TrimSpace(dto.Description)
+	if len(desc) > 255 {
+		return nil, apperrors.NewBadRequest("Delivery term description must be at most 255 characters")
+	}
+	existing, err := uc.repo.GetDeliveryTermByName(ctx, name)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to validate delivery term")
+	}
+	if existing != nil {
+		return nil, apperrors.NewConflict("Delivery term dengan nama tersebut sudah ada")
+	}
+	d := &domain.DeliveryTerm{Name: name, Description: desc, IsActive: true}
+	if err := uc.repo.CreateDeliveryTerm(ctx, d); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to create delivery term")
+	}
+	return &DeliveryTermResponseDTO{ID: d.ID, Name: d.Name, Description: d.Description}, nil
+}
+
+func (uc *pricingUseCase) ListDeliveryTerms(ctx context.Context) ([]DeliveryTermResponseDTO, error) {
+	items, err := uc.repo.ListDeliveryTerms(ctx)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to list delivery terms")
+	}
+	if len(items) == 0 {
+		if err := uc.seedDeliveryTerms(ctx); err == nil {
+			if seeded, err := uc.repo.ListDeliveryTerms(ctx); err == nil {
+				items = seeded
+			}
+		}
+	}
+	return ToDeliveryTermResponseList(items), nil
+}
+
+func (uc *pricingUseCase) UpdateDeliveryTerm(ctx context.Context, id uuid.UUID, dto UpdateDeliveryTermDTO) (*DeliveryTermResponseDTO, error) {
+	d, err := uc.repo.GetDeliveryTermByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get delivery term")
+	}
+	if d == nil {
+		return nil, apperrors.NewNotFound("Delivery term not found")
+	}
+	name := strings.TrimSpace(dto.Name)
+	if name == "" {
+		return nil, apperrors.NewBadRequest("Delivery term name is required")
+	}
+	if len(name) > 100 {
+		return nil, apperrors.NewBadRequest("Delivery term name must be at most 100 characters")
+	}
+	desc := strings.TrimSpace(dto.Description)
+	if len(desc) > 255 {
+		return nil, apperrors.NewBadRequest("Delivery term description must be at most 255 characters")
+	}
+	existing, err := uc.repo.GetDeliveryTermByName(ctx, name)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to validate delivery term")
+	}
+	if existing != nil && existing.ID != id {
+		return nil, apperrors.NewConflict("Delivery term dengan nama tersebut sudah ada")
+	}
+	d.Name = name
+	d.Description = desc
+	if err := uc.repo.UpdateDeliveryTerm(ctx, d); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update delivery term")
+	}
+	return &DeliveryTermResponseDTO{ID: d.ID, Name: d.Name, Description: d.Description}, nil
+}
+
+func (uc *pricingUseCase) DeleteDeliveryTerm(ctx context.Context, id uuid.UUID) error {
+	if err := uc.repo.DeleteDeliveryTerm(ctx, id); err != nil {
+		return apperrors.NewInternal(err, "Failed to delete delivery term")
 	}
 	return nil
 }

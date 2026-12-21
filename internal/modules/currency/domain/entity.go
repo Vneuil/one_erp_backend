@@ -48,10 +48,12 @@ func (ExchangeRate) TableName() string {
 type CurrencyRepository interface {
 	CreateCurrency(ctx context.Context, c *Currency) error
 	ListCurrencies(ctx context.Context) ([]Currency, error)
+	GetCurrencyByID(ctx context.Context, id uuid.UUID) (*Currency, error)
 	GetCurrencyByCode(ctx context.Context, code string) (*Currency, error)
 	GetBaseCurrency(ctx context.Context) (*Currency, error)
 	UpdateCurrency(ctx context.Context, c *Currency) error
 	DeleteCurrency(ctx context.Context, id uuid.UUID) error
+	HasReferences(ctx context.Context, id uuid.UUID) (bool, error)
 
 	UpsertExchangeRate(ctx context.Context, r *ExchangeRate) error
 	ListExchangeRates(ctx context.Context, currencyCode string) ([]ExchangeRate, error)

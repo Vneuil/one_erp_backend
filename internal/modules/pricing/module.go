@@ -23,7 +23,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 		Name:     "pricing",
 		SeedKind: tenantMgr.SeedReference,
 		Migrate: func(tenantDB *gorm.DB) error {
-			return tenantDB.AutoMigrate(&domain.PaymentTerm{}, &domain.CustomerType{}, &domain.TaxRate{})
+			return tenantDB.AutoMigrate(&domain.PaymentTerm{}, &domain.CustomerType{}, &domain.TaxRate{}, &domain.DeliveryTerm{})
 		},
 		Seed: func(tenantDB *gorm.DB) error {
 			repo := infrastructure.NewPricingRepository(tenantDB)

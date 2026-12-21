@@ -38,7 +38,7 @@ func main() {
 			continue
 		}
 
-		if err := tdb.AutoMigrate(&domain.PaymentTerm{}, &domain.CustomerType{}, &domain.TaxRate{}); err != nil {
+		if err := tdb.AutoMigrate(&domain.PaymentTerm{}, &domain.CustomerType{}, &domain.TaxRate{}, &domain.DeliveryTerm{}); err != nil {
 			log.Printf("%s: automigrate failed: %v", dbName, err)
 			continue
 		}
