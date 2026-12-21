@@ -43,6 +43,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/fingerprint"
 	"github.com/divinecoid/one-backend/internal/modules/goal"
 	"github.com/divinecoid/one-backend/internal/modules/guestbook"
+	"github.com/divinecoid/one-backend/internal/modules/guesthygiene"
 	"github.com/divinecoid/one-backend/internal/modules/hrletters"
 	"github.com/divinecoid/one-backend/internal/modules/hrm"
 	"github.com/divinecoid/one-backend/internal/modules/hrops"
@@ -304,6 +305,7 @@ func main() {
 	crm.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	crmplus.NewModule(server.V1, cfg.JWT.Secret, tenantManager, db, objectStore)
 	guestbook.NewModule(server.V1, cfg.JWT.Secret, tenantManager, db)
+	guesthygiene.NewModule(server.V1, cfg.JWT.Secret, tenantManager, db)
 	project.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	projectcost.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	hrm.NewModule(server.V1, cfg.JWT.Secret, tenantManager, db, objectStore)
