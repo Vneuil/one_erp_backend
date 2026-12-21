@@ -156,7 +156,7 @@ func (uc *qcUseCase) CreateMagnetTrapMonthlyVerification(ctx context.Context, dt
 				scopeText = e.Room
 			}
 			return nil, apperrors.NewConflict(fmt.Sprintf(
-				"Sudah ada rekap verifikasi bulanan aktif (%s • %s) untuk periode %s",
+				"Sudah ada rekap verifikasi bulanan aktif (%s • %s) untuk periode %s. Buka rekap tersebut untuk melanjutkan, atau tolak (reject) terlebih dahulu jika ingin membuat ulang.",
 				e.DocumentNo, scopeText, month,
 			))
 		}
