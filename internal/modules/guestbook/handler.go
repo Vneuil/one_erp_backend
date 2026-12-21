@@ -49,13 +49,14 @@ type bookBody struct {
 	WelcomeMessage string  `json:"welcomeMessage"`
 	SuccessMessage string  `json:"successMessage"`
 	Rules          string  `json:"rules"`
+	RulesEN        string  `json:"rulesEn"`
 	NotifyEmail    *string `json:"notifyEmail"`
 	IsActive       *bool   `json:"isActive"`
 	EnableCheckout *bool   `json:"enableCheckout"`
 }
 
 func (b bookBody) input() BookInput {
-	return BookInput{Name: b.Name, WelcomeMessage: b.WelcomeMessage, SuccessMessage: b.SuccessMessage, Rules: b.Rules, NotifyEmail: b.NotifyEmail, IsActive: b.IsActive, EnableCheckout: b.EnableCheckout}
+	return BookInput{Name: b.Name, WelcomeMessage: b.WelcomeMessage, SuccessMessage: b.SuccessMessage, Rules: b.Rules, RulesEN: b.RulesEN, NotifyEmail: b.NotifyEmail, IsActive: b.IsActive, EnableCheckout: b.EnableCheckout}
 }
 
 func (h *handler) listBooks(c *fiber.Ctx) error {
@@ -68,7 +69,7 @@ func (h *handler) listBooks(c *fiber.Ctx) error {
 		return apperrors.NewInternal(err, "Failed to list guest books")
 	}
 	for i := range out {
-		out[i].Rules = rulesOf(&out[i]) // show the effective text so the editor starts from what visitors see
+		out[i].Rules, out[i].RulesEN = rulesOf(&out[i]), rulesENOf(&out[i]) // show the effective text so the editor starts from what visitors see
 	}
 	return response.OK(c, "Guest books retrieved", out)
 }
@@ -220,7 +221,7 @@ func (h *handler) info(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	return response.OK(c, "Guest book retrieved", fiber.Map{"name": book.Name, "welcomeMessage": book.WelcomeMessage, "successMessage": book.SuccessMessage, "enableCheckout": book.EnableCheckout, "rules": rulesOf(book)})
+	return response.OK(c, "Guest book retrieved", fiber.Map{"name": book.Name, "welcomeMessage": book.WelcomeMessage, "successMessage": book.SuccessMessage, "enableCheckout": book.EnableCheckout, "rules": rulesOf(book), "rulesEn": rulesENOf(book)})
 }
 
 func (h *handler) submit(c *fiber.Ctx) error {
@@ -330,7 +331,14 @@ func rulesOf(b *Book) string {
 	if b.Rules != "" {
 		return b.Rules
 	}
-	return DefaultRules
+	return DefaultRulesID
+}
+
+func rulesENOf(b *Book) string {
+	if b.RulesEN != "" {
+		return b.RulesEN
+	}
+	return DefaultRulesEN
 }
 
 func (h *handler) decideEntry(c *fiber.Ctx) error {

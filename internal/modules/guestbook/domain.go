@@ -20,8 +20,9 @@ type Book struct {
 	SuccessMessage string     `gorm:"type:varchar(500)" json:"successMessage"`
 	NotifyEmail    string     `gorm:"type:varchar(100)" json:"notifyEmail"`
 	// EnableCheckout lets visitors check themselves out; it is optional, and staff can always check a guest out.
-	// Rules is the "Petunjuk dan Peraturan Memasuki Lingkungan" text shown to the visitor; empty means DefaultRules.
-	Rules          string `gorm:"type:text" json:"rules"`
+	// Rules is the "Petunjuk dan Peraturan Memasuki Lingkungan" text shown to the visitor; empty means the default.
+	Rules          string `gorm:"type:text" json:"rules"`   // Indonesian
+	RulesEN        string `gorm:"type:text" json:"rulesEn"` // English
 	EnableCheckout bool   `gorm:"not null;default:false" json:"enableCheckout"`
 	IsActive       bool   `gorm:"not null;default:true" json:"isActive"`
 	Entries        int    `gorm:"not null;default:0" json:"entries"`
@@ -74,8 +75,9 @@ type BookIndex struct {
 
 func (BookIndex) TableName() string { return "guestbook_book_index" }
 
-// DefaultRules is the house-rules text from the paper form.
-const DefaultRules = `Setiap pengunjung wajib melapor ke Security sebelum dan setelah selesai kunjungan.
+// DefaultRulesID / DefaultRulesEN are the house rules from the paper form, in
+// both languages. A book's own Rules (Indonesian) / RulesEN override them.
+const DefaultRulesID = `Setiap pengunjung wajib melapor ke Security sebelum dan setelah selesai kunjungan.
 Tidak diperkenankan memotret selama berada di area perusahaan tanpa izin.
 Jagalah kebersihan. Buanglah sampah pada tempatnya.
 Dilarang merokok selain di Smoking Area.
@@ -93,3 +95,22 @@ Tanggap Darurat:
 Bila terdengar perintah evakuasi, setiap personel wajib segera menuju titik berkumpul (assembly point) di lokasi yang ditentukan.
 Bila Anda menemukan kecelakaan atau kebakaran, segera beritahu karyawan setempat.
 Jagalah keselamatan diri Anda dan orang lain selama berada di area perusahaan.`
+
+const DefaultRulesEN = `Every visitor must report to Security before and after the visit.
+Photography is not allowed on the premises without permission.
+Keep the premises clean and put litter in its place.
+No smoking except in the Smoking Area.
+
+If entering the Production Area:
+Must be accompanied by a PIC/staff member.
+Must wear a mask, wash hands with soap or hand sanitizer, body temperature <38°C.
+Follow health protocols: keep distance, wash hands, wear a mask.
+Personal protective equipment (mask, hair net, lab coat) and other protection must be worn where required, except in certain areas.
+No accessories in the Production Area.
+Do not enter restricted areas or areas requiring special permission.
+Fill in the visitor health form.
+
+Emergency Response:
+On an evacuation order, every person must go immediately to the designated assembly point.
+If you find an accident or fire, notify the nearest employee immediately.
+Look after your own safety and that of others while on the premises.`

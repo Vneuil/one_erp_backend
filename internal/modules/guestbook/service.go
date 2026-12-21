@@ -29,9 +29,9 @@ func newKey() (string, error) {
 }
 
 type BookInput struct {
-	Name, WelcomeMessage, SuccessMessage, Rules string
-	NotifyEmail                                 *string // nil = leave unchanged
-	IsActive, EnableCheckout                    *bool
+	Name, WelcomeMessage, SuccessMessage, Rules, RulesEN string
+	NotifyEmail                                          *string // nil = leave unchanged
+	IsActive, EnableCheckout                             *bool
 }
 
 func (s *service) createBook(ctx context.Context, companyID uuid.UUID, tenantID *uuid.UUID, in BookInput) (*Book, error) {
@@ -51,13 +51,13 @@ func (s *service) createBook(ctx context.Context, companyID uuid.UUID, tenantID 
 		return nil, apperrors.NewInternal(err, "Failed to generate key")
 	}
 	v := &Book{Key: key, Name: name, IsActive: true, EnableCheckout: in.EnableCheckout != nil && *in.EnableCheckout,
-		WelcomeMessage: strings.TrimSpace(in.WelcomeMessage), SuccessMessage: strings.TrimSpace(in.SuccessMessage), Rules: strings.TrimSpace(in.Rules),
+		WelcomeMessage: strings.TrimSpace(in.WelcomeMessage), SuccessMessage: strings.TrimSpace(in.SuccessMessage), Rules: strings.TrimSpace(in.Rules), RulesEN: strings.TrimSpace(in.RulesEN),
 		NotifyEmail: notify}
 	if v.WelcomeMessage == "" {
-		v.WelcomeMessage = "Selamat datang! Silakan isi buku tamu berikut."
+		v.WelcomeMessage = "Welcome! Please fill in the guest book. / Selamat datang! Silakan isi buku tamu berikut."
 	}
 	if v.SuccessMessage == "" {
-		v.SuccessMessage = "Terima kasih, kedatangan Anda sudah tercatat."
+		v.SuccessMessage = "Thank you, your visit has been recorded. / Terima kasih, kedatangan Anda sudah tercatat."
 	}
 	if err := s.repo.createBook(ctx, v); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to save guest book")
@@ -109,6 +109,9 @@ func (s *service) updateBook(ctx context.Context, id uuid.UUID, in BookInput) (*
 	if r := strings.TrimSpace(in.Rules); r != "" {
 		v.Rules = r
 	}
+	if r := strings.TrimSpace(in.RulesEN); r != "" {
+		v.RulesEN = r
+	}
 	if in.EnableCheckout != nil {
 		v.EnableCheckout = *in.EnableCheckout
 	}
@@ -154,23 +157,23 @@ func validate(in *Submission) error {
 	in.Phone, in.Notes = strings.TrimSpace(in.Phone), strings.TrimSpace(in.Notes)
 	switch {
 	case in.Name == "":
-		return apperrors.NewBadRequest("Nama pengunjung wajib diisi")
+		return apperrors.NewBadRequest("Visitor name is required / Nama pengunjung wajib diisi")
 	case in.IDNumber == "":
-		return apperrors.NewBadRequest("No KTP/SIM wajib diisi")
+		return apperrors.NewBadRequest("ID number is required / No KTP/SIM wajib diisi")
 	case in.MeetWho == "":
-		return apperrors.NewBadRequest("Nama yang ingin dikunjungi wajib diisi")
+		return apperrors.NewBadRequest("Person to visit is required / Nama yang ingin dikunjungi wajib diisi")
 	case in.Purpose == "":
-		return apperrors.NewBadRequest("Keperluan wajib diisi")
+		return apperrors.NewBadRequest("Purpose of visit is required / Keperluan wajib diisi")
 	case len(in.Name) > 255 || len(in.Company) > 255 || len(in.MeetWho) > 255 || len(in.Purpose) > 500:
-		return apperrors.NewBadRequest("Ada isian yang terlalu panjang")
+		return apperrors.NewBadRequest("A field is too long / Ada isian yang terlalu panjang")
 	case len(in.Notes) > 2000:
-		return apperrors.NewBadRequest("Catatan terlalu panjang")
+		return apperrors.NewBadRequest("Notes are too long / Catatan terlalu panjang")
 	case in.Phone != "" && !phoneRe.MatchString(in.Phone):
-		return apperrors.NewBadRequest("Nomor telepon tidak valid")
+		return apperrors.NewBadRequest("Invalid phone number / Nomor telepon tidak valid")
 	case !idRe.MatchString(in.IDNumber):
-		return apperrors.NewBadRequest("No KTP/SIM tidak valid")
+		return apperrors.NewBadRequest("Invalid ID number / No KTP/SIM tidak valid")
 	case !in.Acknowledged:
-		return apperrors.NewBadRequest("Anda harus menyetujui petunjuk dan peraturan terlebih dahulu")
+		return apperrors.NewBadRequest("You must acknowledge the rules first / Anda harus menyetujui petunjuk dan peraturan terlebih dahulu")
 	}
 	return nil
 }
@@ -182,7 +185,7 @@ func (s *service) accept(ctx context.Context, book *Book, in Submission) (string
 		return "", nil
 	}
 	if !book.IsActive {
-		return "", apperrors.NewNotFound("This guest book is not accepting entries")
+		return "", apperrors.NewNotFound("This guest book is not accepting entries / Buku tamu ini tidak menerima isian")
 	}
 	if err := validate(&in); err != nil {
 		return "", err
