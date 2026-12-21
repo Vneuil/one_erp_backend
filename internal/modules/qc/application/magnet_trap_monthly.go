@@ -34,10 +34,7 @@ type magnetTrapMonthlyStats struct {
 }
 
 func computeMagnetTrapMonthlyStats(logs []domain.MagnetTrapLog, currentVerificationID uuid.UUID) magnetTrapMonthlyStats {
-	stats := magnetTrapMonthlyStats{
-		totalLogs: len(logs),
-		allLogs:   logs,
-	}
+	stats := magnetTrapMonthlyStats{}
 	var sumAvg float64
 	var gaussCount int
 
@@ -45,10 +42,13 @@ func computeMagnetTrapMonthlyStats(logs []domain.MagnetTrapLog, currentVerificat
 		ensureMagnetTrapGaussPoints(&logs[i])
 		l := logs[i]
 
-		// Exclude logs already finalized under a DIFFERENT monthly verification
+		// Exclude logs already covered by a DIFFERENT monthly verification
+		// (e.g. an earlier approved recap); they belong to that recap, not this one.
 		if l.MonthlyVerificationID != nil && *l.MonthlyVerificationID != uuid.Nil && *l.MonthlyVerificationID != currentVerificationID {
 			continue
 		}
+		stats.totalLogs++
+		stats.allLogs = append(stats.allLogs, l)
 
 		isApproved := strings.EqualFold(l.ApprovalStatus, "approved")
 		if isApproved {
@@ -150,13 +150,19 @@ func (uc *qcUseCase) CreateMagnetTrapMonthlyVerification(ctx context.Context, dt
 		if e.ApprovalStatus == "rejected" {
 			continue
 		}
+		// An approved recap is final and does not block a supplementary recap:
+		// logs it already covers are excluded from the new one. If no uncovered
+		// logs remain, the "no data" check below rejects the request.
+		if e.ApprovalStatus == "approved" || e.IsPosted() {
+			continue
+		}
 		if scopesOverlap(e.Room, room) && scopesOverlap(e.MachineNo, machineNo) {
 			scopeText := "Semua Ruangan"
 			if e.Room != "" {
 				scopeText = e.Room
 			}
 			return nil, apperrors.NewConflict(fmt.Sprintf(
-				"Sudah ada rekap verifikasi bulanan aktif (%s • %s) untuk periode %s. Buka rekap tersebut untuk melanjutkan, atau tolak (reject) terlebih dahulu jika ingin membuat ulang.",
+				"Sudah ada rekap verifikasi bulanan aktif (%s • %s) untuk periode %s. Selesaikan rekap tersebut (ajukan atau hapus draft), atau tolak (reject) terlebih dahulu jika ingin membuat ulang.",
 				e.DocumentNo, scopeText, month,
 			))
 		}
@@ -168,6 +174,9 @@ func (uc *qcUseCase) CreateMagnetTrapMonthlyVerification(ctx context.Context, dt
 	}
 	stats := computeMagnetTrapMonthlyStats(logs, uuid.Nil)
 	if stats.totalLogs == 0 {
+		if len(logs) > 0 {
+			return nil, apperrors.NewConflict("Semua catatan magnet trap pada periode dan cakupan ini sudah tercakup dalam rekap bulanan yang terverifikasi")
+		}
 		return nil, apperrors.NewBadRequest("Tidak ada data pengukuran magnet trap pada periode dan cakupan yang dipilih")
 	}
 

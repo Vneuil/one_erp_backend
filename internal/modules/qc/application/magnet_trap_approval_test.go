@@ -334,6 +334,28 @@ func TestMagnetTrap_DailyAndMonthlyHierarkiApprovalFlow(t *testing.T) {
 	}); err == nil || !strings.Contains(err.Error(), "diverifikasi bulanan") {
 		t.Fatalf("expected period lock error on 2026-12, got %v", err)
 	}
+
+	// An approved recap must not block a supplementary recap for the logs it skipped.
+	suppDetail, err := qcUC.CreateMagnetTrapMonthlyVerification(qcStaffCtx, CreateMagnetTrapMonthlyDTO{
+		CheckMonth: "2026-12",
+		Room:       "",
+	})
+	if err != nil {
+		t.Fatalf("expected supplementary recap to be allowed after approved recap, got %v", err)
+	}
+	if suppDetail.Verification.ID == vID || suppDetail.Verification.TotalLogs != 1 {
+		t.Fatalf("expected new recap covering only the 1 uncovered log, got %+v", suppDetail.Verification)
+	}
+	if len(suppDetail.Logs) != 1 || suppDetail.Logs[0].ID != log2.ID {
+		t.Fatalf("expected supplementary recap to contain only log2, got %+v", suppDetail.Logs)
+	}
+
+	// But an unfinished (draft) recap with overlapping scope still blocks another one.
+	if _, err := qcUC.CreateMagnetTrapMonthlyVerification(qcStaffCtx, CreateMagnetTrapMonthlyDTO{CheckMonth: "2026-12"}); err == nil {
+		t.Fatalf("expected draft supplementary recap to block another recap")
+	} else if appErr, ok := err.(*apperrors.AppError); !ok || appErr.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict, got %v", err)
+	}
 }
 
 func TestMagnetTrap_MonthlySubmitFailsWhenZeroMonitoredLogs(t *testing.T) {
