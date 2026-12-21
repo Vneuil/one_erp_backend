@@ -1042,6 +1042,12 @@ func (uc *salesUseCase) CreateQuotation(ctx context.Context, dto CreateQuotation
 		RevisionNumber:        revNum,
 		IsSuperseded:          false,
 	}
+	if uid := actor.UserIDFrom(ctx); uid != uuid.Nil {
+		quo.CreatedByID = &uid
+	}
+	if name := actor.DisplayNameFrom(ctx); name != "" {
+		quo.CreatedByName = name
+	}
 
 	if err := uc.repo.CreateQuotation(ctx, quo); err != nil {
 		var appErr *apperrors.AppError
@@ -1643,6 +1649,9 @@ func (uc *salesUseCase) ApproveInvoice(ctx context.Context, id uuid.UUID, dto Sa
 		}
 	}
 
+	if dto.ActorName != "" && actor.NameFrom(ctx) == "" {
+		ctx = actor.WithName(ctx, dto.ActorName)
+	}
 	if err := uc.FinalizeInvoiceApproved(ctx, id); err != nil {
 		return nil, err
 	}
@@ -1715,6 +1724,14 @@ func (uc *salesUseCase) FinalizeInvoiceApproved(ctx context.Context, id uuid.UUI
 		}
 	}
 	inv.Status = "approved"
+	now := time.Now()
+	inv.ApprovedAt = &now
+	if uid := actor.UserIDFrom(ctx); uid != uuid.Nil {
+		inv.ApprovedByID = &uid
+	}
+	if name := actor.DisplayNameFrom(ctx); name != "" {
+		inv.ApprovedByName = name
+	}
 	if err := uc.repo.UpdateInvoice(ctx, inv); err != nil {
 		return apperrors.NewInternal(err, "Failed to approve sales invoice")
 	}

@@ -83,10 +83,14 @@ type TradeInvoice struct {
 	Subtotal  float64            `gorm:"type:decimal(15,2);default:0" json:"subtotal"`
 	VATAmount float64            `gorm:"type:decimal(15,2);default:0" json:"vatAmount"`
 	Total     float64            `gorm:"type:decimal(15,2);default:0" json:"total"`
-	Status    string             `gorm:"type:varchar(20);default:'draft';index" json:"status"`
-	IssuedBy  string             `gorm:"type:varchar(255)" json:"issuedBy,omitempty"`
-	IssuedAt  *time.Time         `json:"issuedAt,omitempty"`
-	Lines     []TradeInvoiceLine `gorm:"foreignKey:TradeInvoiceID" json:"lines,omitempty"`
+	Status        string             `gorm:"type:varchar(20);default:'draft';index" json:"status"`
+	CreatedByID   *uuid.UUID         `gorm:"type:uuid;index" json:"createdById,omitempty"`
+	CreatedByName string             `gorm:"type:varchar(150)" json:"createdByName,omitempty"`
+	IssuedBy      string             `gorm:"type:varchar(255)" json:"issuedBy,omitempty"`
+	IssuedByID    *uuid.UUID         `gorm:"type:uuid;index" json:"issuedById,omitempty"`
+	IssuedByName  string             `gorm:"type:varchar(150)" json:"issuedByName,omitempty"`
+	IssuedAt      *time.Time         `json:"issuedAt,omitempty"`
+	Lines         []TradeInvoiceLine `gorm:"foreignKey:TradeInvoiceID" json:"lines,omitempty"`
 }
 
 func (TradeInvoice) TableName() string { return "sales_trade_invoices" }

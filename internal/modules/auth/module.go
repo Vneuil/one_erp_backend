@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/foundation/notify"
+	"github.com/divinecoid/one-backend/internal/foundation/storage"
 	"github.com/divinecoid/one-backend/internal/modules/auth/application"
 	"github.com/divinecoid/one-backend/internal/modules/auth/delivery/http"
 	authDomain "github.com/divinecoid/one-backend/internal/modules/auth/domain"
@@ -51,5 +52,12 @@ func NewModule(
 	return &Module{
 		UseCase: uc,
 		Handler: handler,
+	}
+}
+
+// SetStorage attaches the object storage backend used for per-user signatures.
+func (m *Module) SetStorage(store storage.Storage) {
+	if m != nil && m.Handler != nil {
+		m.Handler.SetStorage(store)
 	}
 }

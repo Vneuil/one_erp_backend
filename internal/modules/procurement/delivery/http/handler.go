@@ -20,6 +20,7 @@ import (
 	productInfra "github.com/divinecoid/one-backend/internal/modules/product/infrastructure"
 	salesInfra "github.com/divinecoid/one-backend/internal/modules/sales/infrastructure"
 	supplierInfra "github.com/divinecoid/one-backend/internal/modules/supplier/infrastructure"
+	"github.com/divinecoid/one-backend/internal/shared/actor"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/gofiber/fiber/v2"
@@ -85,7 +86,11 @@ func actorFromRequest(c *fiber.Ctx, comments string) application.ApprovalActionD
 	claims := middleware.CurrentUser(c)
 	dto := application.ApprovalActionDTO{Comments: comments}
 	if claims != nil {
-		dto.ActorName = claims.Email
+		if name := actor.DisplayNameFrom(c.UserContext()); name != "" {
+			dto.ActorName = name
+		} else {
+			dto.ActorName = claims.Email
+		}
 		dto.ActorRole = claims.Role
 	}
 	return dto

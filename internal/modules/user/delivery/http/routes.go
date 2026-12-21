@@ -19,5 +19,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string) {
 	users.Put("/:id", h.Update)
 	users.Put("/:id/role", h.AssignRole)
 	users.Put("/:id/roles", h.AssignRole)
+	users.Post("/:id/signature", h.UploadSignature)
+	users.Delete("/:id/signature", h.DeleteSignature)
 	users.Delete("/:id", h.Delete)
 }

@@ -92,6 +92,9 @@ type PurchaseOrder struct {
 	// CreatedByEmail is the login email of whoever raised the order; used to stop
 	// them approving it themselves.
 	CreatedByEmail string              `gorm:"type:varchar(255);index" json:"createdByEmail,omitempty"`
+	ApprovedByID   *uuid.UUID          `gorm:"type:uuid;index" json:"approvedById,omitempty"`
+	ApprovedByName string              `gorm:"type:varchar(150)" json:"approvedByName,omitempty"`
+	ApprovedAt     *time.Time          `json:"approvedAt,omitempty"`
 	Currency       string              `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
 	BaseAmount     float64             `gorm:"type:decimal(15,2);not null;default:0" json:"baseAmount"`
 	Lines          []PurchaseOrderLine `gorm:"foreignKey:PurchaseOrderID" json:"lines,omitempty"`

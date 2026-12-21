@@ -145,6 +145,8 @@ type Quotation struct {
 	ParentQuotationNumber string     `gorm:"type:varchar(50)" json:"parentQuotationNumber,omitempty"`
 	RevisionNumber        int        `gorm:"default:0" json:"revisionNumber"`
 	IsSuperseded          bool       `gorm:"default:false;index" json:"isSuperseded"`
+	CreatedByID           *uuid.UUID `gorm:"type:uuid;index" json:"createdById,omitempty"`
+	CreatedByName         string     `gorm:"type:varchar(150)" json:"createdByName,omitempty"`
 }
 
 func (Quotation) TableName() string {
@@ -231,6 +233,9 @@ type Invoice struct {
 	BaseTotal      float64 `gorm:"type:decimal(18,2);default:0" json:"baseTotal"`
 	Status          string     `gorm:"type:varchar(50);default:'draft'" json:"status"`
 	CreatedByEmail  string     `gorm:"type:varchar(150)" json:"createdByEmail,omitempty"`
+	ApprovedByID    *uuid.UUID `gorm:"type:uuid;index" json:"approvedById,omitempty"`
+	ApprovedByName  string     `gorm:"type:varchar(150)" json:"approvedByName,omitempty"`
+	ApprovedAt      *time.Time `json:"approvedAt,omitempty"`
 	RejectionReason string     `gorm:"type:text" json:"rejectionReason,omitempty"`
 	// SalesOrderID optionally links this invoice back to the Sales Order it
 	// was billed against. Nil for invoices that predate this field or that

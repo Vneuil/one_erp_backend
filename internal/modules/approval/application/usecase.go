@@ -423,11 +423,18 @@ func (uc *approvalUseCase) ApproveStep(ctx context.Context, requestID uuid.UUID,
 
 	now := time.Now()
 	step.Status = domain.StatusApproved
+	if uid := actor.UserIDFrom(ctx); uid != uuid.Nil {
+		step.ActedByID = &uid
+	}
 	step.ActedByName = dto.ActorName
 	step.ActedAt = &now
 	step.Comments = dto.Comments
 	if err := uc.repo.UpdateStep(ctx, step); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update approval step")
+	}
+
+	if dto.ActorName != "" && actor.NameFrom(ctx) == "" {
+		ctx = actor.WithName(ctx, dto.ActorName)
 	}
 
 	maxLevel := 0
@@ -451,7 +458,7 @@ func (uc *approvalUseCase) ApproveStep(ctx context.Context, requestID uuid.UUID,
 			stepDTO := StepResponseDTO{
 				ID: step.ID, LevelOrder: step.LevelOrder, ApproverRoleID: step.ApproverRoleID,
 				ApproverRole: step.ApproverRole, StepName: step.StepName, Status: step.Status,
-				ActedByName: step.ActedByName, ActedAt: step.ActedAt, Comments: step.Comments,
+				ActedByID: step.ActedByID, ActedByName: step.ActedByName, ActedAt: step.ActedAt, Comments: step.Comments,
 			}
 			if err := stepCb.OnStepApproved(ctx, req.DocumentID, stepDTO); err != nil {
 				return nil, apperrors.NewInternal(err, "Approval step approved but failed to update step progress on the underlying document")
@@ -494,11 +501,18 @@ func (uc *approvalUseCase) RejectStep(ctx context.Context, requestID uuid.UUID, 
 
 	now := time.Now()
 	step.Status = domain.StatusRejected
+	if uid := actor.UserIDFrom(ctx); uid != uuid.Nil {
+		step.ActedByID = &uid
+	}
 	step.ActedByName = dto.ActorName
 	step.ActedAt = &now
 	step.Comments = dto.Comments
 	if err := uc.repo.UpdateStep(ctx, step); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update approval step")
+	}
+
+	if dto.ActorName != "" && actor.NameFrom(ctx) == "" {
+		ctx = actor.WithName(ctx, dto.ActorName)
 	}
 
 	req.Status = domain.StatusRejected

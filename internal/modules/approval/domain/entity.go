@@ -87,6 +87,7 @@ type ApprovalStep struct {
 	ApproverRole   string     `gorm:"type:varchar(100);not null" json:"approverRole"`
 	StepName       string     `gorm:"type:varchar(150)" json:"stepName,omitempty"`
 	Status         string     `gorm:"type:varchar(20);default:'pending'" json:"status"`
+	ActedByID      *uuid.UUID `gorm:"type:uuid;index" json:"actedById,omitempty"`
 	ActedByName    string     `gorm:"type:varchar(150)" json:"actedByName,omitempty"`
 	ActedAt        *time.Time `json:"actedAt,omitempty"`
 	Comments       string     `gorm:"type:varchar(255)" json:"comments,omitempty"`

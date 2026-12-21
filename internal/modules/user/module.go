@@ -3,6 +3,7 @@ package user
 import (
 	"log/slog"
 
+	"github.com/divinecoid/one-backend/internal/foundation/storage"
 	"github.com/divinecoid/one-backend/internal/modules/user/application"
 	"github.com/divinecoid/one-backend/internal/modules/user/delivery/http"
 	"github.com/divinecoid/one-backend/internal/modules/user/domain"
@@ -86,5 +87,12 @@ func NewModule(db *gorm.DB, router fiber.Router, jwtSecret string) *Module {
 func (m *Module) SetEmployeeSyncer(s application.EmployeeSyncer) {
 	if m != nil && m.Handler != nil {
 		m.Handler.SetEmployeeSyncer(s)
+	}
+}
+
+// SetStorage attaches the object storage backend used for per-user signatures.
+func (m *Module) SetStorage(store storage.Storage) {
+	if m != nil && m.Handler != nil {
+		m.Handler.SetStorage(store)
 	}
 }

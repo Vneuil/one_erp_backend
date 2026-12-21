@@ -1,18 +1,25 @@
 package http
 
 import (
+	"fmt"
+
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
+	"github.com/divinecoid/one-backend/internal/foundation/storage"
 	"github.com/divinecoid/one-backend/internal/modules/user/application"
+	"github.com/divinecoid/one-backend/internal/shared/attachment"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 )
 
+const maxUserSignatureBytes = 5 << 20 // 5 MB
+
 type Handler struct {
 	uc     application.UserUseCase
 	syncer application.EmployeeSyncer
+	store  storage.Storage
 }
 
 func NewHandler(uc application.UserUseCase) *Handler {
@@ -21,6 +28,10 @@ func NewHandler(uc application.UserUseCase) *Handler {
 
 func (h *Handler) SetEmployeeSyncer(s application.EmployeeSyncer) {
 	h.syncer = s
+}
+
+func (h *Handler) SetStorage(store storage.Storage) {
+	h.store = store
 }
 
 func resolveCompanyID(c *fiber.Ctx, userCompanyID *uuid.UUID) *uuid.UUID {
@@ -177,4 +188,59 @@ func (h *Handler) Delete(c *fiber.Ctx) error {
 	}
 
 	return response.OK(c, "User deleted successfully", nil)
+}
+
+func (h *Handler) UploadSignature(c *fiber.Ctx) error {
+	if h.store == nil || !h.store.Enabled() {
+		return apperrors.NewServiceUnavailable("Penyimpanan berkas belum dikonfigurasi. Silakan hubungi administrator.")
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid user ID format")
+	}
+	oldKey, err := h.uc.GetSignatureKey(c.UserContext(), id)
+	if err != nil {
+		return err
+	}
+	fh, err := c.FormFile("file")
+	if err != nil || fh == nil {
+		return apperrors.NewBadRequest("File wajib diunggah pada field 'file'")
+	}
+	content, err := attachment.ReadImageUpload(fh, maxUserSignatureBytes)
+	if err != nil {
+		return err
+	}
+	prefix := fmt.Sprintf("user-assets/%s/signature", id.String())
+	saved, err := attachment.Save(c.UserContext(), h.store, prefix, fh.Filename, content)
+	if err != nil {
+		return err
+	}
+	updated, err := h.uc.SetSignatureKey(c.UserContext(), id, saved.Key)
+	if err != nil {
+		attachment.Discard(c.UserContext(), h.store, saved.Key)
+		return err
+	}
+	if oldKey != "" && oldKey != saved.Key {
+		attachment.Discard(c.UserContext(), h.store, oldKey)
+	}
+	return response.OK(c, "Signature uploaded successfully", updated)
+}
+
+func (h *Handler) DeleteSignature(c *fiber.Ctx) error {
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid user ID format")
+	}
+	oldKey, err := h.uc.GetSignatureKey(c.UserContext(), id)
+	if err != nil {
+		return err
+	}
+	updated, err := h.uc.SetSignatureKey(c.UserContext(), id, "")
+	if err != nil {
+		return err
+	}
+	if oldKey != "" {
+		attachment.Discard(c.UserContext(), h.store, oldKey)
+	}
+	return response.OK(c, "Signature removed successfully", updated)
 }

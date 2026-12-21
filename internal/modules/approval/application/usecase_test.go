@@ -541,7 +541,8 @@ func TestDynamicRegistryNonNominalRoleIDAndSoD(t *testing.T) {
 	}
 
 	// Different user whose role was renamed still matches via ApproverRoleID
-	qcCtx := actor.WithRoleID(actor.WithEmail(actor.WithRoles(context.Background(), []string{"QC Staff Renamed"}), "qc@example.com"), roleID)
+	qcUserID := uuid.New()
+	qcCtx := actor.WithUserID(actor.WithRoleID(actor.WithEmail(actor.WithRoles(context.Background(), []string{"QC Staff Renamed"}), "qc@example.com"), roleID), qcUserID)
 	approved, err := uc.ApproveStep(qcCtx, submitRes.Request.ID, ActOnStepDTO{
 		ActorName: "Siti QC",
 		ActorRole: "staff",
@@ -553,8 +554,11 @@ func TestDynamicRegistryNonNominalRoleIDAndSoD(t *testing.T) {
 	if approved.Status != domain.StatusApproved {
 		t.Fatalf("expected approved status, got %s", approved.Status)
 	}
-	if len(cb.stepCalls) != 1 || cb.approvedBy != "Siti QC" || cb.approvedNote != "Sesuai standar" {
-		t.Fatalf("expected rich callbacks invoked, got stepCalls=%d approvedBy=%q note=%q", len(cb.stepCalls), cb.approvedBy, cb.approvedNote)
+	if approved.Steps[0].ActedByID == nil || *approved.Steps[0].ActedByID != qcUserID {
+		t.Fatalf("expected step ActedByID=%s, got %v", qcUserID, approved.Steps[0].ActedByID)
+	}
+	if len(cb.stepCalls) != 1 || cb.stepCalls[0].ActedByID == nil || *cb.stepCalls[0].ActedByID != qcUserID || cb.approvedBy != "Siti QC" || cb.approvedNote != "Sesuai standar" {
+		t.Fatalf("expected rich callbacks invoked with ActedByID, got stepCalls=%d approvedBy=%q note=%q", len(cb.stepCalls), cb.approvedBy, cb.approvedNote)
 	}
 }
 

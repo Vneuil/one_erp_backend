@@ -5,7 +5,10 @@ package attachment
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"log/slog"
+	"mime/multipart"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -109,4 +112,35 @@ func Discard(ctx context.Context, store storage.Storage, key string) {
 	if err := store.Delete(ctx, key); err != nil {
 		slog.Warn("attachment: failed to delete stored file", "key", key, "error", err)
 	}
+}
+
+// ReadImageUpload validates and reads an uploaded PNG/JPG image up to maxBytes.
+func ReadImageUpload(fh *multipart.FileHeader, maxBytes int64) ([]byte, error) {
+	if fh == nil {
+		return nil, apperrors.NewBadRequest("File wajib diunggah pada field 'file'")
+	}
+	maxMB := maxBytes / (1 << 20)
+	if maxMB < 1 {
+		maxMB = 1
+	}
+	if fh.Size > maxBytes {
+		return nil, apperrors.NewBadRequest(fmt.Sprintf("Ukuran gambar maksimal %d MB", maxMB))
+	}
+	ext := strings.ToLower(filepath.Ext(fh.Filename))
+	if ext != ".png" && ext != ".jpg" && ext != ".jpeg" {
+		return nil, apperrors.NewBadRequest("Format gambar harus PNG atau JPG/JPEG")
+	}
+	f, err := fh.Open()
+	if err != nil {
+		return nil, apperrors.NewBadRequest("Gagal membaca file yang diunggah")
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, apperrors.NewBadRequest("Gagal membaca file yang diunggah")
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, apperrors.NewBadRequest(fmt.Sprintf("Ukuran gambar maksimal %d MB", maxMB))
+	}
+	return data, nil
 }

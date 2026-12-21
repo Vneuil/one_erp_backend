@@ -18,6 +18,8 @@ type UserUseCase interface {
 	List(ctx context.Context, query types.PaginationQuery, companyID *uuid.UUID) ([]UserResponseDTO, types.PaginationMeta, error)
 	Update(ctx context.Context, id uuid.UUID, dto UpdateUserDTO) (*UserResponseDTO, error)
 	AssignRole(ctx context.Context, id uuid.UUID, dto AssignRoleDTO) (*UserResponseDTO, error)
+	SetSignatureKey(ctx context.Context, id uuid.UUID, key string) (*UserResponseDTO, error)
+	GetSignatureKey(ctx context.Context, id uuid.UUID) (string, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 }
 
@@ -228,6 +230,39 @@ func (uc *userUseCase) AssignRole(ctx context.Context, id uuid.UUID, dto AssignR
 	res := ToUserResponse(user)
 	res.RoleIDs = roleIDs
 	return &res, nil
+}
+
+func (uc *userUseCase) SetSignatureKey(ctx context.Context, id uuid.UUID, key string) (*UserResponseDTO, error) {
+	user, err := uc.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to retrieve user")
+	}
+	if user == nil {
+		return nil, apperrors.NewNotFound("User not found")
+	}
+	user.SignatureKey = strings.TrimSpace(key)
+	if err := uc.repo.Update(ctx, user); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update user signature")
+	}
+	roleIDs, _ := uc.repo.GetRoleIDsByUserID(ctx, user.ID)
+	res := ToUserResponse(user)
+	res.RoleIDs = roleIDs
+	if len(roleIDs) > 0 {
+		primary := roleIDs[0]
+		res.RoleID = &primary
+	}
+	return &res, nil
+}
+
+func (uc *userUseCase) GetSignatureKey(ctx context.Context, id uuid.UUID) (string, error) {
+	user, err := uc.repo.GetByID(ctx, id)
+	if err != nil {
+		return "", apperrors.NewInternal(err, "Failed to retrieve user")
+	}
+	if user == nil {
+		return "", apperrors.NewNotFound("User not found")
+	}
+	return user.SignatureKey, nil
 }
 
 func (uc *userUseCase) Delete(ctx context.Context, id uuid.UUID) error {

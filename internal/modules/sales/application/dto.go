@@ -240,6 +240,8 @@ type QuotationResponseDTO struct {
 	ParentQuotationNumber string                 `json:"parentQuotationNumber,omitempty"`
 	RevisionNumber        int                    `json:"revisionNumber"`
 	IsSuperseded          bool                   `json:"isSuperseded"`
+	CreatedByID           *uuid.UUID             `json:"createdById,omitempty"`
+	CreatedByName         string                 `json:"createdByName,omitempty"`
 	CreatedAt             time.Time              `json:"createdAt"`
 }
 
@@ -441,6 +443,8 @@ func ToQuotationResponse(q *domain.Quotation) *QuotationResponseDTO {
 		ParentQuotationNumber: q.ParentQuotationNumber,
 		RevisionNumber:        q.RevisionNumber,
 		IsSuperseded:          q.IsSuperseded,
+		CreatedByID:           q.CreatedByID,
+		CreatedByName:         q.CreatedByName,
 		CreatedAt:             q.CreatedAt,
 	}
 }
@@ -550,6 +554,9 @@ type InvoiceResponseDTO struct {
 	Outstanding       float64    `json:"outstanding"`
 	Status            string     `json:"status"`
 	CreatedByEmail    string     `json:"createdByEmail,omitempty"`
+	ApprovedByID      *uuid.UUID `json:"approvedById,omitempty"`
+	ApprovedByName    string     `json:"approvedByName,omitempty"`
+	ApprovedAt        *time.Time `json:"approvedAt,omitempty"`
 	RejectionReason   string     `json:"rejectionReason,omitempty"`
 	SalesOrderID      *uuid.UUID `json:"salesOrderId,omitempty"`
 	BankAccountID     *uuid.UUID `json:"bankAccountId,omitempty"`
@@ -582,7 +589,9 @@ func ToInvoiceResponse(inv *domain.Invoice) *InvoiceResponseDTO {
 		Subtotal: inv.Subtotal, DiscountAmount: inv.DiscountAmount, AdditionalCost: inv.AdditionalCost, RoundingAmount: inv.RoundingAmount,
 		TaxBase: inv.TaxBase, DPPOtherValue: inv.DPPOtherValue, VATRate: inv.VATRate, VATOtherValueBase: inv.VATOtherValueBase, VATAmount: inv.VATAmount,
 		PaidAmount: inv.PaidAmount, CreditedAmount: inv.CreditedAmount, Outstanding: inv.TotalAmount - inv.CreditedAmount - inv.PaidAmount,
-		Status: inv.Status, CreatedByEmail: inv.CreatedByEmail, RejectionReason: inv.RejectionReason,
+		Status: inv.Status, CreatedByEmail: inv.CreatedByEmail,
+		ApprovedByID: inv.ApprovedByID, ApprovedByName: inv.ApprovedByName, ApprovedAt: inv.ApprovedAt,
+		RejectionReason: inv.RejectionReason,
 		SalesOrderID: inv.SalesOrderID, BankAccountID: inv.BankAccountID, ShippingCourier: inv.ShippingCourier, Notes: inv.Notes, CreatedAt: inv.CreatedAt,
 	}
 }

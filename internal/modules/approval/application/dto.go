@@ -73,6 +73,7 @@ type StepResponseDTO struct {
 	ApproverRole   string     `json:"approverRole"`
 	StepName       string     `json:"stepName,omitempty"`
 	Status         string     `json:"status"`
+	ActedByID      *uuid.UUID `json:"actedById,omitempty"`
 	ActedByName    string     `json:"actedByName,omitempty"`
 	ActedAt        *time.Time `json:"actedAt,omitempty"`
 	Comments       string     `json:"comments,omitempty"`
@@ -100,7 +101,7 @@ func ToRequestResponse(r *domain.ApprovalRequest) RequestResponseDTO {
 		steps[i] = StepResponseDTO{
 			ID: s.ID, LevelOrder: s.LevelOrder, ApproverRoleID: s.ApproverRoleID,
 			ApproverRole: s.ApproverRole, StepName: s.StepName, Status: s.Status,
-			ActedByName: s.ActedByName, ActedAt: s.ActedAt, Comments: s.Comments,
+			ActedByID: s.ActedByID, ActedByName: s.ActedByName, ActedAt: s.ActedAt, Comments: s.Comments,
 		}
 	}
 	return RequestResponseDTO{

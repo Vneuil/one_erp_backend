@@ -48,8 +48,17 @@ func (r *stubUserRepo) GetByEmail(_ context.Context, email string) (*userDomain.
 	return nil, nil
 }
 
-func (r *stubUserRepo) List(_ context.Context, _ types.PaginationQuery, _ *uuid.UUID) ([]userDomain.User, int64, error) {
-	return nil, 0, nil
+func (r *stubUserRepo) List(_ context.Context, _ types.PaginationQuery, companyID *uuid.UUID) ([]userDomain.User, int64, error) {
+	out := make([]userDomain.User, 0, len(r.users))
+	for _, u := range r.users {
+		if companyID != nil && *companyID != uuid.Nil {
+			if u.CompanyID == nil || *u.CompanyID != *companyID {
+				continue
+			}
+		}
+		out = append(out, *u)
+	}
+	return out, int64(len(out)), nil
 }
 
 func (r *stubUserRepo) Update(_ context.Context, u *userDomain.User) error {

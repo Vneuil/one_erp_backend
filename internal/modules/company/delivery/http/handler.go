@@ -3,7 +3,6 @@ package http
 import (
 	"context"
 	"fmt"
-	"io"
 	"mime/multipart"
 	"path/filepath"
 	"strings"
@@ -71,26 +70,7 @@ func (h *Handler) requireCompanyAdmin(c *fiber.Ctx) error {
 }
 
 func readCompanyImageUpload(fh *multipart.FileHeader) ([]byte, error) {
-	if fh.Size > maxCompanyAssetBytes {
-		return nil, apperrors.NewBadRequest("Ukuran gambar maksimal 5 MB")
-	}
-	ext := strings.ToLower(filepath.Ext(fh.Filename))
-	if ext != ".png" && ext != ".jpg" && ext != ".jpeg" {
-		return nil, apperrors.NewBadRequest("Format gambar harus PNG atau JPG/JPEG")
-	}
-	f, err := fh.Open()
-	if err != nil {
-		return nil, apperrors.NewBadRequest("Gagal membaca file yang diunggah")
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxCompanyAssetBytes+1))
-	if err != nil {
-		return nil, apperrors.NewBadRequest("Gagal membaca file yang diunggah")
-	}
-	if len(data) > maxCompanyAssetBytes {
-		return nil, apperrors.NewBadRequest("Ukuran gambar maksimal 5 MB")
-	}
-	return data, nil
+	return attachment.ReadImageUpload(fh, maxCompanyAssetBytes)
 }
 
 func (h *Handler) Create(c *fiber.Ctx) error {

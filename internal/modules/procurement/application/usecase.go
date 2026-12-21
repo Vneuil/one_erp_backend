@@ -1050,6 +1050,7 @@ func (uc *procurementUseCase) ApprovePurchaseOrder(ctx context.Context, id uuid.
 		return nil, apperrors.NewConflict("Only submitted or pending purchase orders can be approved")
 	}
 	po.Status = "approved"
+	stampPOApproval(ctx, po, dto.ActorName)
 	if err := uc.repo.UpdatePurchaseOrder(ctx, po); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to approve purchase order")
 	}
@@ -1122,6 +1123,21 @@ func (uc *procurementUseCase) RejectPurchaseOrder(ctx context.Context, id uuid.U
 // callback) or from the generic Approval Center's ApproveStep call on the
 // same request. The pending_approval guard makes it idempotent if it were
 // ever invoked more than once for the same request.
+func stampPOApproval(ctx context.Context, po *domain.PurchaseOrder, fallbackName string) {
+	now := time.Now()
+	po.ApprovedAt = &now
+	if uid := actor.UserIDFrom(ctx); uid != uuid.Nil {
+		po.ApprovedByID = &uid
+	}
+	name := actor.DisplayNameFrom(ctx)
+	if name == "" {
+		name = strings.TrimSpace(fallbackName)
+	}
+	if name != "" {
+		po.ApprovedByName = name
+	}
+}
+
 func (uc *procurementUseCase) FinalizePurchaseOrderApproved(ctx context.Context, id uuid.UUID) error {
 	po, err := uc.repo.GetPurchaseOrderByID(ctx, id)
 	if err != nil {
@@ -1134,6 +1150,7 @@ func (uc *procurementUseCase) FinalizePurchaseOrderApproved(ctx context.Context,
 		return nil
 	}
 	po.Status = "approved"
+	stampPOApproval(ctx, po, "")
 	if err := uc.repo.UpdatePurchaseOrder(ctx, po); err != nil {
 		return apperrors.NewInternal(err, "Failed to approve purchase order")
 	}

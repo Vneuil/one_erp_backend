@@ -201,6 +201,9 @@ type PurchaseOrderResponseDTO struct {
 	AdditionalCost    float64                        `json:"additionalCost"`
 	QualityNotes      string                         `json:"qualityNotes,omitempty"`
 	CreatedByEmail    string                         `json:"createdByEmail,omitempty"`
+	ApprovedByID      *uuid.UUID                     `json:"approvedById,omitempty"`
+	ApprovedByName    string                         `json:"approvedByName,omitempty"`
+	ApprovedAt        *time.Time                     `json:"approvedAt,omitempty"`
 	Currency          string                         `json:"currency"`
 	BaseAmount        float64                        `json:"baseAmount"`
 	Lines             []PurchaseOrderLineResponseDTO `json:"lines,omitempty"`
@@ -225,6 +228,7 @@ func ToPurchaseOrderResponse(po *domain.PurchaseOrder) *PurchaseOrderResponseDTO
 		OrderDate: po.OrderDate, ExpectedDate: po.ExpectedDate, Status: po.Status, TotalAmount: po.TotalAmount,
 		PaymentTermID: po.PaymentTermID, PaymentTerm: po.PaymentTerm, TaxRateID: po.TaxRateID, VATRate: po.VATRate, VATAmount: po.VATAmount,
 		Currency: po.Currency, BaseAmount: po.BaseAmount, CreatedByEmail: po.CreatedByEmail,
+		ApprovedByID: po.ApprovedByID, ApprovedByName: po.ApprovedByName, ApprovedAt: po.ApprovedAt,
 		FreightScheme: po.FreightScheme, FreightCost: po.FreightCost, AdditionalCost: po.AdditionalCost, QualityNotes: po.QualityNotes,
 		Lines: lines, CreatedAt: po.CreatedAt,
 	}

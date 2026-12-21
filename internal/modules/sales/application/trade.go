@@ -601,6 +601,13 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 		return nil, apperrors.NewInternal(err, "Failed to number the invoice")
 	}
 
+	if uid := actor.UserIDFrom(ctx); uid != uuid.Nil {
+		t.CreatedByID = &uid
+	}
+	if name := actor.DisplayNameFrom(ctx); name != "" {
+		t.CreatedByName = name
+	}
+
 	if err := uc.repo.Create(ctx, t); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to create invoice")
 	}
@@ -848,6 +855,12 @@ func (uc *tradeInvoiceUseCase) Issue(ctx context.Context, id uuid.UUID) (*domain
 	}
 	now := time.Now()
 	t.Status, t.IssuedAt, t.IssuedBy = domain.TradeStatusIssued, &now, actor.EmailFrom(ctx)
+	if uid := actor.UserIDFrom(ctx); uid != uuid.Nil {
+		t.IssuedByID = &uid
+	}
+	if name := actor.DisplayNameFrom(ctx); name != "" {
+		t.IssuedByName = name
+	}
 	if err := uc.repo.Update(ctx, t); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to issue invoice")
 	}

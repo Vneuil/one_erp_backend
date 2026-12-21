@@ -54,6 +54,13 @@ type CompanyMembershipDTO struct {
 	Role string    `json:"role"`
 }
 
+type CompanySignerDTO struct {
+	ID           uuid.UUID `json:"id"`
+	Name         string    `json:"name"`
+	Email        string    `json:"email"`
+	HasSignature bool      `json:"hasSignature"`
+}
+
 type SwitchCompanyDTO struct {
 	CompanyID uuid.UUID `json:"companyId"`
 }

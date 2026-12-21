@@ -75,3 +75,9 @@ func (r *companyMembershipRepository) ListByUser(ctx context.Context, userID uui
 	err := r.db.WithContext(ctx).Where("user_id = ?", userID).Order("created_at asc").Find(&memberships).Error
 	return memberships, err
 }
+
+func (r *companyMembershipRepository) ListByCompany(ctx context.Context, companyID uuid.UUID) ([]domain.CompanyMembership, error) {
+	var memberships []domain.CompanyMembership
+	err := r.db.WithContext(ctx).Where("company_id = ?", companyID).Order("created_at asc").Find(&memberships).Error
+	return memberships, err
+}

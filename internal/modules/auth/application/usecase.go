@@ -19,6 +19,7 @@ import (
 	userApp "github.com/divinecoid/one-backend/internal/modules/user/application"
 	userDomain "github.com/divinecoid/one-backend/internal/modules/user/domain"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/divinecoid/one-backend/internal/shared/utils"
 	"github.com/google/uuid"
 )
@@ -35,6 +36,13 @@ type AuthUseCase interface {
 	ForgotPassword(ctx context.Context, dto ForgotPasswordDTO) error
 	ResetPassword(ctx context.Context, dto ResetPasswordDTO) error
 	UpdateThemePreferences(ctx context.Context, userID uuid.UUID, dto UpdateThemePreferencesDTO) (*UpdateThemePreferencesDTO, error)
+	SetSignatureKey(ctx context.Context, userID uuid.UUID, key string) (*userApp.UserResponseDTO, error)
+	GetSignatureKeyForViewer(ctx context.Context, viewerUserID uuid.UUID, viewerCompanyID *uuid.UUID, viewerIsConsultant bool, targetUserID uuid.UUID) (string, error)
+	ListCompanySigners(ctx context.Context, companyID uuid.UUID) ([]CompanySignerDTO, error)
+}
+
+type companyMembershipLister interface {
+	ListByCompany(ctx context.Context, companyID uuid.UUID) ([]tenantDomain.CompanyMembership, error)
 }
 
 type authUseCase struct {
@@ -578,6 +586,97 @@ func (uc *authUseCase) ForgotPassword(ctx context.Context, dto ForgotPasswordDTO
 	}
 
 	return nil
+}
+
+func (uc *authUseCase) SetSignatureKey(ctx context.Context, userID uuid.UUID, key string) (*userApp.UserResponseDTO, error) {
+	user, err := uc.userRepo.GetByID(ctx, userID)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to retrieve user")
+	}
+	if user == nil {
+		return nil, apperrors.NewNotFound("User not found")
+	}
+	user.SignatureKey = strings.TrimSpace(key)
+	if err := uc.userRepo.Update(ctx, user); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update signature")
+	}
+	dto := uc.enrichUserDTO(ctx, user)
+	return &dto, nil
+}
+
+func (uc *authUseCase) GetSignatureKeyForViewer(ctx context.Context, viewerUserID uuid.UUID, viewerCompanyID *uuid.UUID, viewerIsConsultant bool, targetUserID uuid.UUID) (string, error) {
+	target, err := uc.userRepo.GetByID(ctx, targetUserID)
+	if err != nil {
+		return "", apperrors.NewInternal(err, "Failed to retrieve user")
+	}
+	if target == nil {
+		return "", apperrors.NewNotFound("User not found")
+	}
+	allowed := viewerUserID == targetUserID || viewerIsConsultant
+	if !allowed && viewerCompanyID != nil && *viewerCompanyID != uuid.Nil {
+		if target.CompanyID != nil && *target.CompanyID == *viewerCompanyID {
+			allowed = true
+		} else if uc.membershipRepo != nil {
+			m, err := uc.membershipRepo.GetByUserAndCompany(ctx, targetUserID, *viewerCompanyID)
+			if err != nil {
+				return "", apperrors.NewInternal(err, "Failed to verify user membership")
+			}
+			if m != nil {
+				allowed = true
+			}
+		}
+	}
+	if !allowed {
+		return "", apperrors.NewForbidden("Anda tidak memiliki akses ke tanda tangan pengguna ini")
+	}
+	return target.SignatureKey, nil
+}
+
+func (uc *authUseCase) ListCompanySigners(ctx context.Context, companyID uuid.UUID) ([]CompanySignerDTO, error) {
+	if companyID == uuid.Nil {
+		return []CompanySignerDTO{}, nil
+	}
+	seen := make(map[uuid.UUID]bool)
+	out := make([]CompanySignerDTO, 0)
+	addUser := func(u *userDomain.User) {
+		if u == nil || !u.IsActive || seen[u.ID] {
+			return
+		}
+		seen[u.ID] = true
+		out = append(out, CompanySignerDTO{
+			ID:           u.ID,
+			Name:         u.Name,
+			Email:        u.Email,
+			HasSignature: strings.TrimSpace(u.SignatureKey) != "",
+		})
+	}
+
+	users, _, err := uc.userRepo.List(ctx, types.PaginationQuery{Page: 1, PerPage: 1000}, &companyID)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to list company users")
+	}
+	for i := range users {
+		addUser(&users[i])
+	}
+
+	if lister, ok := uc.membershipRepo.(companyMembershipLister); ok && uc.membershipRepo != nil {
+		memberships, err := lister.ListByCompany(ctx, companyID)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to list company memberships")
+		}
+		for _, m := range memberships {
+			if seen[m.UserID] {
+				continue
+			}
+			u, err := uc.userRepo.GetByID(ctx, m.UserID)
+			if err != nil {
+				continue
+			}
+			addUser(u)
+		}
+	}
+
+	return out, nil
 }
 
 // ResetPassword redeems a single-use reset token. Every failure path

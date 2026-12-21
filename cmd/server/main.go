@@ -248,6 +248,7 @@ func main() {
 	platform.NewModule(db, server.V1)
 	checkout.NewModule(db, server.V1, cfg.Xendit)
 	userMod := user.NewModule(db, server.V1, cfg.JWT.Secret)
+	userMod.SetStorage(objectStore)
 	userMod.SetEmployeeSyncer(hrm.NewUserEmployeeSyncer(db, tenantManager))
 	rbacMod := rbac.NewModule(db, server.V1, cfg.JWT.Secret)
 
@@ -255,7 +256,8 @@ func main() {
 
 	notifier := notify.New(cfg.Email, cfg.WhatsApp)
 
-	auth.NewModule(db, userMod.Repo, companyMod.Repo, tenantMod.MembershipRepo, rbacMod.Repo, notifier, cfg.Frontend.BaseURL, server.V1, cfg.JWT.Secret, cfg.JWT.ExpiresIn)
+	authMod := auth.NewModule(db, userMod.Repo, companyMod.Repo, tenantMod.MembershipRepo, rbacMod.Repo, notifier, cfg.Frontend.BaseURL, server.V1, cfg.JWT.Secret, cfg.JWT.ExpiresIn)
+	authMod.SetStorage(objectStore)
 
 	// Internal, service-to-service endpoints for the standalone abc-backend
 	// (Associate Business Consultant program) to provision real companies
