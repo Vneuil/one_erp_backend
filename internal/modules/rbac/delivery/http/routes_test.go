@@ -47,6 +47,9 @@ func (stubRBACUseCase) SetPermissions(_ context.Context, _ uuid.UUID, _ applicat
 func (stubRBACUseCase) GetUserEffectivePermissions(_ context.Context, _ uuid.UUID, _ string) (*application.MyPermissionsResponseDTO, error) {
 	return &application.MyPermissionsResponseDTO{IsFullAccess: true}, nil
 }
+func (stubRBACUseCase) GetCompanyMenuAccess(_ context.Context, _ uuid.UUID) (*application.CompanyMenuAccessResponseDTO, error) {
+	return &application.CompanyMenuAccessResponseDTO{Users: []application.UserMenuAccessDTO{}}, nil
+}
 func (stubRBACUseCase) AvailableModules() []string { return nil }
 
 func TestRoleMutationDynamicRBACAuthorization(t *testing.T) {
@@ -126,6 +129,49 @@ func TestRoleMutationDynamicRBACAuthorization(t *testing.T) {
 	for _, tc := range cases {
 		if got := doReq(tc.method, tc.path, tc.jwtRole, tc.userID); got != tc.want {
 			t.Errorf("%s: got status %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestGetMenuAccessRouteAuth(t *testing.T) {
+	secret := "test-secret-key"
+	app := fiber.New(fiber.Config{
+		ErrorHandler: func(c *fiber.Ctx, err error) error {
+			if ae, ok := err.(*apperrors.AppError); ok {
+				return c.Status(ae.StatusCode).JSON(fiber.Map{"error": ae.Message})
+			}
+			return c.SendStatus(fiber.StatusInternalServerError)
+		},
+	})
+	v1 := app.Group("/api/v1")
+	handler := NewHandler(stubRBACUseCase{})
+	handler.RegisterRoutes(v1, secret, nil)
+
+	// Without JWT -> 401
+	reqNoAuth := httptest.NewRequest(http.MethodGet, "/api/v1/rbac/menu-access", nil)
+	respNoAuth, err := app.Test(reqNoAuth, 3000)
+	if err != nil {
+		t.Fatalf("app.Test error: %v", err)
+	}
+	if respNoAuth.StatusCode != http.StatusUnauthorized {
+		t.Errorf("unauthenticated menu-access: got %d, want %d", respNoAuth.StatusCode, http.StatusUnauthorized)
+	}
+
+	// Authenticated staff, manager, admin -> 200
+	companyID := uuid.New()
+	for _, role := range []string{"staff", "manager", "admin"} {
+		tok, err := utils.GenerateJWT(uuid.New(), &companyID, "u@example.com", role, secret, time.Hour)
+		if err != nil {
+			t.Fatalf("failed to mint jwt: %v", err)
+		}
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/rbac/menu-access", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		resp, err := app.Test(req, 3000)
+		if err != nil {
+			t.Fatalf("app.Test error: %v", err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("role %s menu-access: got %d, want %d", role, resp.StatusCode, http.StatusOK)
 		}
 	}
 }

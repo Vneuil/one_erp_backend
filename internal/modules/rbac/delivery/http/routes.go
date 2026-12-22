@@ -75,6 +75,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, resolve 
 	protected := middleware.Protected(jwtSecret)
 
 	router.Get("/rbac/my-permissions", protected, h.GetMyPermissions)
+	router.Get("/rbac/menu-access", protected, h.GetMenuAccess)
 	router.Get("/rbac/modules", protected, h.ListModules)
 
 	roles := router.Group("/rbac/roles", protected)

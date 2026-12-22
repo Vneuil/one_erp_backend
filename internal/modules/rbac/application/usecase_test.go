@@ -11,14 +11,17 @@ import (
 )
 
 type stubRBACRepo struct {
-	roles map[uuid.UUID]*domain.Role
-	perms map[uuid.UUID][]domain.Permission
+	roles     map[uuid.UUID]*domain.Role
+	perms     map[uuid.UUID][]domain.Permission
+	users     []domain.CompanyUserAccessRow
+	userRoles map[uuid.UUID][]uuid.UUID
 }
 
 func newStubRBACRepo() *stubRBACRepo {
 	return &stubRBACRepo{
-		roles: make(map[uuid.UUID]*domain.Role),
-		perms: make(map[uuid.UUID][]domain.Permission),
+		roles:     make(map[uuid.UUID]*domain.Role),
+		perms:     make(map[uuid.UUID][]domain.Permission),
+		userRoles: make(map[uuid.UUID][]uuid.UUID),
 	}
 }
 
@@ -111,6 +114,20 @@ func (r *stubRBACRepo) ListPermissionsByRoleIDs(_ context.Context, roleIDs []uui
 
 func (r *stubRBACRepo) ListUserRoleIDs(_ context.Context, _ uuid.UUID) ([]uuid.UUID, error) {
 	return []uuid.UUID{}, nil
+}
+
+func (r *stubRBACRepo) ListActiveUsersByCompany(_ context.Context, _ uuid.UUID) ([]domain.CompanyUserAccessRow, error) {
+	return append([]domain.CompanyUserAccessRow(nil), r.users...), nil
+}
+
+func (r *stubRBACRepo) ListUserRoleIDsByUserIDs(_ context.Context, userIDs []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	out := make(map[uuid.UUID][]uuid.UUID, len(userIDs))
+	for _, uid := range userIDs {
+		if ids, ok := r.userRoles[uid]; ok {
+			out[uid] = append([]uuid.UUID(nil), ids...)
+		}
+	}
+	return out, nil
 }
 
 func TestCreateRoleRequiresJobDescription(t *testing.T) {
@@ -355,5 +372,126 @@ func TestBOMModuleAvailableAndParentFallback(t *testing.T) {
 	}
 	if explicitBOM == nil || !explicitBOM.CanView || explicitBOM.CanEdit {
 		t.Fatalf("expected explicit bom row (CanView=true, CanEdit=false), got %+v", explicitBOM)
+	}
+}
+
+func TestGetCompanyMenuAccess(t *testing.T) {
+	ctx := context.Background()
+	companyID := uuid.New()
+	repo := newStubRBACRepo()
+	uc := NewRBACUseCase(repo)
+
+	roleProd := &domain.Role{CompanyID: companyID, Name: "Prod", JobDescription: "Produksi"}
+	roleQA := &domain.Role{CompanyID: companyID, Name: "QA", JobDescription: "QA"}
+	roleSales := &domain.Role{CompanyID: companyID, Name: "Sales", JobDescription: "Sales"}
+	roleEmpty := &domain.Role{CompanyID: companyID, Name: "Employee", JobDescription: "Portal"}
+	for _, role := range []*domain.Role{roleProd, roleQA, roleSales, roleEmpty} {
+		if err := repo.CreateRole(ctx, role); err != nil {
+			t.Fatalf("CreateRole failed: %v", err)
+		}
+	}
+
+	_ = repo.ReplacePermissions(ctx, roleProd.ID, []domain.Permission{
+		{RoleID: roleProd.ID, Module: "manufacturing", CanView: true},
+		{RoleID: roleProd.ID, Module: "qc", CanView: true},
+		{RoleID: roleProd.ID, Module: "qa", CanView: false}, // explicit denial on qa
+	})
+	_ = repo.ReplacePermissions(ctx, roleQA.ID, []domain.Permission{
+		{RoleID: roleQA.ID, Module: "qc", CanView: true},
+	})
+	_ = repo.ReplacePermissions(ctx, roleSales.ID, []domain.Permission{
+		{RoleID: roleSales.ID, Module: "sales", CanView: true},
+		{RoleID: roleSales.ID, Module: "customers", CanView: true},
+	})
+	_ = repo.ReplacePermissions(ctx, roleEmpty.ID, []domain.Permission{
+		{RoleID: roleEmpty.ID, Module: "hrm", CanView: false},
+	})
+
+	uAdmin := uuid.New()
+	uLegacyNoRole := uuid.New()
+	uSingleFallback := uuid.New()
+	uMultiRole := uuid.New()
+	uLegacyRoleID := uuid.New()
+	uNoAccess := uuid.New()
+	deletedRoleID := uuid.New()
+	uDeletedRole := uuid.New()
+
+	repo.users = []domain.CompanyUserAccessRow{
+		{ID: uNoAccess, Name: "Zaki", Role: "staff"},
+		{ID: uAdmin, Name: "Steven", Role: "admin"},
+		{ID: uLegacyNoRole, Name: "mario", Role: "manager"},
+		{ID: uSingleFallback, Name: "Budi", Role: "staff"},
+		{ID: uMultiRole, Name: "Mimin", Role: "staff"},
+		{ID: uLegacyRoleID, Name: "Andi", Role: "staff", RoleID: &roleSales.ID},
+		{ID: uDeletedRole, Name: "Cici", Role: "staff"},
+		{ID: uuid.New(), Name: "   ", Role: "staff"}, // blank name skipped
+	}
+	repo.userRoles[uSingleFallback] = []uuid.UUID{roleProd.ID}
+	repo.userRoles[uMultiRole] = []uuid.UUID{roleQA.ID, roleSales.ID}
+	repo.userRoles[uNoAccess] = []uuid.UUID{roleEmpty.ID}
+	repo.userRoles[uDeletedRole] = []uuid.UUID{deletedRoleID}
+
+	res, err := uc.GetCompanyMenuAccess(ctx, companyID)
+	if err != nil {
+		t.Fatalf("GetCompanyMenuAccess failed: %v", err)
+	}
+	if len(res.Users) != 7 {
+		t.Fatalf("expected 7 users (blank skipped), got %d: %+v", len(res.Users), res.Users)
+	}
+
+	// Verify case-insensitive alphabetical ordering.
+	wantOrder := []string{"Andi", "Budi", "Cici", "mario", "Mimin", "Steven", "Zaki"}
+	for i, want := range wantOrder {
+		if res.Users[i].Name != want {
+			t.Fatalf("position %d: got %q, want %q", i, res.Users[i].Name, want)
+		}
+	}
+
+	byID := make(map[uuid.UUID]UserMenuAccessDTO, len(res.Users))
+	for _, u := range res.Users {
+		byID[u.ID] = u
+	}
+
+	hasMod := func(mods []string, target string) bool {
+		for _, m := range mods {
+			if m == target {
+				return true
+			}
+		}
+		return false
+	}
+
+	if !byID[uAdmin].IsFullAccess || byID[uAdmin].ViewableModules == nil {
+		t.Fatalf("expected admin full access with non-nil slice, got %+v", byID[uAdmin])
+	}
+	if !byID[uLegacyNoRole].IsFullAccess {
+		t.Fatalf("expected 0-role user full access, got %+v", byID[uLegacyNoRole])
+	}
+	if !byID[uDeletedRole].IsFullAccess {
+		t.Fatalf("expected user with only deleted role to fall back to full access, got %+v", byID[uDeletedRole])
+	}
+
+	// uSingleFallback inherits bom from manufacturing, respects explicit qa=false denial.
+	budi := byID[uSingleFallback]
+	if budi.IsFullAccess || !hasMod(budi.ViewableModules, "manufacturing") || !hasMod(budi.ViewableModules, "bom") || !hasMod(budi.ViewableModules, "qc") || hasMod(budi.ViewableModules, "qa") {
+		t.Fatalf("unexpected modules for Budi: %+v", budi)
+	}
+
+	// uMultiRole unions QA (qc + inherited qa) and Sales (sales, customers).
+	mimin := byID[uMultiRole]
+	if mimin.IsFullAccess || !hasMod(mimin.ViewableModules, "qc") || !hasMod(mimin.ViewableModules, "qa") || !hasMod(mimin.ViewableModules, "sales") || !hasMod(mimin.ViewableModules, "customers") {
+		t.Fatalf("unexpected modules for Mimin: %+v", mimin)
+	}
+
+	// uLegacyRoleID uses RoleID fallback when user_roles has no row.
+	andi := byID[uLegacyRoleID]
+	if andi.IsFullAccess || !hasMod(andi.ViewableModules, "sales") || !hasMod(andi.ViewableModules, "customers") {
+		t.Fatalf("unexpected modules for Andi: %+v", andi)
+	}
+
+	// uNoAccess has empty non-nil ViewableModules and IsFullAccess=false.
+	zaki := byID[uNoAccess]
+	if zaki.IsFullAccess || zaki.ViewableModules == nil || len(zaki.ViewableModules) != 0 {
+		t.Fatalf("unexpected modules for Zaki: %+v", zaki)
 	}
 }

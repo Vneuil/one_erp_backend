@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"sort"
 	"strings"
 
 	"github.com/divinecoid/one-backend/internal/modules/rbac/domain"
@@ -43,6 +44,7 @@ type RBACUseCase interface {
 	GetRoleWithPermissions(ctx context.Context, id uuid.UUID) (*RoleWithPermissionsDTO, error)
 	SetPermissions(ctx context.Context, roleID uuid.UUID, dto SetPermissionsDTO) ([]PermissionDTO, error)
 	GetUserEffectivePermissions(ctx context.Context, userID uuid.UUID, legacyRole string) (*MyPermissionsResponseDTO, error)
+	GetCompanyMenuAccess(ctx context.Context, companyID uuid.UUID) (*CompanyMenuAccessResponseDTO, error)
 
 	AvailableModules() []string
 }
@@ -451,6 +453,146 @@ func (uc *rbacUseCase) GetUserEffectivePermissions(ctx context.Context, userID u
 		Permissions:  MergedPermissionsToDTOList(merged),
 		IsFullAccess: false,
 	}, nil
+}
+
+func (uc *rbacUseCase) GetCompanyMenuAccess(ctx context.Context, companyID uuid.UUID) (*CompanyMenuAccessResponseDTO, error) {
+	users, err := uc.repo.ListActiveUsersByCompany(ctx, companyID)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load company users")
+	}
+	if len(users) == 0 {
+		return &CompanyMenuAccessResponseDTO{Users: []UserMenuAccessDTO{}}, nil
+	}
+
+	nonAdminIDs := make([]uuid.UUID, 0, len(users))
+	for _, u := range users {
+		if !strings.EqualFold(strings.TrimSpace(u.Role), "admin") {
+			nonAdminIDs = append(nonAdminIDs, u.ID)
+		}
+	}
+
+	userRolesMap, err := uc.repo.ListUserRoleIDsByUserIDs(ctx, nonAdminIDs)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load user role assignments")
+	}
+
+	candidateByUser := make(map[uuid.UUID][]uuid.UUID, len(users))
+	seenRole := make(map[uuid.UUID]bool)
+	allCandidateRoleIDs := make([]uuid.UUID, 0)
+
+	for _, u := range users {
+		if strings.EqualFold(strings.TrimSpace(u.Role), "admin") {
+			continue
+		}
+		rawIDs := userRolesMap[u.ID]
+		if len(rawIDs) == 0 && u.RoleID != nil && *u.RoleID != uuid.Nil {
+			rawIDs = []uuid.UUID{*u.RoleID}
+		}
+		if len(rawIDs) == 0 {
+			continue
+		}
+		userSeen := make(map[uuid.UUID]bool, len(rawIDs))
+		deduped := make([]uuid.UUID, 0, len(rawIDs))
+		for _, rid := range rawIDs {
+			if rid == uuid.Nil || userSeen[rid] {
+				continue
+			}
+			userSeen[rid] = true
+			deduped = append(deduped, rid)
+			if !seenRole[rid] {
+				seenRole[rid] = true
+				allCandidateRoleIDs = append(allCandidateRoleIDs, rid)
+			}
+		}
+		candidateByUser[u.ID] = deduped
+	}
+
+	validRoleSet := make(map[uuid.UUID]bool, len(allCandidateRoleIDs))
+	allValidRoleIDs := make([]uuid.UUID, 0, len(allCandidateRoleIDs))
+	if len(allCandidateRoleIDs) > 0 {
+		roles, err := uc.repo.ListRolesByIDs(ctx, allCandidateRoleIDs)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to load role details")
+		}
+		for _, r := range roles {
+			if !validRoleSet[r.ID] {
+				validRoleSet[r.ID] = true
+				allValidRoleIDs = append(allValidRoleIDs, r.ID)
+			}
+		}
+	}
+
+	permsByRoleAll := make(map[uuid.UUID][]domain.Permission)
+	if len(allValidRoleIDs) > 0 {
+		rawPerms, err := uc.repo.ListPermissionsByRoleIDs(ctx, allValidRoleIDs)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to load role permissions")
+		}
+		permsByRoleAll = domain.GroupPermissionsByRole(rawPerms)
+	}
+
+	result := make([]UserMenuAccessDTO, 0, len(users))
+	for _, u := range users {
+		name := strings.TrimSpace(u.Name)
+		if name == "" {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(u.Role), "admin") {
+			result = append(result, UserMenuAccessDTO{
+				ID:              u.ID,
+				Name:            name,
+				IsFullAccess:    true,
+				ViewableModules: []string{},
+			})
+			continue
+		}
+
+		validUserRoleIDs := make([]uuid.UUID, 0, len(candidateByUser[u.ID]))
+		for _, rid := range candidateByUser[u.ID] {
+			if validRoleSet[rid] {
+				validUserRoleIDs = append(validUserRoleIDs, rid)
+			}
+		}
+		if len(validUserRoleIDs) == 0 {
+			result = append(result, UserMenuAccessDTO{
+				ID:              u.ID,
+				Name:            name,
+				IsFullAccess:    true,
+				ViewableModules: []string{},
+			})
+			continue
+		}
+
+		userPermsByRole := make(map[uuid.UUID][]domain.Permission, len(validUserRoleIDs))
+		for _, rid := range validUserRoleIDs {
+			userPermsByRole[rid] = permsByRoleAll[rid]
+		}
+		merged := domain.MergeRolePermissions(userPermsByRole)
+		viewable := make([]string, 0, len(merged))
+		for mod, perm := range merged {
+			if perm.CanView {
+				viewable = append(viewable, mod)
+			}
+		}
+		sort.Strings(viewable)
+		result = append(result, UserMenuAccessDTO{
+			ID:              u.ID,
+			Name:            name,
+			IsFullAccess:    false,
+			ViewableModules: viewable,
+		})
+	}
+
+	sort.Slice(result, func(i, j int) bool {
+		li := strings.ToLower(result[i].Name)
+		lj := strings.ToLower(result[j].Name)
+		if li != lj {
+			return li < lj
+		}
+		return result[i].Name < result[j].Name
+	})
+
+	return &CompanyMenuAccessResponseDTO{Users: result}, nil
 }
 
 func applyParentModuleFallback(dtos []PermissionDTO) []PermissionDTO {

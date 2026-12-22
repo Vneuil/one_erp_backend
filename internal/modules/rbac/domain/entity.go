@@ -121,6 +121,14 @@ func HasAnyGrant(p actor.ModulePermission) bool {
 	return p.CanView || p.CanCreate || p.CanEdit || p.CanDelete || p.CanSubmit || p.CanManage || p.CanApprove || p.CanViewPrices || p.CanEditPrices
 }
 
+// CompanyUserAccessRow is the minimal active user row needed to resolve menu PICs.
+type CompanyUserAccessRow struct {
+	ID     uuid.UUID
+	Name   string
+	Role   string
+	RoleID *uuid.UUID
+}
+
 type RBACRepository interface {
 	CreateRole(ctx context.Context, r *Role) error
 	UpdateRole(ctx context.Context, r *Role) error
@@ -136,4 +144,6 @@ type RBACRepository interface {
 	GetPermission(ctx context.Context, roleID uuid.UUID, module string) (*Permission, error)
 
 	ListUserRoleIDs(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
+	ListActiveUsersByCompany(ctx context.Context, companyID uuid.UUID) ([]CompanyUserAccessRow, error)
+	ListUserRoleIDsByUserIDs(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error)
 }

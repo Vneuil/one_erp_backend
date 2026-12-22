@@ -127,3 +127,15 @@ func (h *Handler) GetMyPermissions(c *fiber.Ctx) error {
 func (h *Handler) ListModules(c *fiber.Ctx) error {
 	return response.OK(c, "Modules retrieved successfully", h.uc.AvailableModules())
 }
+
+func (h *Handler) GetMenuAccess(c *fiber.Ctx) error {
+	companyID, err := currentCompanyID(c)
+	if err != nil {
+		return err
+	}
+	res, err := h.uc.GetCompanyMenuAccess(c.UserContext(), companyID)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Menu access retrieved successfully", res)
+}

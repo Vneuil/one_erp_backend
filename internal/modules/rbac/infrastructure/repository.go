@@ -197,3 +197,39 @@ func (r *rbacRepository) ListUserRoleIDs(ctx context.Context, userID uuid.UUID) 
 	}
 	return []uuid.UUID{}, nil
 }
+
+func (r *rbacRepository) ListActiveUsersByCompany(ctx context.Context, companyID uuid.UUID) ([]domain.CompanyUserAccessRow, error) {
+	var rows []domain.CompanyUserAccessRow
+	err := r.db.WithContext(ctx).
+		Table("users").
+		Select("id, name, role, role_id").
+		Where("company_id = ? AND is_active = ? AND deleted_at IS NULL", companyID, true).
+		Order("LOWER(name) ASC, name ASC").
+		Scan(&rows).Error
+	return rows, err
+}
+
+func (r *rbacRepository) ListUserRoleIDsByUserIDs(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	out := make(map[uuid.UUID][]uuid.UUID)
+	if len(userIDs) == 0 || !r.db.Migrator().HasTable("user_roles") {
+		return out, nil
+	}
+	var rows []struct {
+		UserID uuid.UUID
+		RoleID uuid.UUID
+	}
+	if err := r.db.WithContext(ctx).
+		Table("user_roles").
+		Select("user_id, role_id").
+		Where("user_id IN ? AND deleted_at IS NULL", userIDs).
+		Order("created_at asc").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.RoleID != uuid.Nil {
+			out[row.UserID] = append(out[row.UserID], row.RoleID)
+		}
+	}
+	return out, nil
+}

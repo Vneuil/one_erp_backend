@@ -76,6 +76,17 @@ type MyPermissionsResponseDTO struct {
 	IsFullAccess bool              `json:"isFullAccess"`
 }
 
+type UserMenuAccessDTO struct {
+	ID              uuid.UUID `json:"id"`
+	Name            string    `json:"name"`
+	IsFullAccess    bool      `json:"isFullAccess"`
+	ViewableModules []string  `json:"viewableModules"`
+}
+
+type CompanyMenuAccessResponseDTO struct {
+	Users []UserMenuAccessDTO `json:"users"`
+}
+
 func ToPermissionDTOList(items []domain.Permission) []PermissionDTO {
 	result := make([]PermissionDTO, len(items))
 	for i, p := range items {
