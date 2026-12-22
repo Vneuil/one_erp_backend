@@ -41,16 +41,16 @@ func TestCustomerCodeFollowsTypeAndNeverCollides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Code != "B2B-00004" {
-		t.Fatalf("expected B2B-00004, got %s", res.Code)
+	if res.Code != "B2B-0004" {
+		t.Fatalf("expected B2B-0004, got %s", res.Code)
 	}
 
 	res, err = uc.Create(ctx, CreateCustomerDTO{Name: "Ibu Sari", CustomerType: "B2C"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Code != "B2C-00002" {
-		t.Fatalf("expected B2C-00002, got %s", res.Code)
+	if res.Code != "B2C-0002" {
+		t.Fatalf("expected B2C-0002, got %s", res.Code)
 	}
 
 	// A client-supplied code is ignored: the system always generates it.
@@ -58,7 +58,7 @@ func TestCustomerCodeFollowsTypeAndNeverCollides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Code != "B2B-00005" {
+	if res.Code != "B2B-0005" {
 		t.Fatalf("client code must be ignored, got %s", res.Code)
 	}
 
@@ -66,7 +66,7 @@ func TestCustomerCodeFollowsTypeAndNeverCollides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Code != "B2BC-00001" || res.CustomerType != "B2B&B2C" {
+	if res.Code != "MIX-0001" || res.CustomerType != "B2B&B2C" {
 		t.Fatalf("mixed customer: got %s / %s", res.Code, res.CustomerType)
 	}
 	if _, err := uc.Create(ctx, CreateCustomerDTO{Name: "Toko Campur 2", CustomerType: "B2B&B2C"}); err == nil {

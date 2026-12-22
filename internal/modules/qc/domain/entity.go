@@ -12,6 +12,8 @@ type ParameterType string
 const (
 	ParamTypeNumeric ParameterType = "numeric"
 	ParamTypeBoolean ParameterType = "boolean"
+	// ParamTypeText records a descriptive quality attribute (source, shape, colour).
+	ParamTypeText ParameterType = "text"
 )
 
 type InspectionStatus string
@@ -36,6 +38,7 @@ const (
 type QCParameter struct {
 	types.BaseEntity
 	ProductID     *uuid.UUID    `gorm:"type:uuid;index" json:"productId,omitempty"`
+	ProductLine   string        `gorm:"type:varchar(100);index" json:"productLine,omitempty"`
 	ProcessCode   string        `gorm:"type:varchar(50);not null;index" json:"processCode"`
 	Name          string        `gorm:"type:varchar(100);not null" json:"name"`
 	ParamType     ParameterType `gorm:"type:varchar(20);not null;default:'numeric'" json:"paramType"`
@@ -45,7 +48,7 @@ type QCParameter struct {
 	TargetValue   *float64      `gorm:"type:decimal(10,3)" json:"targetValue,omitempty"`
 	Tolerance     *float64      `gorm:"type:decimal(10,3)" json:"tolerance,omitempty"`
 	IsGate        bool          `gorm:"default:false;not null" json:"isGate"`
-	IsMandatory   bool          `gorm:"default:true;not null" json:"isMandatory"`
+	IsMandatory   bool          `gorm:"not null" json:"isMandatory"`
 	Description   string        `gorm:"type:text" json:"description,omitempty"`
 }
 

@@ -76,6 +76,7 @@ func (r *approvalRepository) UpdateWorkflow(ctx context.Context, w *domain.Appro
 			"min_amount":    w.MinAmount,
 			"max_amount":    maxAmt,
 			"is_active":     w.IsActive,
+			"condition":     w.Condition,
 		}).Error; err != nil {
 			return err
 		}

@@ -60,6 +60,9 @@ type UpdateCertificateDTO struct {
 	Attachment     *string    `json:"attachment,omitempty"`
 	AttachmentName *string    `json:"attachmentName,omitempty"`
 	Notes          *string    `json:"notes,omitempty"`
+	// RenewalLetter* are set by the upload endpoint only.
+	RenewalLetter     *string `json:"-"`
+	RenewalLetterName *string `json:"-"`
 }
 
 type SetCertificateStatusDTO struct {
@@ -87,6 +90,9 @@ type CertificateResponseDTO struct {
 	Attachment     string `json:"attachment,omitempty"`
 	AttachmentName string `json:"attachmentName,omitempty"`
 	Notes          string `json:"notes,omitempty"`
+	// RenewalLetterName is set once a renewal statement letter is uploaded.
+	RenewalLetter     string `json:"-"`
+	RenewalLetterName string `json:"renewalLetterName,omitempty"`
 }
 
 // CertificateEffectiveStatus derives what a certificate is worth today: a
@@ -118,6 +124,7 @@ func toCertificateResponse(c *domain.SupplierCertificate, now time.Time) Certifi
 		Status: c.Status, StatusReason: c.StatusReason,
 		EffectiveStatus: CertificateEffectiveStatus(c.Status, c.ValidFrom, c.ValidUntil, now),
 		Attachment:      c.Attachment, AttachmentName: c.AttachmentName, Notes: c.Notes,
+		RenewalLetter: c.RenewalLetter, RenewalLetterName: c.RenewalLetterName,
 	}
 	if c.ValidUntil != "" {
 		if end, err := time.ParseInLocation(certDateLayout, c.ValidUntil, now.Location()); err == nil {
@@ -365,6 +372,12 @@ func (uc *certificateUseCase) Update(ctx context.Context, id uuid.UUID, dto Upda
 	}
 	if dto.Notes != nil {
 		c.Notes = strings.TrimSpace(*dto.Notes)
+	}
+	if dto.RenewalLetter != nil {
+		c.RenewalLetter = *dto.RenewalLetter
+	}
+	if dto.RenewalLetterName != nil {
+		c.RenewalLetterName = *dto.RenewalLetterName
 	}
 	if err := uc.repo.Update(ctx, c); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update certificate")

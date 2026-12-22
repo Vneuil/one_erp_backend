@@ -23,6 +23,9 @@ type ApprovalWorkflow struct {
 	MinAmount    float64                 `gorm:"type:decimal(15,2);not null;default:0" json:"minAmount"`
 	MaxAmount    *float64                `gorm:"type:decimal(15,2)" json:"maxAmount"`
 	IsActive     bool                    `gorm:"default:true" json:"isActive"`
+	// Condition limits the workflow to documents linked (or not) to a Sales
+	// Order; empty applies to every document of the type.
+	Condition string `gorm:"type:varchar(30);not null;default:''" json:"condition"`
 	Levels       []ApprovalWorkflowLevel `gorm:"foreignKey:WorkflowID" json:"levels,omitempty"`
 }
 
@@ -72,7 +75,9 @@ type ApprovalRequest struct {
 	RequesterEmail string         `gorm:"type:varchar(150)" json:"requesterEmail,omitempty"`
 	Status         string         `gorm:"type:varchar(20);default:'pending';index" json:"status"`
 	CurrentLevel   int            `gorm:"not null;default:1" json:"currentLevel"`
-	Steps          []ApprovalStep `gorm:"foreignKey:RequestID" json:"steps,omitempty"`
+	// Category is an optional sub-group shown in the approval centre (e.g. ATK).
+	Category string         `gorm:"type:varchar(30)" json:"category,omitempty"`
+	Steps    []ApprovalStep `gorm:"foreignKey:RequestID" json:"steps,omitempty"`
 }
 
 func (ApprovalRequest) TableName() string {

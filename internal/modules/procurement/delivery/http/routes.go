@@ -15,6 +15,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	requests := procurement.Group("/requests")
 	requests.Post("/", h.CreatePurchaseRequest)
 	requests.Get("/", h.ListPurchaseRequests)
+	requests.Get("/last-price", h.GetLastPurchasePrice)
 	requests.Get("/:id", h.GetPurchaseRequestByID)
 	requests.Put("/:id", h.UpdatePurchaseRequest)
 	requests.Delete("/:id", h.DeletePurchaseRequest)

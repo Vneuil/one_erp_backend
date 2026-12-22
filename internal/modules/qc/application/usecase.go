@@ -323,6 +323,7 @@ func (uc *qcUseCase) CreateParameter(ctx context.Context, dto CreateQCParameterD
 
 	p := &domain.QCParameter{
 		ProductID:     dto.ProductID,
+		ProductLine:   strings.TrimSpace(dto.ProductLine),
 		ProcessCode:   strings.ToUpper(strings.TrimSpace(dto.ProcessCode)),
 		Name:          strings.TrimSpace(dto.Name),
 		ParamType:     dto.ParamType,
@@ -359,6 +360,7 @@ func (uc *qcUseCase) UpdateParameter(ctx context.Context, id uuid.UUID, dto Upda
 	if dto.ParamType != "" {
 		p.ParamType = dto.ParamType
 	}
+	p.ProductLine = strings.TrimSpace(dto.ProductLine)
 	p.UnitOfMeasure = strings.TrimSpace(dto.UnitOfMeasure)
 	p.MinValue = dto.MinValue
 	p.MaxValue = dto.MaxValue
@@ -586,6 +588,8 @@ func (uc *qcUseCase) SeedDefaultParameters(ctx context.Context) error {
 		}
 	}
 
+	defaults = append(defaults, domain.ProductLineParameters()...)
+
 	for _, p := range defaults {
 		if existingCodes[p.ProcessCode] {
 			continue
@@ -791,6 +795,7 @@ func mapParameterToDTO(p *domain.QCParameter) QCParameterResponseDTO {
 	return QCParameterResponseDTO{
 		ID:            p.ID,
 		ProductID:     p.ProductID,
+		ProductLine:   p.ProductLine,
 		ProcessCode:   p.ProcessCode,
 		Name:          p.Name,
 		ParamType:     p.ParamType,

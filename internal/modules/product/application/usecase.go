@@ -371,12 +371,49 @@ func (uc *productUseCase) CreateCategory(ctx context.Context, dto CreateCategory
 	if err != nil {
 		return nil, err
 	}
-	c := &domain.ProductCategory{Name: name, Code: code}
+	parentID, err := uc.resolveCategoryParent(ctx, uuid.Nil, dto.ParentID)
+	if err != nil {
+		return nil, err
+	}
+	c := &domain.ProductCategory{Name: name, Code: code, ParentID: parentID}
 	if err := uc.repo.CreateCategory(ctx, c); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to create category")
 	}
 	resp := categoryResponse(*c)
 	return &resp, nil
+}
+
+// resolveCategoryParent validates the chosen parent: it must exist, must not be the
+// category itself or one of its children, and the tree stays within MaxCategoryDepth.
+func (uc *productUseCase) resolveCategoryParent(ctx context.Context, self uuid.UUID, parent string) (*uuid.UUID, error) {
+	if strings.TrimSpace(parent) == "" {
+		return nil, nil
+	}
+	id, err := uuid.Parse(strings.TrimSpace(parent))
+	if err != nil {
+		return nil, apperrors.NewBadRequest("Kategori induk tidak valid")
+	}
+	items, err := uc.repo.ListCategories(ctx)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to check parent category")
+	}
+	lineage := domain.CategoryLineage(items, id)
+	if len(lineage) == 0 {
+		return nil, apperrors.NewBadRequest("Kategori induk tidak ditemukan")
+	}
+	height := 1
+	if self != uuid.Nil {
+		for _, a := range lineage {
+			if a.ID == self {
+				return nil, apperrors.NewBadRequest("Kategori tidak bisa menjadi anak dari dirinya sendiri atau turunannya")
+			}
+		}
+		height = domain.CategoryHeight(items, self)
+	}
+	if len(lineage)+height > domain.MaxCategoryDepth {
+		return nil, apperrors.NewBadRequest("Kategori maksimal 3 tingkat")
+	}
+	return &id, nil
 }
 
 // resolveCategoryCode validates an explicit category code, or derives one from the
@@ -447,6 +484,13 @@ func (uc *productUseCase) UpdateCategory(ctx context.Context, id uuid.UUID, dto 
 	}
 	oldName := c.Name
 	c.Name = name
+	if dto.ParentID != nil {
+		parentID, err := uc.resolveCategoryParent(ctx, c.ID, *dto.ParentID)
+		if err != nil {
+			return nil, err
+		}
+		c.ParentID = parentID
+	}
 	// Keep the existing code unless a new one is given; categories that predate codes get one now.
 	if strings.TrimSpace(dto.Code) != "" || c.Code == "" {
 		code, err := uc.resolveCategoryCode(ctx, c.ID, dto.Code, name)
@@ -466,6 +510,15 @@ func (uc *productUseCase) UpdateCategory(ctx context.Context, id uuid.UUID, dto 
 }
 
 func (uc *productUseCase) DeleteCategory(ctx context.Context, id uuid.UUID) error {
+	items, err := uc.repo.ListCategories(ctx)
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to check sub categories")
+	}
+	for _, c := range items {
+		if c.ParentID != nil && *c.ParentID == id {
+			return apperrors.NewConflict("Kategori masih memiliki sub kategori; hapus atau pindahkan sub kategorinya dulu")
+		}
+	}
 	if err := uc.repo.DeleteCategory(ctx, id); err != nil {
 		return apperrors.NewInternal(err, "Failed to delete category")
 	}

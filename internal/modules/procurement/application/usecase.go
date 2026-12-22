@@ -36,6 +36,7 @@ const (
 
 type ProcurementUseCase interface {
 	// Purchase requests
+	GetLastPurchasePrice(ctx context.Context, productID uuid.UUID) (float64, error)
 	CreatePurchaseRequest(ctx context.Context, dto CreatePurchaseRequestDTO) (*PurchaseRequestResponseDTO, error)
 	GetPurchaseRequestByID(ctx context.Context, id uuid.UUID) (*PurchaseRequestResponseDTO, error)
 	ListPurchaseRequests(ctx context.Context, query types.PaginationQuery) ([]PurchaseRequestResponseDTO, types.PaginationMeta, error)
@@ -165,7 +166,75 @@ func NewProcurementUseCase(repo domain.ProcurementRepository, approvalUC approva
 	return uc
 }
 
+// dotPeriod turns PO-012-1226 into PO-012.1226, the purchase order number format.
+func dotPeriod(docNo string) string {
+	if i := strings.LastIndex(docNo, "-"); i >= 0 {
+		return docNo[:i] + "." + docNo[i+1:]
+	}
+	return docNo
+}
+
+func hasSalesOrder(id *uuid.UUID) bool { return id != nil && *id != uuid.Nil }
+
+func prProductIDs(pr *domain.PurchaseRequest) []uuid.UUID {
+	ids := make([]uuid.UUID, len(pr.Lines))
+	for i, l := range pr.Lines {
+		ids[i] = l.ProductID
+	}
+	return ids
+}
+
+func poProductIDs(po *domain.PurchaseOrder) []uuid.UUID {
+	ids := make([]uuid.UUID, len(po.Lines))
+	for i, l := range po.Lines {
+		ids[i] = l.ProductID
+	}
+	return ids
+}
+
+// approvalCategory tags office supply (ATK) purchases for the approval centre.
+func (uc *procurementUseCase) approvalCategory(ctx context.Context, productIDs []uuid.UUID) string {
+	if uc.productRepo == nil {
+		return ""
+	}
+	for _, id := range productIDs {
+		if p, err := uc.productRepo.GetByID(ctx, id); err == nil && p != nil && strings.Contains(strings.ToUpper(p.Category), "ATK") {
+			return "ATK"
+		}
+	}
+	return ""
+}
+
 // Purchase requests
+
+// prResponse hides the line prices from callers who may not see prices.
+func (uc *procurementUseCase) prResponse(ctx context.Context, pr *domain.PurchaseRequest) *PurchaseRequestResponseDTO {
+	resp := ToPurchaseRequestResponse(pr)
+	if resp != nil && !actor.CanViewPricesFrom(ctx) {
+		maskPRPrices(resp)
+	}
+	return resp
+}
+
+func maskPRPrices(pr *PurchaseRequestResponseDTO) {
+	for i := range pr.Lines {
+		pr.Lines[i].UnitPrice = 0
+	}
+}
+
+// prLineApprovalAmount is the line value used for approval thresholds. A typed
+// price can raise it above the master cost but never lower it below, so editing
+// the estimate cannot move a request under an approval limit.
+func prLineApprovalAmount(l domain.PurchaseRequestLine, costPrice float64) float64 {
+	return float64(l.Quantity) * max(l.UnitPrice, lineFactor(l.UnitFactor)*costPrice)
+}
+
+func (uc *procurementUseCase) GetLastPurchasePrice(ctx context.Context, productID uuid.UUID) (float64, error) {
+	if !actor.CanViewPricesFrom(ctx) {
+		return 0, nil
+	}
+	return uc.repo.GetLastPurchasePrice(ctx, productID)
+}
 
 func (uc *procurementUseCase) CreatePurchaseRequest(ctx context.Context, dto CreatePurchaseRequestDTO) (*PurchaseRequestResponseDTO, error) {
 	if dto.RequestedBy == "" {
@@ -187,7 +256,7 @@ func (uc *procurementUseCase) CreatePurchaseRequest(ctx context.Context, dto Cre
 		if serr != nil {
 			return nil, serr
 		}
-		lines[i] = domain.PurchaseRequestLine{ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes, Unit: unit, UnitFactor: factor, SupplierID: lineSupID, SupplierName: lineSupName}
+		lines[i] = domain.PurchaseRequestLine{ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes, Unit: unit, UnitFactor: factor, SupplierID: lineSupID, SupplierName: lineSupName, UnitPrice: max(l.UnitPrice, 0)}
 	}
 
 	category := dto.Category
@@ -245,7 +314,7 @@ func (uc *procurementUseCase) CreatePurchaseRequest(ctx context.Context, dto Cre
 		return nil, apperrors.NewInternal(err, "Failed to create purchase request")
 	}
 
-	return ToPurchaseRequestResponse(pr), nil
+	return uc.prResponse(ctx, pr), nil
 }
 
 func (uc *procurementUseCase) GetPurchaseRequestByID(ctx context.Context, id uuid.UUID) (*PurchaseRequestResponseDTO, error) {
@@ -256,7 +325,7 @@ func (uc *procurementUseCase) GetPurchaseRequestByID(ctx context.Context, id uui
 	if pr == nil {
 		return nil, apperrors.NewNotFound("Purchase request not found")
 	}
-	return ToPurchaseRequestResponse(pr), nil
+	return uc.prResponse(ctx, pr), nil
 }
 
 func (uc *procurementUseCase) ListPurchaseRequests(ctx context.Context, query types.PaginationQuery) ([]PurchaseRequestResponseDTO, types.PaginationMeta, error) {
@@ -266,7 +335,13 @@ func (uc *procurementUseCase) ListPurchaseRequests(ctx context.Context, query ty
 		return nil, types.PaginationMeta{}, apperrors.NewInternal(err, "Failed to list purchase requests")
 	}
 	meta := types.NewPaginationMeta(total, query.Page, query.PerPage)
-	return ToPurchaseRequestResponseList(items), meta, nil
+	list := ToPurchaseRequestResponseList(items)
+	if !actor.CanViewPricesFrom(ctx) {
+		for i := range list {
+			maskPRPrices(&list[i])
+		}
+	}
+	return list, meta, nil
 }
 
 func (uc *procurementUseCase) UpdatePurchaseRequest(ctx context.Context, id uuid.UUID, dto UpdatePurchaseRequestDTO) (*PurchaseRequestResponseDTO, error) {
@@ -296,7 +371,16 @@ func (uc *procurementUseCase) UpdatePurchaseRequest(ctx context.Context, id uuid
 		if serr != nil {
 			return nil, serr
 		}
-		lines[i] = domain.PurchaseRequestLine{ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes, Unit: unit, UnitFactor: factor, SupplierID: lineSupID, SupplierName: lineSupName}
+		lines[i] = domain.PurchaseRequestLine{ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes, Unit: unit, UnitFactor: factor, SupplierID: lineSupID, SupplierName: lineSupName, UnitPrice: max(l.UnitPrice, 0)}
+	}
+	if !actor.CanViewPricesFrom(ctx) {
+		previous := map[uuid.UUID]float64{}
+		for _, l := range pr.Lines {
+			previous[l.ProductID] = l.UnitPrice
+		}
+		for i := range lines {
+			lines[i].UnitPrice = previous[lines[i].ProductID]
+		}
 	}
 	if dto.Department != "" {
 		pr.Department = dto.Department
@@ -337,7 +421,7 @@ func (uc *procurementUseCase) UpdatePurchaseRequest(ctx context.Context, id uuid
 	if err := uc.repo.UpdatePurchaseRequest(ctx, pr); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update purchase request")
 	}
-	return ToPurchaseRequestResponse(pr), nil
+	return uc.prResponse(ctx, pr), nil
 }
 
 func (uc *procurementUseCase) DeletePurchaseRequest(ctx context.Context, id uuid.UUID) error {
@@ -370,7 +454,7 @@ func (uc *procurementUseCase) SubmitPurchaseRequest(ctx context.Context, id uuid
 	if uc.productRepo != nil {
 		for _, l := range pr.Lines {
 			if prod, err := uc.productRepo.GetByID(ctx, l.ProductID); err == nil && prod != nil {
-				totalAmount += float64(l.Quantity) * lineFactor(l.UnitFactor) * prod.CostPrice
+				totalAmount += prLineApprovalAmount(l, prod.CostPrice)
 			}
 		}
 	}
@@ -380,6 +464,8 @@ func (uc *procurementUseCase) SubmitPurchaseRequest(ctx context.Context, id uuid
 		result, err := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
 			DocumentType:   purchaseRequestDocumentType,
 			DocumentID:     pr.ID,
+			SalesOrderLinked: hasSalesOrder(pr.SalesOrderID),
+			Category:         uc.approvalCategory(ctx, prProductIDs(pr)),
 			DocumentNumber: pr.RequestNo,
 			Amount:         totalAmount,
 			RequesterName:  pr.RequestedBy,
@@ -400,7 +486,7 @@ func (uc *procurementUseCase) SubmitPurchaseRequest(ctx context.Context, id uuid
 	if err := uc.repo.UpdatePurchaseRequest(ctx, pr); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update purchase request")
 	}
-	return ToPurchaseRequestResponse(pr), nil
+	return uc.prResponse(ctx, pr), nil
 }
 
 func (uc *procurementUseCase) ApprovePurchaseRequest(ctx context.Context, id uuid.UUID, dto ApprovalActionDTO) (*PurchaseRequestResponseDTO, error) {
@@ -427,13 +513,15 @@ func (uc *procurementUseCase) ApprovePurchaseRequest(ctx context.Context, id uui
 			if uc.productRepo != nil {
 				for _, l := range pr.Lines {
 					if prod, err := uc.productRepo.GetByID(ctx, l.ProductID); err == nil && prod != nil {
-						totalAmount += float64(l.Quantity) * lineFactor(l.UnitFactor) * prod.CostPrice
+						totalAmount += prLineApprovalAmount(l, prod.CostPrice)
 					}
 				}
 			}
 			submitRes, submitErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
 				DocumentType:           purchaseRequestDocumentType,
 				DocumentID:             pr.ID,
+				SalesOrderLinked: hasSalesOrder(pr.SalesOrderID),
+				Category:         uc.approvalCategory(ctx, prProductIDs(pr)),
 				DocumentNumber:         pr.RequestNo,
 				Amount:                 totalAmount,
 				RequesterName:          pr.RequestedBy,
@@ -457,7 +545,7 @@ func (uc *procurementUseCase) ApprovePurchaseRequest(ctx context.Context, id uui
 			if err != nil {
 				return nil, apperrors.NewInternal(err, "Failed to get purchase request")
 			}
-			return ToPurchaseRequestResponse(pr), nil
+			return uc.prResponse(ctx, pr), nil
 		}
 	}
 
@@ -477,7 +565,7 @@ func (uc *procurementUseCase) ApprovePurchaseRequest(ctx context.Context, id uui
 	if err := uc.repo.UpdatePurchaseRequest(ctx, pr); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update purchase request")
 	}
-	return ToPurchaseRequestResponse(pr), nil
+	return uc.prResponse(ctx, pr), nil
 }
 
 func (uc *procurementUseCase) RejectPurchaseRequest(ctx context.Context, id uuid.UUID, dto ApprovalActionDTO) (*PurchaseRequestResponseDTO, error) {
@@ -499,13 +587,15 @@ func (uc *procurementUseCase) RejectPurchaseRequest(ctx context.Context, id uuid
 			if uc.productRepo != nil {
 				for _, l := range pr.Lines {
 					if prod, err := uc.productRepo.GetByID(ctx, l.ProductID); err == nil && prod != nil {
-						totalAmount += float64(l.Quantity) * lineFactor(l.UnitFactor) * prod.CostPrice
+						totalAmount += prLineApprovalAmount(l, prod.CostPrice)
 					}
 				}
 			}
 			submitRes, submitErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
 				DocumentType:           purchaseRequestDocumentType,
 				DocumentID:             pr.ID,
+				SalesOrderLinked: hasSalesOrder(pr.SalesOrderID),
+				Category:         uc.approvalCategory(ctx, prProductIDs(pr)),
 				DocumentNumber:         pr.RequestNo,
 				Amount:                 totalAmount,
 				RequesterName:          pr.RequestedBy,
@@ -529,7 +619,7 @@ func (uc *procurementUseCase) RejectPurchaseRequest(ctx context.Context, id uuid
 			if err != nil {
 				return nil, apperrors.NewInternal(err, "Failed to get purchase request")
 			}
-			return ToPurchaseRequestResponse(pr), nil
+			return uc.prResponse(ctx, pr), nil
 		}
 	}
 
@@ -543,7 +633,7 @@ func (uc *procurementUseCase) RejectPurchaseRequest(ctx context.Context, id uuid
 	if err := uc.repo.UpdatePurchaseRequest(ctx, pr); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update purchase request")
 	}
-	return ToPurchaseRequestResponse(pr), nil
+	return uc.prResponse(ctx, pr), nil
 }
 
 func (uc *procurementUseCase) FinalizePurchaseRequestApproved(ctx context.Context, id uuid.UUID) error {
@@ -735,6 +825,7 @@ func (uc *procurementUseCase) CreatePurchaseOrder(ctx context.Context, dto Creat
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to generate purchase order number")
 	}
+	orderNo = dotPeriod(orderNo)
 
 	if dto.FreightCost < 0 || dto.AdditionalCost < 0 {
 		return nil, apperrors.NewBadRequest("Biaya ongkir dan biaya tambahan tidak boleh negatif")
@@ -770,7 +861,13 @@ func (uc *procurementUseCase) CreatePurchaseOrder(ctx context.Context, dto Creat
 		}
 	}
 
+	paymentSchedule, err := domain.NormalizePaymentSchedule(dto.PaymentSchedule)
+	if err != nil {
+		return nil, apperrors.NewBadRequest(err.Error())
+	}
+
 	po := &domain.PurchaseOrder{
+		PaymentSchedule:   paymentSchedule,
 		OrderNo:           orderNo,
 		SupplierID:        dto.SupplierID,
 		SupplierName:      dto.SupplierName,
@@ -870,6 +967,13 @@ func (uc *procurementUseCase) UpdatePurchaseOrder(ctx context.Context, id uuid.U
 	if dto.PaymentTerm != "" {
 		po.PaymentTerm = strings.TrimSpace(dto.PaymentTerm)
 	}
+	if dto.PaymentSchedule != nil {
+		schedule, err := domain.NormalizePaymentSchedule(*dto.PaymentSchedule)
+		if err != nil {
+			return nil, apperrors.NewBadRequest(err.Error())
+		}
+		po.PaymentSchedule = schedule
+	}
 	if dto.TaxRateID != nil {
 		po.TaxRateID = dto.TaxRateID
 	}
@@ -928,6 +1032,8 @@ func (uc *procurementUseCase) SubmitPurchaseOrder(ctx context.Context, id uuid.U
 		result, err := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
 			DocumentType:   purchaseOrderDocumentType,
 			DocumentID:     po.ID,
+			SalesOrderLinked: hasSalesOrder(po.SalesOrderID),
+			Category:         uc.approvalCategory(ctx, poProductIDs(po)),
 			DocumentNumber: po.OrderNo,
 			Amount:         po.TotalAmount,
 			RequesterName:  po.CreatedByEmail,
@@ -1017,6 +1123,8 @@ func (uc *procurementUseCase) ApprovePurchaseOrder(ctx context.Context, id uuid.
 			submitRes, submitErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
 				DocumentType:           purchaseOrderDocumentType,
 				DocumentID:             po.ID,
+				SalesOrderLinked: hasSalesOrder(po.SalesOrderID),
+				Category:         uc.approvalCategory(ctx, poProductIDs(po)),
 				DocumentNumber:         po.OrderNo,
 				Amount:                 po.TotalAmount,
 				RequesterName:          po.CreatedByEmail,
@@ -1079,6 +1187,8 @@ func (uc *procurementUseCase) RejectPurchaseOrder(ctx context.Context, id uuid.U
 			submitRes, submitErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
 				DocumentType:           purchaseOrderDocumentType,
 				DocumentID:             po.ID,
+				SalesOrderLinked: hasSalesOrder(po.SalesOrderID),
+				Category:         uc.approvalCategory(ctx, poProductIDs(po)),
 				DocumentNumber:         po.OrderNo,
 				Amount:                 po.TotalAmount,
 				RequesterName:          po.CreatedByEmail,

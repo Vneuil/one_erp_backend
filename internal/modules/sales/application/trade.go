@@ -60,7 +60,7 @@ func (l *TradeLineDTO) UnmarshalJSON(data []byte) error {
 // PO Masuk -> PI -> DP -> Sales Order), and customerName + lines are required.
 // Lines, when supplied, override the ones copied from the source.
 type CreateTradeInvoiceDTO struct {
-	Kind                 string         `json:"kind"` // PI | CI
+	Kind                 string         `json:"kind"` // PI | SC | CI
 	SalesOrderID         *uuid.UUID     `json:"salesOrderId,omitempty"`
 	QuotationID          *uuid.UUID     `json:"quotationId,omitempty"`
 	QuotationNumber      string         `json:"quotationNumber,omitempty"`
@@ -265,8 +265,8 @@ type OrderFromPIDTO struct {
 // PO reference, PPN setting and DP terms. The PI must be issued, be a PI, not yet be
 // linked to an order, and every line must point at a master product.
 func OrderFromPI(pi *domain.TradeInvoice, dto OrderFromPIDTO) (CreateSalesOrderDTO, error) {
-	if pi.Kind != domain.TradeKindPI {
-		return CreateSalesOrderDTO{}, apperrors.NewBadRequest("Only a Proforma Invoice can be turned into a Sales Order")
+	if !domain.IsContractKind(pi.Kind) {
+		return CreateSalesOrderDTO{}, apperrors.NewBadRequest("Only a Proforma Invoice or Sales Contract can be turned into a Sales Order")
 	}
 	if pi.Status != domain.TradeStatusIssued {
 		return CreateSalesOrderDTO{}, apperrors.NewConflict("Issue the proforma invoice before creating a Sales Order from it")
@@ -316,8 +316,8 @@ func NewTradeInvoiceUseCase(repo domain.TradeInvoiceRepository, sales domain.Sal
 
 func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoiceDTO) (*domain.TradeInvoice, error) {
 	kind := strings.ToUpper(strings.TrimSpace(dto.Kind))
-	if kind != domain.TradeKindPI && kind != domain.TradeKindCI {
-		return nil, apperrors.NewBadRequest("kind must be PI (Proforma Invoice) or CI (Commercial Invoice)")
+	if !domain.IsContractKind(kind) && kind != domain.TradeKindCI {
+		return nil, apperrors.NewBadRequest("kind must be PI (Proforma Invoice), SC (Sales Contract) or CI (Commercial Invoice)")
 	}
 	sources := 0
 	for _, set := range []bool{dto.SalesOrderID != nil, dto.QuotationID != nil, dto.ParentID != nil} {
@@ -478,13 +478,13 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 		_ = uc.sales.UpdateQuotation(ctx, q)
 	case dto.ParentID != nil:
 		if kind != domain.TradeKindCI {
-			return nil, apperrors.NewBadRequest("Only a Commercial Invoice can be created from a Proforma Invoice")
+			return nil, apperrors.NewBadRequest("Only a Commercial Invoice can be created from a Proforma Invoice or Sales Contract")
 		}
 		p, err := uc.repo.GetByID(ctx, *dto.ParentID)
 		if err != nil {
 			return nil, apperrors.NewInternal(err, "Failed to get proforma invoice")
 		}
-		if p == nil || p.Kind != domain.TradeKindPI {
+		if p == nil || !domain.IsContractKind(p.Kind) {
 			return nil, apperrors.NewNotFound("Proforma invoice not found")
 		}
 		if p.Status != domain.TradeStatusIssued {

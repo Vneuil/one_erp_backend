@@ -164,6 +164,19 @@ func (r *procurementRepository) GetLastPOPrice(ctx context.Context, supplierID, 
 	return line.UnitPrice, nil
 }
 
+func (r *procurementRepository) GetLastPurchasePrice(ctx context.Context, productID uuid.UUID) (float64, error) {
+	var price float64
+	err := r.db.WithContext(ctx).
+		Table("procurement_purchase_order_lines AS l").
+		Joins("JOIN procurement_purchase_orders AS o ON o.id = l.purchase_order_id").
+		Where("l.product_id = ? AND o.status != 'cancelled' AND o.deleted_at IS NULL AND l.deleted_at IS NULL", productID).
+		Order("o.created_at DESC").
+		Select("l.unit_price / COALESCE(NULLIF(l.unit_factor, 0), 1)").
+		Limit(1).
+		Scan(&price).Error
+	return price, err
+}
+
 func (r *procurementRepository) CountPurchaseOrders(ctx context.Context) (int64, error) {
 	var total int64
 	err := r.db.WithContext(ctx).Model(&domain.PurchaseOrder{}).Count(&total).Error

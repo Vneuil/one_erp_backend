@@ -1,6 +1,8 @@
 package application
 
 import (
+	"strings"
+	"sort"
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/product/domain"
@@ -170,19 +172,27 @@ type CreateCategoryDTO struct {
 	// Code is the 1-5 letter/digit code that starts product codes (e.g. "GS");
 	// derived from the name when empty.
 	Code string `json:"code,omitempty"`
+	// ParentID nests the category under another one; empty for a top level category.
+	ParentID string `json:"parentId,omitempty"`
 }
 
 type UpdateCategoryDTO struct {
 	Name string `json:"name"`
 	// Code: empty keeps the current code.
 	Code string `json:"code,omitempty"`
+	// ParentID: omitted keeps the current parent, "" moves it to the top level.
+	ParentID *string `json:"parentId,omitempty"`
 }
 
 type CategoryResponseDTO struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
 	// Code is the effective code (derived from the name for categories created before codes existed).
-	Code string `json:"code"`
+	Code     string     `json:"code"`
+	ParentID *uuid.UUID `json:"parentId,omitempty"`
+	// Level is 1 for a top level category; Path is "Gula > Gula Semut".
+	Level int    `json:"level"`
+	Path  string `json:"path"`
 }
 
 func categoryResponse(c domain.ProductCategory) CategoryResponseDTO {
@@ -190,14 +200,28 @@ func categoryResponse(c domain.ProductCategory) CategoryResponseDTO {
 	if code == "" {
 		code = domain.DeriveCategoryCode(c.Name)
 	}
-	return CategoryResponseDTO{ID: c.ID, Name: c.Name, Code: code}
+	return CategoryResponseDTO{ID: c.ID, Name: c.Name, Code: code, ParentID: c.ParentID, Level: 1, Path: c.Name}
 }
 
+// ToCategoryResponseList orders the categories as a tree (parents before children).
 func ToCategoryResponseList(items []domain.ProductCategory) []CategoryResponseDTO {
 	result := make([]CategoryResponseDTO, len(items))
 	for i, c := range items {
 		result[i] = categoryResponse(c)
+		lineage := domain.CategoryLineage(items, c.ID)
+		if len(lineage) == 0 {
+			continue
+		}
+		names := make([]string, len(lineage))
+		for k, a := range lineage {
+			names[k] = a.Name
+		}
+		result[i].Level = len(lineage)
+		result[i].Path = strings.Join(names, " > ")
 	}
+	sort.SliceStable(result, func(a, b int) bool {
+		return strings.ToLower(result[a].Path) < strings.ToLower(result[b].Path)
+	})
 	return result
 }
 

@@ -15,6 +15,7 @@ type WorkflowLevelDTO struct {
 }
 
 type CreateWorkflowDTO struct {
+	Condition    string             `json:"condition"`
 	DocumentType string             `json:"documentType"`
 	Name         string             `json:"name"`
 	MinAmount    float64            `json:"minAmount"`
@@ -23,6 +24,7 @@ type CreateWorkflowDTO struct {
 }
 
 type UpdateWorkflowDTO struct {
+	Condition    string             `json:"condition"`
 	DocumentType string             `json:"documentType"`
 	Name         string             `json:"name"`
 	MinAmount    float64            `json:"minAmount"`
@@ -32,6 +34,7 @@ type UpdateWorkflowDTO struct {
 }
 
 type WorkflowResponseDTO struct {
+	Condition    string             `json:"condition"`
 	ID           uuid.UUID          `json:"id"`
 	DocumentType string             `json:"documentType"`
 	Name         string             `json:"name"`
@@ -53,7 +56,7 @@ func ToWorkflowResponse(w *domain.ApprovalWorkflow) WorkflowResponseDTO {
 		}
 	}
 	return WorkflowResponseDTO{
-		ID: w.ID, DocumentType: w.DocumentType, Name: w.Name, MinAmount: w.MinAmount,
+		ID: w.ID, Condition: w.Condition, DocumentType: w.DocumentType, Name: w.Name, MinAmount: w.MinAmount,
 		MaxAmount: w.MaxAmount, IsActive: w.IsActive, Levels: levels, CreatedAt: w.CreatedAt,
 	}
 }
@@ -80,6 +83,7 @@ type StepResponseDTO struct {
 }
 
 type RequestResponseDTO struct {
+	Category string `json:"category,omitempty"`
 	ID             uuid.UUID         `json:"id"`
 	WorkflowID     uuid.UUID         `json:"workflowId"`
 	DocumentType   string            `json:"documentType"`
@@ -105,7 +109,7 @@ func ToRequestResponse(r *domain.ApprovalRequest) RequestResponseDTO {
 		}
 	}
 	return RequestResponseDTO{
-		ID: r.ID, WorkflowID: r.WorkflowID, DocumentType: r.DocumentType, DocumentID: r.DocumentID,
+		ID: r.ID, Category: r.Category, WorkflowID: r.WorkflowID, DocumentType: r.DocumentType, DocumentID: r.DocumentID,
 		DocumentNumber: r.DocumentNumber, Amount: r.Amount, Summary: r.Summary,
 		RequesterName: r.RequesterName, RequesterEmail: r.RequesterEmail,
 		Status: r.Status, CurrentLevel: r.CurrentLevel, Steps: steps, CreatedAt: r.CreatedAt,
@@ -133,6 +137,10 @@ type SubmitDocumentDTO struct {
 	// approver/rejector from accidentally recording the approver as the requester
 	// (which would trigger a false self-approval 403).
 	SkipActorEmailFallback bool `json:"-"`
+	// SalesOrderLinked picks between Sales Order and internal stock workflows.
+	SalesOrderLinked bool
+	// Category is copied onto the request (see domain.ApprovalRequest.Category).
+	Category string
 }
 
 type SubmitResultDTO struct {
