@@ -36,6 +36,10 @@ type SupplierCertificate struct {
 	Attachment     string     `gorm:"type:text" json:"attachment,omitempty"`
 	AttachmentName string     `gorm:"type:varchar(255)" json:"attachmentName,omitempty"`
 	Notes          string     `gorm:"type:varchar(255)" json:"notes,omitempty"`
+	// RenewalLetter is the vendor's statement that an expired (or expiring)
+	// certificate is being renewed. It does not change the certificate's validity.
+	RenewalLetter     string `gorm:"type:text" json:"renewalLetter,omitempty"`
+	RenewalLetterName string `gorm:"type:varchar(255)" json:"renewalLetterName,omitempty"`
 
 	// Filled by the repository from the suppliers table (read-only).
 	SupplierName string `gorm:"-" json:"supplierName,omitempty"`

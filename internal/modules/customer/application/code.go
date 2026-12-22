@@ -31,13 +31,18 @@ type CustomerTypeInfo struct {
 }
 
 // customerCodePrefixBoth is the code prefix of the mixed type: an "&" does not
-// belong in a code, so B2B&B2C customers are numbered B2BC-00001.
-const customerCodePrefixBoth = "B2BC"
+// belong in a code, so B2B&B2C customers are numbered MIX-0001.
+// customerCodePrefixLegacyBoth is the earlier prefix of that type; codes already
+// issued keep it and still count towards the running number.
+const (
+	customerCodePrefixBoth       = "MIX"
+	customerCodePrefixLegacyBoth = "B2BC"
+)
 
-// customerCodeDigits is the width of the running number: B2B-00001.
-const customerCodeDigits = 5
+// customerCodeDigits is the width of the running number: B2B-0001.
+const customerCodeDigits = 4
 
-var customerCodeRe = regexp.MustCompile(`^(B2BC|B2B|B2C)-(\d{4,})$`)
+var customerCodeRe = regexp.MustCompile(`^(MIX|B2BC|B2B|B2C)-(\d{4,})$`)
 
 // customerCodePrefix maps a customer type onto the prefix of its code.
 func customerCodePrefix(ctype string) string {
@@ -49,7 +54,7 @@ func customerCodePrefix(ctype string) string {
 
 // customerTypeFromPrefix is the inverse of customerCodePrefix.
 func customerTypeFromPrefix(prefix string) string {
-	if prefix == customerCodePrefixBoth {
+	if prefix == customerCodePrefixBoth || prefix == customerCodePrefixLegacyBoth {
 		return CustomerTypeBoth
 	}
 	return prefix
@@ -64,7 +69,7 @@ func normalizeCustomerType(t string) (string, error) {
 		return CustomerTypeB2B, nil
 	case CustomerTypeB2B, CustomerTypeB2C, CustomerTypeBoth:
 		return t, nil
-	case "B2BC", "B2B/B2C", "B2B+B2C", "B2B&C":
+	case "MIX", "B2BC", "B2B/B2C", "B2B+B2C", "B2B&C":
 		return CustomerTypeBoth, nil
 	}
 	return "", apperrors.NewBadRequest("Tipe pelanggan harus B2B, B2C, atau B2B&B2C")
@@ -87,10 +92,9 @@ func validateB2BContact(ctype, person, phone, mobile, wa string) error {
 
 func nextCustomerSeq(ctype string, existing []string) int {
 	max := 0
-	prefix := customerCodePrefix(ctype)
 	for _, c := range existing {
 		m := customerCodeRe.FindStringSubmatch(strings.ToUpper(c))
-		if m == nil || m[1] != prefix {
+		if m == nil || customerTypeFromPrefix(m[1]) != ctype {
 			continue
 		}
 		if n, err := strconv.Atoi(m[2]); err == nil && n > max {

@@ -117,6 +117,15 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 					Description:   "Standar minimum kekuatan magnet trap (Form QC-038-CMT), dapat diubah melalui Parameter Mutu QC",
 				}).Error
 			}
+			// Existing tenants get the product line attributes once; afterwards they are
+			// user data and deleted rows are not recreated.
+			var lineCount int64
+			if err := tenantDB.Unscoped().Model(&domain.QCParameter{}).Where("product_line <> ''").Count(&lineCount).Error; err == nil && lineCount == 0 {
+				for _, p := range domain.ProductLineParameters() {
+					param := p
+					_ = tenantDB.Create(&param).Error
+				}
+			}
 			return nil
 		},
 		SeedKind: tenantMgr.SeedReference,

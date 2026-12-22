@@ -358,6 +358,23 @@ func (h *Handler) GetLastPOPrice(c *fiber.Ctx) error {
 	})
 }
 
+// GetLastPurchasePrice returns the latest price per base unit of a product.
+func (h *Handler) GetLastPurchasePrice(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	productID, err := uuid.Parse(c.Query("productId"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid productId")
+	}
+	price, err := uc.GetLastPurchasePrice(h.ctx(c), productID)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Last purchase price retrieved successfully", fiber.Map{"productId": productID, "lastPrice": price})
+}
+
 func (h *Handler) ListPurchaseOrders(c *fiber.Ctx) error {
 	uc, err := h.resolve(c)
 	if err != nil {

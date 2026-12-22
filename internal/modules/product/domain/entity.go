@@ -72,6 +72,8 @@ type ProductCategory struct {
 	Name      string     `gorm:"type:varchar(100);not null;index" json:"name"`
 	// Code is the short code (e.g. "GS") that starts every product code of the category.
 	Code string `gorm:"type:varchar(10)" json:"code,omitempty"`
+	// ParentID nests the category under another one (at most MaxCategoryDepth levels).
+	ParentID *uuid.UUID `gorm:"type:uuid;index" json:"parentId,omitempty"`
 }
 
 func (ProductCategory) TableName() string {

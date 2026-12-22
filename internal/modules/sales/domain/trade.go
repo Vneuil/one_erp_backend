@@ -28,7 +28,13 @@ func (SalesOrderRevision) TableName() string { return "sales_order_revisions" }
 const (
 	TradeKindPI = "PI"
 	TradeKindCI = "CI"
+	// TradeKindSC is the Sales Contract. It works like a PI (Sales Order, CI) but
+	// has its own running number.
+	TradeKindSC = "SC"
 )
+
+// IsContractKind reports whether kind agrees a sale before billing (PI or SC).
+func IsContractKind(kind string) bool { return kind == TradeKindPI || kind == TradeKindSC }
 
 const (
 	TradeStatusDraft     = "draft"

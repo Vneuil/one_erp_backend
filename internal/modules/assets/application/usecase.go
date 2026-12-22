@@ -20,7 +20,11 @@ var defaultCategories = []domain.AssetCategory{
 	{Value: "IT & Computers", Label: "Perangkat IT & Komputer"},
 	{Value: "Furniture & Office", Label: "Furnitur & Peralatan Kantor"},
 	{Value: "Buildings", Label: "Bangunan & Properti"},
+	{Value: intangibleCategoryValue, Label: "Aset Tidak Berwujud (Software, Lisensi, Merek)"},
 }
+
+// intangibleCategoryValue keeps intangible fixed assets apart from tangible ones.
+const intangibleCategoryValue = "Intangible Assets"
 
 var validStatuses = map[string]bool{
 	"In Use":      true,

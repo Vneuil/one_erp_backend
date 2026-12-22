@@ -36,6 +36,8 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	certs.Put("/:id", h.UpdateCertificate)
 	certs.Post("/:id/file", h.UploadCertificateFile)
 	certs.Get("/:id/file", h.DownloadCertificateFile)
+	certs.Post("/:id/renewal-letter", h.UploadRenewalLetter)
+	certs.Get("/:id/renewal-letter", h.DownloadRenewalLetter)
 	certs.Patch("/:id/status", h.SetCertificateStatus)
 	certs.Delete("/:id", h.DeleteCertificate)
 

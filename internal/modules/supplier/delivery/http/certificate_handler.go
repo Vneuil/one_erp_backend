@@ -146,6 +146,15 @@ func certIDFromParams(c *fiber.Ctx) (uuid.UUID, error) {
 
 // UploadCertificateFile uploads a certificate proof file and binds its key to the supplier certificate.
 func (h *Handler) UploadCertificateFile(c *fiber.Ctx) error {
+	return h.uploadCertificateDoc(c, false)
+}
+
+// UploadRenewalLetter stores the vendor's renewal statement letter for a certificate.
+func (h *Handler) UploadRenewalLetter(c *fiber.Ctx) error {
+	return h.uploadCertificateDoc(c, true)
+}
+
+func (h *Handler) uploadCertificateDoc(c *fiber.Ctx, renewal bool) error {
 	if h.store == nil || !h.store.Enabled() {
 		return apperrors.NewServiceUnavailable("File storage is not configured.")
 	}
@@ -186,10 +195,11 @@ func (h *Handler) UploadCertificateFile(c *fiber.Ctx) error {
 		return err
 	}
 
-	updated, err := uc.Update(h.ctx(c), id, application.UpdateCertificateDTO{
-		Attachment:     &saved.Key,
-		AttachmentName: &saved.Name,
-	})
+	dto := application.UpdateCertificateDTO{Attachment: &saved.Key, AttachmentName: &saved.Name}
+	if renewal {
+		dto = application.UpdateCertificateDTO{RenewalLetter: &saved.Key, RenewalLetterName: &saved.Name}
+	}
+	updated, err := uc.Update(h.ctx(c), id, dto)
 	if err != nil {
 		return err
 	}
@@ -198,6 +208,15 @@ func (h *Handler) UploadCertificateFile(c *fiber.Ctx) error {
 
 // DownloadCertificateFile streams the stored attachment for a supplier certificate.
 func (h *Handler) DownloadCertificateFile(c *fiber.Ctx) error {
+	return h.downloadCertificateDoc(c, false)
+}
+
+// DownloadRenewalLetter streams the renewal statement letter of a certificate.
+func (h *Handler) DownloadRenewalLetter(c *fiber.Ctx) error {
+	return h.downloadCertificateDoc(c, true)
+}
+
+func (h *Handler) downloadCertificateDoc(c *fiber.Ctx, renewal bool) error {
 	id, err := certIDFromParams(c)
 	if err != nil {
 		return err
@@ -209,6 +228,9 @@ func (h *Handler) DownloadCertificateFile(c *fiber.Ctx) error {
 	cert, err := uc.GetByID(h.ctx(c), id)
 	if err != nil {
 		return err
+	}
+	if renewal {
+		cert.Attachment, cert.AttachmentName = cert.RenewalLetter, cert.RenewalLetterName
 	}
 	if cert.Attachment == "" {
 		return apperrors.NewNotFound("No file attachment on this certificate")

@@ -91,13 +91,13 @@ func formatWorkflowRange(minAmount float64, maxAmount *float64) string {
 	return fmt.Sprintf("Rp %.0f - Rp %.0f", minAmount, *maxAmount)
 }
 
-func (uc *approvalUseCase) ensureNoWorkflowOverlap(ctx context.Context, documentType string, excludeID uuid.UUID, minAmount float64, maxAmount *float64) error {
+func (uc *approvalUseCase) ensureNoWorkflowOverlap(ctx context.Context, documentType string, excludeID uuid.UUID, minAmount float64, maxAmount *float64, condition string) error {
 	existing, err := uc.repo.ListWorkflows(ctx, documentType)
 	if err != nil {
 		return apperrors.NewInternal(err, "Failed to validate approval workflow ranges")
 	}
 	for _, w := range existing {
-		if w.ID == excludeID || !w.IsActive {
+		if w.ID == excludeID || !w.IsActive || w.Condition != condition {
 			continue
 		}
 		if workflowRangesOverlap(minAmount, maxAmount, w.MinAmount, w.MaxAmount) {
@@ -121,6 +121,14 @@ func normalizeWorkflowRange(docType string, minAmount float64, maxAmount *float6
 	return minAmount, maxAmount, nil
 }
 
+func normalizeCondition(c string) (string, error) {
+	switch c = strings.TrimSpace(c); c {
+	case domain.ConditionAny, domain.ConditionSalesOrder, domain.ConditionNonSalesOrder:
+		return c, nil
+	}
+	return "", apperrors.NewBadRequest("condition must be empty, sales_order or non_sales_order")
+}
+
 func (uc *approvalUseCase) CreateWorkflow(ctx context.Context, dto CreateWorkflowDTO) (*WorkflowResponseDTO, error) {
 	docType := strings.TrimSpace(dto.DocumentType)
 	name := strings.TrimSpace(dto.Name)
@@ -130,11 +138,15 @@ func (uc *approvalUseCase) CreateWorkflow(ctx context.Context, dto CreateWorkflo
 	if len(dto.Levels) == 0 {
 		return nil, apperrors.NewBadRequest("At least one approval level is required")
 	}
+	condition, err := normalizeCondition(dto.Condition)
+	if err != nil {
+		return nil, err
+	}
 	minAmt, maxAmt, err := normalizeWorkflowRange(docType, dto.MinAmount, dto.MaxAmount)
 	if err != nil {
 		return nil, err
 	}
-	if err := uc.ensureNoWorkflowOverlap(ctx, docType, uuid.Nil, minAmt, maxAmt); err != nil {
+	if err := uc.ensureNoWorkflowOverlap(ctx, docType, uuid.Nil, minAmt, maxAmt, condition); err != nil {
 		return nil, err
 	}
 
@@ -157,6 +169,7 @@ func (uc *approvalUseCase) CreateWorkflow(ctx context.Context, dto CreateWorkflo
 		Name:         name,
 		MinAmount:    minAmt,
 		MaxAmount:    maxAmt,
+		Condition:    condition,
 		IsActive:     true,
 		Levels:       levels,
 	}
@@ -192,6 +205,10 @@ func (uc *approvalUseCase) UpdateWorkflow(ctx context.Context, id uuid.UUID, dto
 	if len(dto.Levels) == 0 {
 		return nil, apperrors.NewBadRequest("At least one approval level is required")
 	}
+	condition, err := normalizeCondition(dto.Condition)
+	if err != nil {
+		return nil, err
+	}
 	minAmt, maxAmt, err := normalizeWorkflowRange(docType, dto.MinAmount, dto.MaxAmount)
 	if err != nil {
 		return nil, err
@@ -202,7 +219,7 @@ func (uc *approvalUseCase) UpdateWorkflow(ctx context.Context, id uuid.UUID, dto
 		targetActive = *dto.IsActive
 	}
 	if targetActive {
-		if err := uc.ensureNoWorkflowOverlap(ctx, docType, w.ID, minAmt, maxAmt); err != nil {
+		if err := uc.ensureNoWorkflowOverlap(ctx, docType, w.ID, minAmt, maxAmt, condition); err != nil {
 			return nil, err
 		}
 	}
@@ -226,6 +243,7 @@ func (uc *approvalUseCase) UpdateWorkflow(ctx context.Context, id uuid.UUID, dto
 	w.Name = name
 	w.MinAmount = minAmt
 	w.MaxAmount = maxAmt
+	w.Condition = condition
 	w.IsActive = targetActive
 	w.Levels = levels
 
@@ -275,6 +293,7 @@ func (uc *approvalUseCase) SubmitDocument(ctx context.Context, dto SubmitDocumen
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to match approval workflow")
 	}
+	matches = domain.SelectWorkflows(matches, dto.SalesOrderLinked)
 	if len(matches) == 0 {
 		return &SubmitResultDTO{RequiresApproval: false}, nil
 	}
@@ -307,6 +326,7 @@ func (uc *approvalUseCase) SubmitDocument(ctx context.Context, dto SubmitDocumen
 
 	req := &domain.ApprovalRequest{
 		WorkflowID:     workflow.ID,
+		Category:       dto.Category,
 		DocumentType:   dto.DocumentType,
 		DocumentID:     dto.DocumentID,
 		DocumentNumber: dto.DocumentNumber,

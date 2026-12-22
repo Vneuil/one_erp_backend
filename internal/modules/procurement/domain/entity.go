@@ -52,6 +52,8 @@ type PurchaseRequestLine struct {
 	// SupplierID/SupplierName: vendor per baris barang (opsional), untuk mempercepat pencarian.
 	SupplierID   *uuid.UUID `gorm:"type:uuid;index" json:"supplierId,omitempty"`
 	SupplierName string     `gorm:"type:varchar(255)" json:"supplierName,omitempty"`
+	// UnitPrice is the estimated price per ordered unit; 0 means "not set" (master price applies).
+	UnitPrice float64 `gorm:"type:decimal(15,2);default:0" json:"unitPrice"`
 }
 
 func (PurchaseRequestLine) TableName() string {
@@ -79,6 +81,8 @@ type PurchaseOrder struct {
 	VATRate           float64    `gorm:"type:decimal(5,2);default:0" json:"vatRate"`
 	VATAmount         float64    `gorm:"type:decimal(15,2);default:0" json:"vatAmount"`
 	TotalAmount       float64    `gorm:"type:decimal(15,2);default:0" json:"totalAmount"`
+	// PaymentSchedule is an optional staged TOP (percentages summing to 100).
+	PaymentSchedule   []PaymentTermStep `gorm:"type:text;serializer:json" json:"paymentSchedule,omitempty"`
 	FreightScheme     string     `gorm:"type:varchar(50);default:'franco'" json:"freightScheme"` // franco | loco
 	FreightCost       float64    `gorm:"type:decimal(15,2);default:0" json:"freightCost"`
 	AdditionalCost    float64    `gorm:"type:decimal(15,2);default:0" json:"additionalCost"`
@@ -363,6 +367,10 @@ func (SupplierUnitSize) TableName() string {
 }
 
 type ProcurementRepository interface {
+	// GetLastPurchasePrice is the price per base unit on the latest purchase order
+	// of the product, from any supplier (0 when it was never ordered).
+	GetLastPurchasePrice(ctx context.Context, productID uuid.UUID) (float64, error)
+
 	// Supplier unit sizes
 	ListSupplierUnitSizes(ctx context.Context, supplierID uuid.UUID) ([]SupplierUnitSize, error)
 	UpsertSupplierUnitSize(ctx context.Context, s *SupplierUnitSize) error

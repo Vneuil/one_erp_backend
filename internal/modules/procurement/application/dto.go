@@ -16,6 +16,8 @@ type PurchaseRequestLineDTO struct {
 	Unit       string     `json:"unit,omitempty"`
 	UnitFactor float64    `json:"unitFactor,omitempty"`
 	SupplierID *uuid.UUID `json:"supplierId,omitempty"`
+	// UnitPrice per ordered unit; editable estimate.
+	UnitPrice float64 `json:"unitPrice,omitempty"`
 }
 
 type CreatePurchaseRequestDTO struct {
@@ -54,6 +56,7 @@ type PurchaseRequestLineResponseDTO struct {
 	UnitFactor   float64    `json:"unitFactor"`
 	SupplierID   *uuid.UUID `json:"supplierId,omitempty"`
 	SupplierName string     `json:"supplierName,omitempty"`
+	UnitPrice    float64    `json:"unitPrice"`
 }
 
 type PurchaseRequestResponseDTO struct {
@@ -84,7 +87,7 @@ func ToPurchaseRequestResponse(pr *domain.PurchaseRequest) *PurchaseRequestRespo
 	}
 	lines := make([]PurchaseRequestLineResponseDTO, len(pr.Lines))
 	for i, l := range pr.Lines {
-		lines[i] = PurchaseRequestLineResponseDTO{ID: l.ID, ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes, Unit: l.Unit, UnitFactor: lineFactor(l.UnitFactor), SupplierID: l.SupplierID, SupplierName: l.SupplierName}
+		lines[i] = PurchaseRequestLineResponseDTO{ID: l.ID, ProductID: l.ProductID, Quantity: l.Quantity, Notes: l.Notes, Unit: l.Unit, UnitFactor: lineFactor(l.UnitFactor), SupplierID: l.SupplierID, SupplierName: l.SupplierName, UnitPrice: l.UnitPrice}
 	}
 	return &PurchaseRequestResponseDTO{
 		ID: pr.ID, RequestNo: pr.RequestNo, RequestedBy: pr.RequestedBy, Department: pr.Department,
@@ -115,6 +118,7 @@ type PurchaseOrderLineDTO struct {
 }
 
 type CreatePurchaseOrderDTO struct {
+	PaymentSchedule []domain.PaymentTermStep `json:"paymentSchedule,omitempty"`
 	SupplierID         uuid.UUID  `json:"supplierId"`
 	SupplierName       string     `json:"supplierName"`
 	PaymentTermID      *uuid.UUID `json:"paymentTermId,omitempty"`
@@ -141,6 +145,7 @@ type CreatePurchaseOrderDTO struct {
 }
 
 type UpdatePurchaseOrderDTO struct {
+	PaymentSchedule *[]domain.PaymentTermStep `json:"paymentSchedule,omitempty"`
 	SupplierID        uuid.UUID              `json:"supplierId"`
 	SupplierName      string                 `json:"supplierName"`
 	PaymentTermID     *uuid.UUID             `json:"paymentTermId,omitempty"`
@@ -180,6 +185,7 @@ type PurchaseOrderLineResponseDTO struct {
 }
 
 type PurchaseOrderResponseDTO struct {
+	PaymentSchedule []domain.PaymentTermStep `json:"paymentSchedule,omitempty"`
 	ID                uuid.UUID                      `json:"id"`
 	OrderNo           string                         `json:"orderNo"`
 	SupplierID        uuid.UUID                      `json:"supplierId"`
@@ -230,7 +236,7 @@ func ToPurchaseOrderResponse(po *domain.PurchaseOrder) *PurchaseOrderResponseDTO
 		Currency: po.Currency, BaseAmount: po.BaseAmount, CreatedByEmail: po.CreatedByEmail,
 		ApprovedByID: po.ApprovedByID, ApprovedByName: po.ApprovedByName, ApprovedAt: po.ApprovedAt,
 		FreightScheme: po.FreightScheme, FreightCost: po.FreightCost, AdditionalCost: po.AdditionalCost, QualityNotes: po.QualityNotes,
-		Lines: lines, CreatedAt: po.CreatedAt,
+		Lines: lines, CreatedAt: po.CreatedAt, PaymentSchedule: po.PaymentSchedule,
 	}
 }
 

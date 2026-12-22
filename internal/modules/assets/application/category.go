@@ -39,10 +39,17 @@ func (uc *assetsUseCase) ensureDefaultCategories(ctx context.Context) ([]domain.
 	if err != nil {
 		return nil, err
 	}
+	seed := defaultCategories
 	if len(list) > 0 {
-		return list, nil
+		// Tables seeded before intangible assets existed only miss that category.
+		for _, c := range list {
+			if c.Value == intangibleCategoryValue {
+				return list, nil
+			}
+		}
+		seed = defaultCategories[len(defaultCategories)-1:]
 	}
-	for _, d := range defaultCategories {
+	for _, d := range seed {
 		c := d
 		if err := uc.repo.CreateCategory(ctx, &c); err != nil {
 			return nil, err

@@ -8,6 +8,7 @@ import (
 )
 
 type CreateQCParameterDTO struct {
+	ProductLine string `json:"productLine,omitempty"`
 	ProductID     *uuid.UUID           `json:"productId,omitempty"`
 	ProcessCode   string               `json:"processCode" validate:"required"`
 	Name          string               `json:"name" validate:"required"`
@@ -23,6 +24,7 @@ type CreateQCParameterDTO struct {
 }
 
 type UpdateQCParameterDTO struct {
+	ProductLine string `json:"productLine,omitempty"`
 	ProcessCode   string               `json:"processCode"`
 	Name          string               `json:"name"`
 	ParamType     domain.ParameterType `json:"paramType"`
@@ -37,6 +39,7 @@ type UpdateQCParameterDTO struct {
 }
 
 type QCParameterResponseDTO struct {
+	ProductLine string `json:"productLine,omitempty"`
 	ID            uuid.UUID            `json:"id"`
 	ProductID     *uuid.UUID           `json:"productId,omitempty"`
 	ProcessCode   string               `json:"processCode"`
