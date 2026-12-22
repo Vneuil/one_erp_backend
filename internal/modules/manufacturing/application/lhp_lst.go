@@ -32,8 +32,10 @@ type CreateLHPItemInput struct {
 	TotalWeightKg          float64 `json:"totalWeightKg"`
 	StickerNo              string  `json:"stickerNo,omitempty"`
 	RemainingStockKg       float64 `json:"remainingStockKg,omitempty"`
-	BuyerName              string  `json:"buyerName,omitempty"`
-	Notes                  string  `json:"notes,omitempty"`
+	BuyerName              string     `json:"buyerName,omitempty"`
+	PJDID                  *uuid.UUID `json:"pjdId,omitempty"`
+	PJDDocumentNo          string     `json:"pjdDocumentNo,omitempty"`
+	Notes                  string     `json:"notes,omitempty"`
 }
 
 type CreateLHPInput struct {
@@ -81,8 +83,9 @@ type CreateLSTItemInput struct {
 	BatchNo     string  `json:"batchNo"`
 	UnitKg      float64 `json:"unitKg"`
 	Packaging   string  `json:"packaging"`
-	BuyerName   string  `json:"buyerName,omitempty"`
-	QuantityPcs int     `json:"quantityPcs"`
+	BuyerName     string `json:"buyerName,omitempty"`
+	PJDDocumentNo string `json:"pjdDocumentNo,omitempty"`
+	QuantityPcs   int    `json:"quantityPcs"`
 	Notes       string  `json:"notes,omitempty"`
 }
 
@@ -250,6 +253,8 @@ func (uc *manufacturingUseCase) CreateLHP(ctx context.Context, input CreateLHPIn
 			StickerNo:              it.StickerNo,
 			RemainingStockKg:       it.RemainingStockKg,
 			BuyerName:              it.BuyerName,
+			PJDID:                  it.PJDID,
+			PJDDocumentNo:          it.PJDDocumentNo,
 			Notes:                  it.Notes,
 		})
 	}
@@ -504,6 +509,7 @@ func (uc *manufacturingUseCase) CreateLST(ctx context.Context, input CreateLSTIn
 			UnitKg:      it.UnitKg,
 			Packaging:   it.Packaging,
 			BuyerName:   it.BuyerName,
+			PJDDocumentNo: it.PJDDocumentNo,
 			QuantityPcs: it.QuantityPcs,
 			Notes:       it.Notes,
 		})
@@ -767,6 +773,7 @@ func (uc *manufacturingUseCase) GenerateLSTFromLHP(ctx context.Context, lhpID uu
 			UnitKg:      it.TotalWeightKg,
 			Packaging:   packaging,
 			BuyerName:   it.BuyerName,
+			PJDDocumentNo: it.PJDDocumentNo,
 			QuantityPcs: it.UnitPcs,
 			Notes:       it.Notes,
 		})

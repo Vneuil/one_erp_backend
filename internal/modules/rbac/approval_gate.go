@@ -131,6 +131,8 @@ var approvalRules = []approvalRule{
 	rule(http.MethodPost, `/api/v1/manufacturing/requisitions/`+idSeg+`/(acc-gudang|reject)`, "manufacturing", "inventory", "warehouse"),
 	rule(http.MethodPost, `/api/v1/qc/sieving/cmt/`+idSeg+`/(approve|reject)`, "qc", "qa"),
 	rule(http.MethodPost, `/api/v1/qc/sieving/cmt/monthly/`+idSeg+`/(approve|reject)`, "qc", "qa"),
+	rule(http.MethodPost, `/api/v1/qc/sieving/mna/`+idSeg+`/(approve|reject)`, "qc", "qa"),
+	rule(http.MethodPost, `/api/v1/qc/sieving/mnm/`+idSeg+`/(approve|reject)`, "qc", "qa"),
 	rule(http.MethodPost, `/api/v1/qc/inspections/`+idSeg+`/void`, "qa"),
 	rule(http.MethodPost, `/api/v1/qc/.+/verify-qa`, "qa"),
 	rule(http.MethodPost, `/api/v1/recruitment/candidates/`+idSeg+`/hire`, "recruitment"),
@@ -146,6 +148,8 @@ type workflowRouteRule struct {
 var workflowRouteRules = []workflowRouteRule{
 	{path: regexp.MustCompile(`^/api/v1/qc/sieving/cmt/monthly/([^/]+)/(approve|reject)$`), docType: "qc_magnet_trap_monthly"},
 	{path: regexp.MustCompile(`^/api/v1/qc/sieving/cmt/([^/]+)/(approve|reject)$`), docType: "qc_magnet_trap_cmt"},
+	{path: regexp.MustCompile(`^/api/v1/qc/sieving/mna/([^/]+)/(approve|reject)$`), docType: "qc_sieving_mna"},
+	{path: regexp.MustCompile(`^/api/v1/qc/sieving/mnm/([^/]+)/(approve|reject)$`), docType: "qc_mesh_bolt_mnm"},
 	{path: regexp.MustCompile(`^/api/v1/sales/orders/([^/]+)/(approve|reject)$`), docType: "sales_order"},
 	{path: regexp.MustCompile(`^/api/v1/sales/customer-pos/([^/]+)/(approve|reject)$`), docType: "customer_po"},
 	{path: regexp.MustCompile(`^/api/v1/sales/invoices/([^/]+)/(approve|reject)$`), docType: "sales_invoice"},

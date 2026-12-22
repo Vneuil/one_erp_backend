@@ -365,7 +365,7 @@ func permissionAllowsMethod(method, path string, perm actor.ModulePermission) (b
 				return false, "Your role does not have permission to approve documents in this module"
 			}
 		} else if isSubmitPath(path) {
-			if !perm.CanSubmit && !perm.CanManage {
+			if !perm.CanSubmit && !perm.CanCreate && !perm.CanManage {
 				return false, "Your role does not have permission to submit documents in this module"
 			}
 		} else {
@@ -482,10 +482,13 @@ func moduleFromPath(path string) string {
 	if seg == "sales" && sub == "trade-invoices" {
 		return "trade-invoices"
 	}
+	if seg == "sales" && sub == "packing-lists" {
+		return "packing-lists"
+	}
 	if seg == "manufacturing" && sub == "bom" {
 		return "bom"
 	}
-	if seg == "qc" && (sub == "reports" || sub == "parameters" || strings.HasSuffix(strings.TrimRight(path, "/"), "/verify-qa")) {
+	if seg == "qc" && (sub == "reports" || sub == "parameters" || sub == "coa" || strings.HasSuffix(strings.TrimRight(path, "/"), "/verify-qa")) {
 		return "qa"
 	}
 	if alias, ok := moduleAliases[seg]; ok {

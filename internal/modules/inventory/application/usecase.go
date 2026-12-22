@@ -102,12 +102,38 @@ func NewInventoryUseCase(repo domain.InventoryRepository, productRepo productDom
 	return uc
 }
 
-func (uc *inventoryUseCase) productInfo(ctx context.Context, id uuid.UUID) (sku, name string) {
+func (uc *inventoryUseCase) productDetails(ctx context.Context, id uuid.UUID) (sku, name, itemType, category string) {
 	p, err := uc.productRepo.GetByID(ctx, id)
 	if err != nil || p == nil {
-		return "", ""
+		return "", "", "", ""
 	}
-	return p.SKU, p.Name
+	return p.SKU, p.Name, p.ItemType, p.Category
+}
+
+func matchesOpnameItemScope(scope, itemType, category string) bool {
+	s := strings.ToLower(strings.TrimSpace(scope))
+	if s == "" || s == "all" {
+		return true
+	}
+	t := strings.ToUpper(strings.TrimSpace(itemType))
+	c := strings.ToLower(strings.TrimSpace(category))
+	switch s {
+	case "raw_material", "bm":
+		return t == "BM" || strings.Contains(c, "raw") || strings.Contains(c, "bahan baku") || strings.Contains(c, "bahan mentah") || strings.Contains(c, "baku")
+	case "finished_goods", "bj":
+		return t == "BJ" || strings.Contains(c, "finished") || strings.Contains(c, "barang jadi") || strings.Contains(c, "produk jadi") || strings.Contains(c, "jadi")
+	case "semi_finished", "sj":
+		return t == "SJ" || strings.Contains(c, "wip") || strings.Contains(c, "setengah jadi")
+	case "packaging", "km":
+		return t == "KM" || strings.Contains(c, "pack") || strings.Contains(c, "kemas")
+	default:
+		return true
+	}
+}
+
+func (uc *inventoryUseCase) productInfo(ctx context.Context, id uuid.UUID) (sku, name string) {
+	sku, name, _, _ = uc.productDetails(ctx, id)
+	return sku, name
 }
 
 func (uc *inventoryUseCase) warehouseName(ctx context.Context, id uuid.UUID) string {
@@ -289,7 +315,7 @@ func (uc *inventoryUseCase) AdjustStock(ctx context.Context, dto AdjustStockDTO)
 		if dto.Quantity < 0 {
 			movementType = domain.MovementOut
 		}
-		if dto.Reason != "" {
+		if dto.Reason != "" && !strings.EqualFold(strings.TrimSpace(dto.Reason), "Goods Receipt") {
 			movementType = domain.MovementAdjustment
 		}
 		if dto.Type != "" {
@@ -607,6 +633,11 @@ func (uc *inventoryUseCase) CreateOpname(ctx context.Context, dto CreateOpnameDT
 		auditDate = time.Now().Format("2006-01-02")
 	}
 
+	itemScope := strings.ToLower(strings.TrimSpace(dto.ItemScope))
+	if itemScope == "all" {
+		itemScope = ""
+	}
+
 	productIDs := dto.ProductIDs
 	if len(productIDs) == 0 {
 		levels, err := uc.repo.ListStockLevelsByWarehouse(ctx, dto.WarehouseID)
@@ -614,6 +645,12 @@ func (uc *inventoryUseCase) CreateOpname(ctx context.Context, dto CreateOpnameDT
 			return nil, apperrors.NewInternal(err, "Failed to list stock levels for warehouse")
 		}
 		for _, l := range levels {
+			if itemScope != "" {
+				_, _, itemType, category := uc.productDetails(ctx, l.ProductID)
+				if !matchesOpnameItemScope(itemScope, itemType, category) {
+					continue
+				}
+			}
 			productIDs = append(productIDs, l.ProductID)
 		}
 	}
@@ -642,6 +679,7 @@ func (uc *inventoryUseCase) CreateOpname(ctx context.Context, dto CreateOpnameDT
 		OpnameNo:    opnameNo,
 		WarehouseID: dto.WarehouseID,
 		AuditDate:   auditDate,
+		ItemScope:   itemScope,
 		Status:      domain.OpnameDraft,
 		Lines:       lines,
 	}
@@ -654,15 +692,16 @@ func (uc *inventoryUseCase) CreateOpname(ctx context.Context, dto CreateOpnameDT
 func (uc *inventoryUseCase) toOpnameResponse(ctx context.Context, o *domain.StockOpname) *OpnameResponseDTO {
 	lines := make([]OpnameLineResponseDTO, len(o.Lines))
 	for i, l := range o.Lines {
-		sku, name := uc.productInfo(ctx, l.ProductID)
+		sku, name, itemType, category := uc.productDetails(ctx, l.ProductID)
 		lines[i] = OpnameLineResponseDTO{
 			ID: l.ID, ProductID: l.ProductID, ProductSKU: sku, ProductName: name,
+			ItemType: itemType, Category: category,
 			SystemQty: l.SystemQty, CountedQty: l.CountedQty, Variance: l.Variance(), Counted: l.Counted,
 		}
 	}
 	return &OpnameResponseDTO{
 		ID: o.ID, OpnameNo: o.OpnameNo, WarehouseID: o.WarehouseID, WarehouseName: uc.warehouseName(ctx, o.WarehouseID),
-		AuditDate: o.AuditDate, Status: o.Status, Lines: lines, CreatedAt: o.CreatedAt,
+		AuditDate: o.AuditDate, ItemScope: o.ItemScope, Status: o.Status, Lines: lines, CreatedAt: o.CreatedAt,
 	}
 }
 

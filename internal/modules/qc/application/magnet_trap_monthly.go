@@ -50,7 +50,7 @@ func computeMagnetTrapMonthlyStats(logs []domain.MagnetTrapLog, currentVerificat
 		stats.totalLogs++
 		stats.allLogs = append(stats.allLogs, l)
 
-		isApproved := strings.EqualFold(l.ApprovalStatus, "approved")
+		isApproved := strings.EqualFold(l.ApprovalStatus, "approved") || strings.EqualFold(l.DocumentStatus, types.DocStatusPosted)
 		if isApproved {
 			stats.monitoredLogs++
 			stats.approvedLogs = append(stats.approvedLogs, l)
@@ -327,8 +327,8 @@ func (uc *qcUseCase) SubmitMagnetTrapMonthlyVerification(ctx context.Context, id
 	if v.ApprovalStatus == "approved" || v.IsPosted() {
 		return nil, apperrors.NewConflict("Rekap verifikasi bulanan sudah terverifikasi")
 	}
-	if v.ApprovalStatus != "draft" && v.ApprovalStatus != "revised" && v.ApprovalStatus != "" {
-		return nil, apperrors.NewConflict(fmt.Sprintf("Rekap bulanan berstatus %s harus direvisi terlebih dahulu sebelum diajukan ulang", v.ApprovalStatus))
+	if v.ApprovalStatus != "draft" && v.ApprovalStatus != "revised" && v.ApprovalStatus != "rejected" && v.ApprovalStatus != "" {
+		return nil, apperrors.NewConflict(fmt.Sprintf("Rekap bulanan berstatus %s tidak dapat diajukan ulang", v.ApprovalStatus))
 	}
 
 	logs, err := uc.repo.ListMagnetTrapLogs(ctx, v.CheckMonth, v.Room, v.MachineNo)

@@ -1304,6 +1304,7 @@ func (uc *procurementUseCase) CreateGoodsReceipt(ctx context.Context, dto Create
 			WeightAdjustment:   l.WeightAdjustment,
 			AdjustmentReason:   strings.TrimSpace(l.AdjustmentReason),
 			PackageSize:        l.PackageSize,
+			Notes:              strings.TrimSpace(l.Notes),
 		}
 	}
 
@@ -1312,7 +1313,36 @@ func (uc *procurementUseCase) CreateGoodsReceipt(ctx context.Context, dto Create
 		receivedDate = time.Now().Format("2006-01-02")
 	}
 
-	seq, receiptNo, err := docseq.NextSeq(ctx, uc.repo, "LBM", receivedDate)
+	receiptType := strings.ToLower(strings.TrimSpace(dto.ReceiptType))
+	if receiptType != "lbm" && receiptType != "lbk" {
+		// Auto-detect LBK when all received items are packaging (ItemType=KM or category pack/kemas).
+		allPkg := len(lines) > 0 && uc.productRepo != nil
+		for _, l := range lines {
+			if !allPkg {
+				break
+			}
+			prod, pErr := uc.productRepo.GetByID(ctx, l.ProductID)
+			if pErr != nil || prod == nil {
+				allPkg = false
+				break
+			}
+			catLow := strings.ToLower(prod.Category)
+			if strings.ToUpper(prod.ItemType) != "KM" && !strings.Contains(catLow, "pack") && !strings.Contains(catLow, "kemas") {
+				allPkg = false
+			}
+		}
+		if allPkg {
+			receiptType = "lbk"
+		} else {
+			receiptType = "lbm"
+		}
+	}
+	prefix, docCode := "LBM", "GDG-001-LBM"
+	if receiptType == "lbk" {
+		prefix, docCode = "LBK", "GDG-001-LBK"
+	}
+
+	seq, receiptNo, err := docseq.NextSeq(ctx, uc.repo, prefix, receivedDate)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to generate goods receipt number")
 	}
@@ -1325,22 +1355,44 @@ func (uc *procurementUseCase) CreateGoodsReceipt(ctx context.Context, dto Create
 	if revCode == "" {
 		revCode = "00"
 	}
+	plasticTare := 0.0
+	if dto.PlasticTare != nil {
+		if *dto.PlasticTare >= 0 {
+			plasticTare = *dto.PlasticTare
+		}
+	} else if receiptType == "lbm" {
+		plasticTare = 0.15
+	}
+	defaultBagWeight := dto.DefaultBagWeight
+	if receiptType == "lbm" && defaultBagWeight <= 0 {
+		defaultBagWeight = 10
+	}
+	now := time.Now()
+	adminSigner := strings.TrimSpace(dto.ReceivedBy)
+	if adminSigner == "" {
+		adminSigner = strings.TrimSpace(actor.DisplayNameFrom(ctx))
+	}
 	gr := &domain.GoodsReceipt{
 		ReceiptNo:        receiptNo,
-		DocumentCode:     "GDG-001-LBM",
+		DocumentCode:     docCode,
 		RevisionCode:     revCode,
+		ReceiptType:      receiptType,
 		PurchaseOrderID:  dto.PurchaseOrderID,
 		ReceivedDate:     receivedDate,
 		WarehouseID:      dto.WarehouseID,
 		ReceivedBy:       dto.ReceivedBy,
+		AdminSignedBy:    adminSigner,
+		AdminSignedAt:    &now,
 		Status:           "draft",
 		DeliveryNoteNo:   dto.DeliveryNoteNo,
 		SuratJalanQty:    dto.SuratJalanQty,
 		SuratJalanMatch:  strings.ToUpper(strings.TrimSpace(dto.SuratJalanMatch)),
 		SugarCondition:   dto.SugarCondition,
 		PackageCondition: dto.PackageCondition,
-		PlasticTare:      dto.PlasticTare,
-		Notes:            dto.Notes,
+		PlasticTare:      plasticTare,
+		DefaultBagWeight: defaultBagWeight,
+		PalletCapacity:   dto.PalletCapacity,
+		Notes:            strings.TrimSpace(dto.Notes),
 		Lines:            lines,
 	}
 	if err := uc.repo.CreateGoodsReceipt(ctx, gr); err != nil {
@@ -1457,18 +1509,37 @@ func (uc *procurementUseCase) SaveBagEntries(ctx context.Context, goodsReceiptID
 	for _, req := range dto.Entries {
 		if cur, ok := entryByRow[req.RowNumber]; ok {
 			cur.WeightActual = req.WeightActual
+			if req.Notes != nil {
+				cur.Notes = strings.TrimSpace(*req.Notes)
+			}
 			toUpdate = append(toUpdate, *cur)
 		} else {
+			notes := ""
+			if req.Notes != nil {
+				notes = strings.TrimSpace(*req.Notes)
+			}
 			toUpdate = append(toUpdate, domain.GoodsReceiptBagEntry{
 				GoodsReceiptLineID: dto.LineID,
 				RowNumber:          req.RowNumber,
 				WeightActual:       req.WeightActual,
+				Notes:              notes,
 			})
 		}
 	}
 
 	if err := uc.repo.SaveBagEntries(ctx, dto.LineID, toUpdate); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to save bag entries")
+	}
+	// Stamp warehouse staff signer/timestamp when saving per-sack entries (S2-07)
+	now := time.Now()
+	whSigner := strings.TrimSpace(actor.DisplayNameFrom(ctx))
+	if whSigner == "" {
+		whSigner = strings.TrimSpace(actor.EmailFrom(ctx))
+	}
+	if whSigner != "" {
+		gr.WarehouseSignedBy = whSigner
+		gr.WarehouseSignedAt = &now
+		_ = uc.repo.UpdateGoodsReceipt(ctx, gr)
 	}
 
 	saved, err := uc.repo.ListBagEntriesForLine(ctx, dto.LineID)
@@ -1482,6 +1553,7 @@ func (uc *procurementUseCase) SaveBagEntries(ctx context.Context, goodsReceiptID
 			ID:           e.ID,
 			RowNumber:    e.RowNumber,
 			WeightActual: e.WeightActual,
+			Notes:        e.Notes,
 		}
 	}
 	return resp, nil
@@ -1507,6 +1579,11 @@ func (uc *procurementUseCase) ConfirmGoodsReceipt(ctx context.Context, id uuid.U
 		return nil, apperrors.NewNotFound("Purchase order not found")
 	}
 
+	poLineByProduct := make(map[uuid.UUID]*domain.PurchaseOrderLine, len(po.Lines))
+	for i := range po.Lines {
+		poLineByProduct[po.Lines[i].ProductID] = &po.Lines[i]
+	}
+
 	// Recalculate WeightGross, WeightTare, WeightNet & QuantityReceived from weighed bag entries if present
 	for i := range gr.Lines {
 		l := &gr.Lines[i]
@@ -1528,6 +1605,20 @@ func (uc *procurementUseCase) ConfirmGoodsReceipt(ctx context.Context, id uuid.U
 				if net < 0 {
 					net = 0
 				}
+				// Re-check PO max quantity limit after bag entry recalculation (S2-06)
+				if poLine, ok := poLineByProduct[l.ProductID]; ok {
+					factor := lineFactor(poLine.UnitFactor)
+					remaining := poLine.Quantity - poLine.QuantityReceived
+					if !isConvertedLine(factor) && net/factor > remaining+1e-6 {
+						return nil, apperrors.NewBadRequest(fmt.Sprintf("Total berat netto hasil timbang (%.2f) melebihi sisa kuantitas PO (%.2f)", net/factor, remaining))
+					}
+					if isConvertedLine(factor) {
+						limit := receiptLimit(poLine.Quantity, factor) - poLine.QuantityReceived
+						if net/factor > limit+1e-6 && strings.TrimSpace(l.ToleranceReason) == "" {
+							return nil, apperrors.NewBadRequest(fmt.Sprintf("Total hasil timbang (%.2f) melebihi batas toleransi PO (+%.0f%%)", net/factor, receiptTolerancePct))
+						}
+					}
+				}
 				l.WeightGross = &sumGross
 				l.WeightTare = &tare
 				l.WeightNet = &net
@@ -1537,11 +1628,12 @@ func (uc *procurementUseCase) ConfirmGoodsReceipt(ctx context.Context, id uuid.U
 		}
 	}
 
-	// Increase on-hand stock for each received line
+	// Increase on-hand stock for each received line (Type: "in" so KSB classifies cleanly)
 	if uc.inventoryUC != nil && gr.WarehouseID != nil {
 		for _, l := range gr.Lines {
 			if _, err := uc.inventoryUC.AdjustStock(ctx, inventoryApp.AdjustStockDTO{
 				ProductID: l.ProductID, WarehouseID: *gr.WarehouseID, Quantity: int(l.QuantityReceived),
+				Type:    "in",
 				BatchNo: l.LotNumber,
 				Reason:  "Goods Receipt", Reference: gr.ReceiptNo, CreatedBy: gr.ReceivedBy,
 			}); err != nil {
@@ -1551,10 +1643,6 @@ func (uc *procurementUseCase) ConfirmGoodsReceipt(ctx context.Context, id uuid.U
 	}
 
 	// Update PO lines & status
-	poLineByProduct := make(map[uuid.UUID]*domain.PurchaseOrderLine, len(po.Lines))
-	for i := range po.Lines {
-		poLineByProduct[po.Lines[i].ProductID] = &po.Lines[i]
-	}
 	for _, l := range gr.Lines {
 		if poLine, ok := poLineByProduct[l.ProductID]; ok {
 			poLine.QuantityReceived += l.QuantityReceived / lineFactor(poLine.UnitFactor)
@@ -1580,6 +1668,15 @@ func (uc *procurementUseCase) ConfirmGoodsReceipt(ctx context.Context, id uuid.U
 		return nil, apperrors.NewInternal(err, "Failed to update purchase order status")
 	}
 
+	if gr.WarehouseSignedBy == "" {
+		now := time.Now()
+		signer := strings.TrimSpace(actor.DisplayNameFrom(ctx))
+		if signer == "" {
+			signer = gr.ReceivedBy
+		}
+		gr.WarehouseSignedBy = signer
+		gr.WarehouseSignedAt = &now
+	}
 	gr.Status = "completed"
 	if err := uc.repo.UpdateGoodsReceipt(ctx, gr); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update goods receipt status")
@@ -1618,10 +1715,28 @@ func (uc *procurementUseCase) UpdateGoodsReceipt(ctx context.Context, id uuid.UU
 		gr.PackageCondition = strings.TrimSpace(*dto.PackageCondition)
 	}
 	if dto.PlasticTare != nil {
-		gr.PlasticTare = *dto.PlasticTare
+		if *dto.PlasticTare < 0 {
+			gr.PlasticTare = 0
+		} else {
+			gr.PlasticTare = *dto.PlasticTare
+		}
+	}
+	if dto.DefaultBagWeight != nil && *dto.DefaultBagWeight > 0 {
+		gr.DefaultBagWeight = *dto.DefaultBagWeight
+	}
+	if dto.PalletCapacity != nil && *dto.PalletCapacity >= 0 {
+		gr.PalletCapacity = *dto.PalletCapacity
 	}
 	if dto.Notes != nil {
 		gr.Notes = strings.TrimSpace(*dto.Notes)
+	}
+	if len(dto.LineNotes) > 0 {
+		for i := range gr.Lines {
+			if n, ok := dto.LineNotes[gr.Lines[i].ID.String()]; ok {
+				gr.Lines[i].Notes = strings.TrimSpace(n)
+				_ = uc.repo.UpdateGoodsReceiptLine(ctx, &gr.Lines[i])
+			}
+		}
 	}
 	if gr.DocumentCode == "" || gr.DocumentCode == "GD-007-LBM" {
 		gr.DocumentCode = "GDG-001-LBM"

@@ -1,6 +1,7 @@
 package application
 
 import (
+	"strings"
 	"time"
 
 	"github.com/divinecoid/one-backend/internal/modules/procurement/domain"
@@ -278,6 +279,7 @@ type GoodsReceiptLineDTO struct {
 	WeightAdjustment float64 `json:"weightAdjustment,omitempty"`
 	AdjustmentReason string  `json:"adjustmentReason,omitempty"`
 	PackageSize      float64 `json:"packageSize,omitempty"`
+	Notes            string  `json:"notes,omitempty"`
 }
 
 type GenerateBagEntriesDTO struct {
@@ -289,6 +291,7 @@ type GenerateBagEntriesDTO struct {
 type UpdateBagEntryDTO struct {
 	RowNumber    int      `json:"rowNumber"`
 	WeightActual *float64 `json:"weightActual"`
+	Notes        *string  `json:"notes,omitempty"`
 }
 
 type SaveBagEntriesDTO struct {
@@ -300,6 +303,7 @@ type BagEntryResponseDTO struct {
 	ID           uuid.UUID `json:"id"`
 	RowNumber    int       `json:"rowNumber"`
 	WeightActual *float64  `json:"weightActual,omitempty"`
+	Notes        string    `json:"notes,omitempty"`
 }
 
 type CreateGoodsReceiptDTO struct {
@@ -311,7 +315,10 @@ type CreateGoodsReceiptDTO struct {
 	SuratJalanMatch  string                `json:"suratJalanMatch,omitempty"`
 	SugarCondition   string                `json:"sugarCondition,omitempty"`
 	PackageCondition string                `json:"packageCondition,omitempty"`
-	PlasticTare      float64               `json:"plasticTare,omitempty"`
+	PlasticTare      *float64              `json:"plasticTare,omitempty"`
+	ReceiptType      string                `json:"receiptType,omitempty"`
+	DefaultBagWeight float64               `json:"defaultBagWeight,omitempty"`
+	PalletCapacity   int                   `json:"palletCapacity,omitempty"`
 	RevisionCode     string                `json:"revisionCode,omitempty"`
 	Notes            string                `json:"notes,omitempty"`
 	Lines            []GoodsReceiptLineDTO `json:"lines"`
@@ -322,14 +329,17 @@ type CreateGoodsReceiptDTO struct {
 }
 
 type UpdateGoodsReceiptDTO struct {
-	ReceivedDate     *string  `json:"receivedDate,omitempty"`
-	DeliveryNoteNo   *string  `json:"deliveryNoteNo,omitempty"`
-	SuratJalanQty    *float64 `json:"suratJalanQty,omitempty"`
-	SuratJalanMatch  *string  `json:"suratJalanMatch,omitempty"`
-	SugarCondition   *string  `json:"sugarCondition,omitempty"`
-	PackageCondition *string  `json:"packageCondition,omitempty"`
-	PlasticTare      *float64 `json:"plasticTare,omitempty"`
-	Notes            *string  `json:"notes,omitempty"`
+	ReceivedDate     *string            `json:"receivedDate,omitempty"`
+	DeliveryNoteNo   *string            `json:"deliveryNoteNo,omitempty"`
+	SuratJalanQty    *float64           `json:"suratJalanQty,omitempty"`
+	SuratJalanMatch  *string            `json:"suratJalanMatch,omitempty"`
+	SugarCondition   *string            `json:"sugarCondition,omitempty"`
+	PackageCondition *string            `json:"packageCondition,omitempty"`
+	PlasticTare      *float64           `json:"plasticTare,omitempty"`
+	DefaultBagWeight *float64           `json:"defaultBagWeight,omitempty"`
+	PalletCapacity   *int               `json:"palletCapacity,omitempty"`
+	Notes            *string            `json:"notes,omitempty"`
+	LineNotes        map[string]string  `json:"lineNotes,omitempty"`
 }
 
 type GoodsReceiptLineResponseDTO struct {
@@ -352,30 +362,38 @@ type GoodsReceiptLineResponseDTO struct {
 	Unit                     string                `json:"unit,omitempty"`
 	UnitFactor               float64               `json:"unitFactor"`
 	ToleranceReason          string                `json:"toleranceReason,omitempty"`
+	Notes                    string                `json:"notes,omitempty"`
 	// QuantityReceivedInUnit / QuantityOrderedInUnit are the same figures in the PO line's unit.
 	QuantityReceivedInUnit float64 `json:"quantityReceivedInUnit"`
 	QuantityOrderedInUnit  float64 `json:"quantityOrderedInUnit"`
 }
 
 type GoodsReceiptResponseDTO struct {
-	ID               uuid.UUID                     `json:"id"`
-	ReceiptNo        string                        `json:"receiptNo"`
-	DocumentCode     string                        `json:"documentCode"`
-	RevisionCode     string                        `json:"revisionCode"`
-	PurchaseOrderID  uuid.UUID                     `json:"purchaseOrderId"`
-	ReceivedDate     string                        `json:"receivedDate"`
-	WarehouseID      *uuid.UUID                    `json:"warehouseId,omitempty"`
-	ReceivedBy       string                        `json:"receivedBy"`
-	Status           string                        `json:"status"`
-	DeliveryNoteNo   string                        `json:"deliveryNoteNo,omitempty"`
-	SuratJalanQty    float64                       `json:"suratJalanQty,omitempty"`
-	SuratJalanMatch  string                        `json:"suratJalanMatch,omitempty"`
-	SugarCondition   string                        `json:"sugarCondition,omitempty"`
-	PackageCondition string                        `json:"packageCondition,omitempty"`
-	PlasticTare      float64                       `json:"plasticTare,omitempty"`
-	Notes            string                        `json:"notes,omitempty"`
-	Lines            []GoodsReceiptLineResponseDTO `json:"lines,omitempty"`
-	CreatedAt        time.Time                     `json:"createdAt"`
+	ID                uuid.UUID                     `json:"id"`
+	ReceiptNo         string                        `json:"receiptNo"`
+	DocumentCode      string                        `json:"documentCode"`
+	RevisionCode      string                        `json:"revisionCode"`
+	ReceiptType       string                        `json:"receiptType"`
+	PurchaseOrderID   uuid.UUID                     `json:"purchaseOrderId"`
+	ReceivedDate      string                        `json:"receivedDate"`
+	WarehouseID       *uuid.UUID                    `json:"warehouseId,omitempty"`
+	ReceivedBy        string                        `json:"receivedBy"`
+	Status            string                        `json:"status"`
+	DeliveryNoteNo    string                        `json:"deliveryNoteNo,omitempty"`
+	SuratJalanQty     float64                       `json:"suratJalanQty,omitempty"`
+	SuratJalanMatch   string                        `json:"suratJalanMatch,omitempty"`
+	SugarCondition    string                        `json:"sugarCondition,omitempty"`
+	PackageCondition  string                        `json:"packageCondition,omitempty"`
+	PlasticTare       float64                       `json:"plasticTare"`
+	DefaultBagWeight  float64                       `json:"defaultBagWeight"`
+	PalletCapacity    int                           `json:"palletCapacity"`
+	AdminSignedBy     string                        `json:"adminSignedBy,omitempty"`
+	AdminSignedAt     *time.Time                    `json:"adminSignedAt,omitempty"`
+	WarehouseSignedBy string                        `json:"warehouseSignedBy,omitempty"`
+	WarehouseSignedAt *time.Time                    `json:"warehouseSignedAt,omitempty"`
+	Notes             string                        `json:"notes,omitempty"`
+	Lines             []GoodsReceiptLineResponseDTO `json:"lines,omitempty"`
+	CreatedAt         time.Time                     `json:"createdAt"`
 }
 
 func ToGoodsReceiptResponse(gr *domain.GoodsReceipt) *GoodsReceiptResponseDTO {
@@ -390,6 +408,7 @@ func ToGoodsReceiptResponse(gr *domain.GoodsReceipt) *GoodsReceiptResponseDTO {
 				ID:           be.ID,
 				RowNumber:    be.RowNumber,
 				WeightActual: be.WeightActual,
+				Notes:        be.Notes,
 			}
 		}
 		lines[i] = GoodsReceiptLineResponseDTO{
@@ -410,6 +429,7 @@ func ToGoodsReceiptResponse(gr *domain.GoodsReceipt) *GoodsReceiptResponseDTO {
 			Unit:                     l.Unit,
 			UnitFactor:               lineFactor(l.UnitFactor),
 			ToleranceReason:          l.ToleranceReason,
+			Notes:                    l.Notes,
 			QuantityReceivedInUnit:   l.QuantityReceived / lineFactor(l.UnitFactor),
 			QuantityOrderedInUnit:    l.QuantityOrderedRef / lineFactor(l.UnitFactor),
 		}
@@ -418,16 +438,36 @@ func ToGoodsReceiptResponse(gr *domain.GoodsReceipt) *GoodsReceiptResponseDTO {
 	if rev == "" {
 		rev = "00"
 	}
+	receiptType := strings.ToLower(strings.TrimSpace(gr.ReceiptType))
+	if receiptType == "" {
+		if strings.HasPrefix(strings.ToUpper(gr.ReceiptNo), "LBK") {
+			receiptType = "lbk"
+		} else {
+			receiptType = "lbm"
+		}
+	}
 	docCode := gr.DocumentCode
 	if docCode == "" || docCode == "GD-007-LBM" {
-		docCode = "GDG-001-LBM"
+		if receiptType == "lbk" {
+			docCode = "GDG-001-LBK"
+		} else {
+			docCode = "GDG-001-LBM"
+		}
+	}
+	defaultBagWeight := gr.DefaultBagWeight
+	if receiptType == "lbm" && defaultBagWeight <= 0 {
+		defaultBagWeight = 10
 	}
 	return &GoodsReceiptResponseDTO{
-		ID: gr.ID, ReceiptNo: gr.ReceiptNo, DocumentCode: docCode, RevisionCode: rev, PurchaseOrderID: gr.PurchaseOrderID, ReceivedDate: gr.ReceivedDate,
+		ID: gr.ID, ReceiptNo: gr.ReceiptNo, DocumentCode: docCode, RevisionCode: rev, ReceiptType: receiptType,
+		PurchaseOrderID: gr.PurchaseOrderID, ReceivedDate: gr.ReceivedDate,
 		WarehouseID: gr.WarehouseID, ReceivedBy: gr.ReceivedBy, Status: gr.Status,
 		DeliveryNoteNo: gr.DeliveryNoteNo, SuratJalanQty: gr.SuratJalanQty, SuratJalanMatch: gr.SuratJalanMatch,
 		SugarCondition: gr.SugarCondition, PackageCondition: gr.PackageCondition,
-		PlasticTare: gr.PlasticTare, Notes: gr.Notes, Lines: lines, CreatedAt: gr.CreatedAt,
+		PlasticTare: gr.PlasticTare, DefaultBagWeight: defaultBagWeight, PalletCapacity: gr.PalletCapacity,
+		AdminSignedBy: gr.AdminSignedBy, AdminSignedAt: gr.AdminSignedAt,
+		WarehouseSignedBy: gr.WarehouseSignedBy, WarehouseSignedAt: gr.WarehouseSignedAt,
+		Notes: gr.Notes, Lines: lines, CreatedAt: gr.CreatedAt,
 	}
 }
 

@@ -53,8 +53,10 @@ type ProductionOutputReportItem struct {
 	TotalWeightKg          float64   `gorm:"type:decimal(15,3);not null;default:0" json:"totalWeightKg"`
 	StickerNo              string    `gorm:"type:varchar(100)" json:"stickerNo,omitempty"`
 	RemainingStockKg       float64   `gorm:"type:decimal(12,3);default:0" json:"remainingStockKg"`
-	BuyerName              string    `gorm:"type:varchar(255)" json:"buyerName,omitempty"`
-	Notes                  string    `gorm:"type:varchar(255)" json:"notes,omitempty"`
+	BuyerName              string     `gorm:"type:varchar(255)" json:"buyerName,omitempty"`
+	PJDID                  *uuid.UUID `gorm:"type:uuid;index" json:"pjdId,omitempty"`
+	PJDDocumentNo          string     `gorm:"type:varchar(80)" json:"pjdDocumentNo,omitempty"`
+	Notes                  string     `gorm:"type:varchar(255)" json:"notes,omitempty"`
 }
 
 func (ProductionOutputReportItem) TableName() string { return "manufacturing_production_output_report_items" }
@@ -98,8 +100,9 @@ type HandoverReportItem struct {
 	BatchNo      string    `gorm:"type:varchar(100);not null;index" json:"batchNo"`
 	UnitKg       float64   `gorm:"type:decimal(12,3);not null;default:0" json:"unitKg"`
 	Packaging    string    `gorm:"type:varchar(100);not null" json:"packaging"`
-	BuyerName    string    `gorm:"type:varchar(255)" json:"buyerName,omitempty"`
-	QuantityPcs  int       `gorm:"not null;default:0" json:"quantityPcs"`
+	BuyerName     string `gorm:"type:varchar(255)" json:"buyerName,omitempty"`
+	PJDDocumentNo string `gorm:"type:varchar(80)" json:"pjdDocumentNo,omitempty"`
+	QuantityPcs   int    `gorm:"not null;default:0" json:"quantityPcs"`
 	Notes        string    `gorm:"type:varchar(255)" json:"notes,omitempty"`
 }
 

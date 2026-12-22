@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"strings"
 	financeApp "github.com/divinecoid/one-backend/internal/modules/finance/application"
 	financeInfra "github.com/divinecoid/one-backend/internal/modules/finance/infrastructure"
 
@@ -204,7 +205,22 @@ func (h *Handler) ListMovements(c *fiber.Ctx) error {
 	if err := c.QueryParser(&query); err != nil {
 		return apperrors.NewBadRequest("Invalid query parameters")
 	}
-	items, meta, err := uc.ListMovements(h.ctx(c), query)
+	ctx := h.ctx(c)
+	var prodFilter, whFilter *uuid.UUID
+	if raw := strings.TrimSpace(c.Query("productId")); raw != "" {
+		if pid, pErr := uuid.Parse(raw); pErr == nil {
+			prodFilter = &pid
+		}
+	}
+	if raw := strings.TrimSpace(c.Query("warehouseId")); raw != "" {
+		if wid, wErr := uuid.Parse(raw); wErr == nil {
+			whFilter = &wid
+		}
+	}
+	if prodFilter != nil || whFilter != nil {
+		ctx = infrastructure.WithMovementFilter(ctx, prodFilter, whFilter)
+	}
+	items, meta, err := uc.ListMovements(ctx, query)
 	if err != nil {
 		return err
 	}

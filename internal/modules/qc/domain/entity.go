@@ -364,6 +364,18 @@ type SievingMonitoringLog struct {
 	FinalQCName    string `gorm:"type:varchar(150)" json:"finalQcName,omitempty"`
 	FinalQCPassed  bool   `gorm:"not null;default:true" json:"finalQcPassed"`
 
+	// Tiered Approval: Operator input -> QC monitoring -> QA final verification
+	ApprovalStatus    string     `gorm:"type:varchar(30);not null;default:'draft';index" json:"approvalStatus"` // draft, pending_qc, pending_approval, qc_monitored, approved, rejected, revised
+	SubmittedBy       string     `gorm:"type:varchar(150)" json:"submittedBy,omitempty"`
+	SubmittedByEmail  string     `gorm:"type:varchar(150)" json:"submittedByEmail,omitempty"`
+	SubmittedAt       *time.Time `json:"submittedAt,omitempty"`
+	QCMonitoredBy     string     `gorm:"type:varchar(150)" json:"qcMonitoredBy,omitempty"`
+	QCMonitoredAt     *time.Time `json:"qcMonitoredAt,omitempty"`
+	QCMonitoringNotes string     `gorm:"type:text" json:"qcMonitoringNotes,omitempty"`
+	QAVerifiedBy      string     `gorm:"type:varchar(150)" json:"qaVerifiedBy,omitempty"`
+	QAVerifiedAt      *time.Time `json:"qaVerifiedAt,omitempty"`
+	RejectionReason   string     `gorm:"type:text" json:"rejectionReason,omitempty"`
+
 	OverallStatus string `gorm:"type:varchar(20);not null;default:'passed'" json:"overallStatus"` // passed, failed, action_required
 	Notes         string `gorm:"type:text" json:"notes,omitempty"`
 }
@@ -508,6 +520,17 @@ type MeshBoltMonitoringLog struct {
 
 	QAVerifiedBy      string     `gorm:"type:varchar(150)" json:"qaVerifiedBy,omitempty"`
 	QAVerifiedAt      *time.Time `json:"qaVerifiedAt,omitempty"`
+
+	// Tiered Approval: Operator input -> QC monitoring -> QA final verification
+	ApprovalStatus    string     `gorm:"type:varchar(30);not null;default:'draft';index" json:"approvalStatus"` // draft, pending_qc, pending_approval, qc_monitored, approved, rejected, revised
+	SubmittedBy       string     `gorm:"type:varchar(150)" json:"submittedBy,omitempty"`
+	SubmittedByEmail  string     `gorm:"type:varchar(150)" json:"submittedByEmail,omitempty"`
+	SubmittedAt       *time.Time `json:"submittedAt,omitempty"`
+	QCMonitoredBy     string     `gorm:"type:varchar(150)" json:"qcMonitoredBy,omitempty"`
+	QCMonitoredAt     *time.Time `json:"qcMonitoredAt,omitempty"`
+	QCMonitoringNotes string     `gorm:"type:text" json:"qcMonitoringNotes,omitempty"`
+	RejectionReason   string     `gorm:"type:text" json:"rejectionReason,omitempty"`
+
 	BoltLocationNotes string     `gorm:"type:text" json:"boltLocationNotes,omitempty"` // Keterangan lokasi baut
 	OverallStatus     string     `gorm:"type:varchar(20);not null;default:'passed'" json:"overallStatus"` // passed, hazard_alert
 	Notes             string     `gorm:"type:text" json:"notes,omitempty"`

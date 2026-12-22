@@ -419,6 +419,7 @@ type OvenProductionLog struct {
 	LogNo             string          `gorm:"type:varchar(50);uniqueIndex;not null" json:"logNo"`
 	ProductionOrderID *uuid.UUID      `gorm:"type:uuid;index" json:"productionOrderId,omitempty"`
 	OrderNumber       string          `gorm:"type:varchar(50)" json:"orderNumber,omitempty"`
+	ProductCode       string          `gorm:"type:varchar(100);index" json:"productCode,omitempty"`
 	Date              string          `gorm:"type:varchar(10);not null;index" json:"date"`
 	OvenNumber        string          `gorm:"type:varchar(50);not null" json:"ovenNumber"`
 	OperatorName      string          `gorm:"type:varchar(150);not null" json:"operatorName"`
@@ -441,6 +442,8 @@ type OvenCycleLine struct {
 	TimeIn              string    `gorm:"type:varchar(10);not null" json:"timeIn"`
 	TimeOut             string    `gorm:"type:varchar(10);not null" json:"timeOut"`
 	Temperature         float64   `gorm:"type:decimal(6,2);not null" json:"temperature"`
+	FinalTemperature    float64   `gorm:"type:decimal(6,2);default:0" json:"finalTemperature"`
+	TrayCount           int       `gorm:"default:0" json:"trayCount"`
 	TrayWeight          float64   `gorm:"type:decimal(10,3);not null" json:"trayWeight"`
 	PaperWeight         float64   `gorm:"type:decimal(10,3);not null" json:"paperWeight"`
 	GrossInWeight       float64   `gorm:"type:decimal(10,3);not null" json:"grossInWeight"`

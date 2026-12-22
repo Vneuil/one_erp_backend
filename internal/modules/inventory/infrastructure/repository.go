@@ -167,12 +167,32 @@ func (r *inventoryRepository) CreateMovement(ctx context.Context, m *domain.Stoc
 	return r.db.WithContext(ctx).Create(m).Error
 }
 
+type movementFilterKey struct{}
+
+// MovementFilterScope narrows ListMovements by optional product/warehouse without changing the repository interface.
+type MovementFilterScope struct {
+	ProductID   *uuid.UUID
+	WarehouseID *uuid.UUID
+}
+
+func WithMovementFilter(ctx context.Context, productID, warehouseID *uuid.UUID) context.Context {
+	return context.WithValue(ctx, movementFilterKey{}, MovementFilterScope{ProductID: productID, WarehouseID: warehouseID})
+}
+
 func (r *inventoryRepository) ListMovements(ctx context.Context, query types.PaginationQuery) ([]domain.StockMovement, int64, error) {
 	var movements []domain.StockMovement
 	var total int64
 
 	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.StockMovement{})).
 		Where(activeWarehouseFilter("inventory_stock_movements.warehouse_id"))
+	if f, ok := ctx.Value(movementFilterKey{}).(MovementFilterScope); ok {
+		if f.ProductID != nil && *f.ProductID != uuid.Nil {
+			db = db.Where("product_id = ?", *f.ProductID)
+		}
+		if f.WarehouseID != nil && *f.WarehouseID != uuid.Nil {
+			db = db.Where("warehouse_id = ?", *f.WarehouseID)
+		}
+	}
 	if query.Search != "" {
 		pattern := fmt.Sprintf("%%%s%%", query.Search)
 		db = db.Where("reference ILIKE ? OR reason ILIKE ?", pattern, pattern)

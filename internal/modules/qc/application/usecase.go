@@ -77,6 +77,12 @@ type QCUseCase interface {
 	ListSievingLogs(ctx context.Context, month string, category string, machineNo string, batchNo string) ([]domain.SievingMonitoringLog, error)
 	UpdateSievingLog(ctx context.Context, id uuid.UUID, dto UpdateSievingLogDTO) (*domain.SievingMonitoringLog, error)
 	DeleteSievingLog(ctx context.Context, id uuid.UUID) error
+	SubmitSievingLog(ctx context.Context, id uuid.UUID) (*domain.SievingMonitoringLog, error)
+	ApproveSievingLog(ctx context.Context, id uuid.UUID, comments string) (*domain.SievingMonitoringLog, error)
+	RejectSievingLog(ctx context.Context, id uuid.UUID, reason string) (*domain.SievingMonitoringLog, error)
+	OnSievingStepApproved(ctx context.Context, id uuid.UUID, step approvalApp.StepResponseDTO) error
+	FinalizeSievingApproved(ctx context.Context, id uuid.UUID, actorName string, comments string) error
+	FinalizeSievingRejected(ctx context.Context, id uuid.UUID, reason string, actorName string) error
 
 	// Magnet Trap (CMT — Form QC-038-CMT)
 	CreateMagnetTrapLog(ctx context.Context, dto CreateMagnetTrapLogDTO) (*domain.MagnetTrapLog, error)
@@ -110,6 +116,12 @@ type QCUseCase interface {
 	ListMeshBoltLogs(ctx context.Context, month string, room string, machineNo string, formType string, stageCategory string) ([]domain.MeshBoltMonitoringLog, error)
 	UpdateMeshBoltLog(ctx context.Context, id uuid.UUID, dto UpdateMeshBoltLogDTO) (*domain.MeshBoltMonitoringLog, error)
 	DeleteMeshBoltLog(ctx context.Context, id uuid.UUID) error
+	SubmitMeshBoltLog(ctx context.Context, id uuid.UUID) (*domain.MeshBoltMonitoringLog, error)
+	ApproveMeshBoltLog(ctx context.Context, id uuid.UUID, comments string) (*domain.MeshBoltMonitoringLog, error)
+	RejectMeshBoltLog(ctx context.Context, id uuid.UUID, reason string) (*domain.MeshBoltMonitoringLog, error)
+	OnMeshBoltStepApproved(ctx context.Context, id uuid.UUID, step approvalApp.StepResponseDTO) error
+	FinalizeMeshBoltApproved(ctx context.Context, id uuid.UUID, actorName string, comments string) error
+	FinalizeMeshBoltRejected(ctx context.Context, id uuid.UUID, reason string, actorName string) error
 
 	// Filter Mesh Monitoring (MNP - Gula Cair & MMV - VCO — Form QC-045-MNP / QC-045-MMV)
 	CreateFilterMeshLog(ctx context.Context, dto CreateFilterMeshLogDTO) (*domain.FilterMeshMonitoringLog, error)
@@ -1477,8 +1489,8 @@ func (uc *qcUseCase) UpdatePackagingCheck(ctx context.Context, id uuid.UUID, dto
 	if dto.QAName != "" {
 		check.QAName = dto.QAName
 	}
-	if dto.Notes != "" {
-		check.Notes = dto.Notes
+	if dto.Notes != nil {
+		check.Notes = strings.TrimSpace(*dto.Notes)
 	}
 
 	if err := uc.repo.UpdatePackagingCheck(ctx, check); err != nil {
@@ -1776,8 +1788,8 @@ func (uc *qcUseCase) UpdateArmadaCheck(ctx context.Context, id uuid.UUID, dto Up
 	if dto.TarpCondition != "" {
 		check.TarpCondition = dto.TarpCondition
 	}
-	if dto.RowRemarks != "" {
-		check.RowRemarks = dto.RowRemarks
+	if dto.RowRemarks != nil {
+		check.RowRemarks = *dto.RowRemarks
 	}
 	if dto.DoorClean != nil {
 		check.DoorClean = *dto.DoorClean
@@ -1804,8 +1816,8 @@ func (uc *qcUseCase) UpdateArmadaCheck(ctx context.Context, id uuid.UUID, dto Up
 	if dto.QAName != "" {
 		check.QAName = dto.QAName
 	}
-	if dto.Notes != "" {
-		check.Notes = dto.Notes
+	if dto.Notes != nil {
+		check.Notes = strings.TrimSpace(*dto.Notes)
 	}
 
 	if err := uc.repo.UpdateArmadaCheck(ctx, check); err != nil {
@@ -2367,8 +2379,8 @@ func (uc *qcUseCase) UpdateIncomingCheck(ctx context.Context, id uuid.UUID, dto 
 			check.QADate = &now
 		}
 	}
-	if dto.Notes != "" {
-		check.Notes = dto.Notes
+	if dto.Notes != nil {
+		check.Notes = strings.TrimSpace(*dto.Notes)
 	}
 
 	if err := uc.repo.UpdateIncomingCheck(ctx, check); err != nil {

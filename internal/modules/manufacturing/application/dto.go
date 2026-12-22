@@ -432,6 +432,8 @@ type OvenCycleLineDTO struct {
 	TimeIn              string  `json:"timeIn"`
 	TimeOut             string  `json:"timeOut"`
 	Temperature         float64 `json:"temperature"`
+	FinalTemperature    float64 `json:"finalTemperature,omitempty"`
+	TrayCount           int     `json:"trayCount,omitempty"`
 	TrayWeight          float64 `json:"trayWeight"`
 	PaperWeight         float64 `json:"paperWeight"`
 	GrossInWeight       float64 `json:"grossInWeight"`
@@ -446,6 +448,7 @@ type OvenCycleLineDTO struct {
 type CreateOvenLogDTO struct {
 	ProductionOrderID *uuid.UUID         `json:"productionOrderId,omitempty"`
 	OrderNumber       string             `json:"orderNumber,omitempty"`
+	ProductCode       string             `json:"productCode,omitempty"`
 	Date              string             `json:"date"`
 	OvenNumber        string             `json:"ovenNumber"`
 	OperatorName      string             `json:"operatorName"`
@@ -456,6 +459,7 @@ type CreateOvenLogDTO struct {
 
 type UpdateOvenLogDTO struct {
 	OrderNumber  string             `json:"orderNumber,omitempty"`
+	ProductCode  string             `json:"productCode,omitempty"`
 	Date         string             `json:"date,omitempty"`
 	OvenNumber   string             `json:"ovenNumber,omitempty"`
 	OperatorName string             `json:"operatorName,omitempty"`

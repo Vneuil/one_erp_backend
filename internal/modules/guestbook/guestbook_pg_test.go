@@ -120,7 +120,7 @@ func TestPublicGuestBookEndToEnd(t *testing.T) {
 	if _, err := svc.updateBook(context.Background(), book.ID, BookInput{EnableCheckout: &on}); err != nil {
 		t.Fatal(err)
 	}
-	tok, err := svc.accept(context.Background(), &Book{BaseEntity: book.BaseEntity, Name: book.Name, IsActive: true, EnableCheckout: true}, Submission{Name: "Sari", IDNumber: "1234567890", MeetWho: "Pak A", Purpose: "Antar barang", Acknowledged: true})
+	tok, err := svc.accept(context.Background(), &Book{BaseEntity: book.BaseEntity, Name: book.Name, IsActive: true, EnableCheckout: true}, Submission{Name: "Sari", Phone: "081234567891", IDNumber: "1234567890", MeetWho: "Pak A", Purpose: "Antar barang", Acknowledged: true})
 	if err != nil || tok == "" {
 		t.Fatalf("token=%q err=%v", tok, err)
 	}

@@ -207,6 +207,7 @@ type CreateRawMaterialStockDTO struct {
 	StorageZone      string    `json:"storageZone,omitempty"`
 	RackLocation     string    `json:"rackLocation,omitempty"`
 	PalletNo         string    `json:"palletNo,omitempty"`
+	PalletCapacity   int       `json:"palletCapacity,omitempty"`
 	ProductionDate   string    `json:"productionDate,omitempty"`
 	ExpiryDate       string    `json:"expiryDate,omitempty"`
 	StorageCondition string    `json:"storageCondition,omitempty"`
@@ -242,6 +243,7 @@ type UpdateRawMaterialStockDTO struct {
 	StorageZone      string   `json:"storageZone,omitempty"`
 	RackLocation     string   `json:"rackLocation,omitempty"`
 	PalletNo         string   `json:"palletNo,omitempty"`
+	PalletCapacity   *int     `json:"palletCapacity,omitempty"`
 	ProductionDate   string   `json:"productionDate,omitempty"`
 	ExpiryDate       string   `json:"expiryDate,omitempty"`
 	StorageCondition string   `json:"storageCondition,omitempty"`
@@ -323,6 +325,7 @@ type RawMaterialStockResponseDTO struct {
 	StorageZone       string                   `json:"storageZone"`
 	RackLocation      string                   `json:"rackLocation,omitempty"`
 	PalletNo          string                   `json:"palletNo,omitempty"`
+	PalletCapacity    int                      `json:"palletCapacity"`
 	ProductionDate    string                   `json:"productionDate,omitempty"`
 	ExpiryDate        string                   `json:"expiryDate,omitempty"`
 	ExpiryStatus      string                   `json:"expiryStatus"`
@@ -389,17 +392,43 @@ func inferCertStatus(certs, keyword, positive, negative string) string {
 	return positive
 }
 
-func recommendStockStatusFromQC(sourceType, casStatus, pbdStatus, pbkStatus string) (recommended string, gateReady bool) {
+func (uc *inventoryUseCase) isPackagingProduct(ctx context.Context, productID uuid.UUID, lbmNo string) bool {
+	if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(lbmNo)), "LBK") {
+		return true
+	}
+	if uc.productRepo == nil || productID == uuid.Nil {
+		return false
+	}
+	p, err := uc.productRepo.GetByID(ctx, productID)
+	if err != nil || p == nil {
+		return false
+	}
+	cat := strings.ToLower(p.Category)
+	return strings.ToUpper(p.ItemType) == "KM" || strings.Contains(cat, "pack") || strings.Contains(cat, "kemas")
+}
+
+func recommendStockStatusFromQC(sourceType, casStatus, pbdStatus, pbkStatus string, isPackaging ...bool) (recommended string, gateReady bool) {
 	if sourceType != domain.RawStockSourceLBM {
 		return domain.RawStockStatusAvailable, true
 	}
-	if pbdStatus == "rejected" || casStatus == "rejected" {
+	pkg := len(isPackaging) > 0 && isPackaging[0]
+	if casStatus == "rejected" || (!pkg && pbdStatus == "rejected") || (pkg && pbkStatus == "failed") {
 		return domain.RawStockStatusRejected, false
 	}
-	if pbkStatus == "failed" {
+	if casStatus == "missing" || casStatus == "" {
 		return domain.RawStockStatusQuarantine, false
 	}
-	if casStatus == "missing" || pbdStatus == "missing" {
+	if pkg {
+		if pbkStatus == "missing" || pbkStatus == "" || pbkStatus == "not_applicable" {
+			return domain.RawStockStatusQuarantine, false
+		}
+		if casStatus == "flagged" || pbkStatus == "partial" || pbdStatus == "conditional" {
+			return domain.RawStockStatusQuarantine, true
+		}
+		return domain.RawStockStatusAvailable, true
+	}
+	// Raw material: PBD mandatory, PBK optional (but cannot be failed)
+	if pbkStatus == "failed" || pbdStatus == "missing" || pbdStatus == "" {
 		return domain.RawStockStatusQuarantine, false
 	}
 	if pbdStatus == "conditional" || casStatus == "flagged" || pbkStatus == "partial" {
@@ -408,7 +437,7 @@ func recommendStockStatusFromQC(sourceType, casStatus, pbdStatus, pbkStatus stri
 	return domain.RawStockStatusAvailable, true
 }
 
-func validateSmartQCGate(sourceType, casStatus, pbdStatus, pbkStatus, targetStatus string) error {
+func validateSmartQCGate(sourceType, casStatus, pbdStatus, pbkStatus, targetStatus string, isPackaging ...bool) error {
 	if targetStatus != domain.RawStockStatusAvailable &&
 		targetStatus != domain.RawStockStatusQuarantine &&
 		targetStatus != domain.RawStockStatusRejected {
@@ -417,19 +446,44 @@ func validateSmartQCGate(sourceType, casStatus, pbdStatus, pbkStatus, targetStat
 	if sourceType != domain.RawStockSourceLBM {
 		return nil
 	}
+	pkg := len(isPackaging) > 0 && isPackaging[0]
 	if targetStatus == domain.RawStockStatusAvailable {
-		// Smart Gate (Opsi A): CAS & PBD wajib terisi DAN lolos; PBK opsional (boleh N/A) tetapi tidak boleh Failed.
-		if pbdStatus == "rejected" || casStatus == "rejected" {
-			return apperrors.NewBadRequest("Lot dengan hasil QC PBD atau CAS berstatus Rejected tidak dapat diposting ke Siap Produksi (Available). Tempatkan ke Karantina atau Ditolak.")
+		// S2-09: CAS wajib untuk keduanya; PBD wajib untuk Bahan Baku; PBK wajib untuk Bahan Kemas.
+		if casStatus == "rejected" {
+			return apperrors.NewBadRequest("Lot dengan hasil QC-CAS berstatus Rejected tidak dapat diposting ke Siap Produksi (Available). Tempatkan ke Karantina atau Ditolak.")
 		}
-		if casStatus == "missing" || casStatus == "" || pbdStatus == "missing" || pbdStatus == "" {
-			return apperrors.NewBadRequest("Form QC-CAS dan QC-PBD wajib diisi sebelum memposting lot ke status Siap Produksi (Available). Anda dapat menyimpannya sebagai Draft atau memposting ke Karantina.")
+		if casStatus == "missing" || casStatus == "" {
+			return apperrors.NewBadRequest("Form QC-CAS wajib diisi dan lolos sebelum memposting ke status Siap Produksi (Available).")
 		}
-		if casStatus != "cleared" || pbdStatus != "passed" {
-			return apperrors.NewBadRequest("Status Siap Produksi (Available) mensyaratkan QC-CAS = Cleared dan QC-PBD = Passed. Hasil QC bersyarat (Flagged/Conditional) harus diposting ke Karantina lalu dirilis oleh Supervisor.")
+		if casStatus != "cleared" {
+			return apperrors.NewBadRequest("Status Siap Produksi (Available) mensyaratkan QC-CAS = Cleared.")
 		}
-		if pbkStatus == "failed" {
-			return apperrors.NewBadRequest("Form QC-PBK berstatus Failed. Tempatkan lot ke Karantina terlebih dahulu.")
+		if pkg {
+			if pbkStatus == "failed" {
+				return apperrors.NewBadRequest("Bahan kemas dengan hasil QC-PBK berstatus Failed tidak dapat diposting ke Available.")
+			}
+			if pbkStatus == "missing" || pbkStatus == "" || pbkStatus == "not_applicable" {
+				return apperrors.NewBadRequest("Form QC-PBK wajib diisi dan lolos untuk Bahan Kemas sebelum memposting ke Available.")
+			}
+			if pbkStatus != "passed" {
+				return apperrors.NewBadRequest("Status Available untuk Bahan Kemas mensyaratkan QC-PBK = Passed.")
+			}
+			if pbdStatus == "rejected" {
+				return apperrors.NewBadRequest("Form QC-PBD berstatus Rejected. Tempatkan lot ke Karantina terlebih dahulu.")
+			}
+		} else {
+			if pbdStatus == "rejected" {
+				return apperrors.NewBadRequest("Bahan baku dengan hasil QC-PBD berstatus Rejected tidak dapat diposting ke Available.")
+			}
+			if pbdStatus == "missing" || pbdStatus == "" {
+				return apperrors.NewBadRequest("Form QC-PBD wajib diisi untuk Bahan Baku sebelum memposting ke Available.")
+			}
+			if pbdStatus != "passed" {
+				return apperrors.NewBadRequest("Status Available untuk Bahan Baku mensyaratkan QC-PBD = Passed.")
+			}
+			if pbkStatus == "failed" {
+				return apperrors.NewBadRequest("Form QC-PBK berstatus Failed. Tempatkan lot ke Karantina terlebih dahulu.")
+			}
 		}
 	}
 	return nil
@@ -540,6 +594,7 @@ func (uc *inventoryUseCase) toRawMaterialStockResponse(ctx context.Context, e *d
 		StorageZone:       e.StorageZone,
 		RackLocation:      e.RackLocation,
 		PalletNo:          e.PalletNo,
+		PalletCapacity:    e.PalletCapacity,
 		ProductionDate:    e.ProductionDate,
 		ExpiryDate:        e.ExpiryDate,
 		ExpiryStatus:      expStatus,
@@ -594,7 +649,8 @@ func (uc *inventoryUseCase) GetLBMInboundContext(ctx context.Context, goodsRecei
 		pbkStatus = raw.PBK.OverallStatus
 	}
 
-	recommended, gateReady := recommendStockStatusFromQC(domain.RawStockSourceLBM, casStatus, pbdStatus, pbkStatus)
+	firstIsPkg := len(raw.Lines) > 0 && uc.isPackagingProduct(ctx, raw.Lines[0].ProductID, raw.LBMNo)
+	recommended, gateReady := recommendStockStatusFromQC(domain.RawStockSourceLBM, casStatus, pbdStatus, pbkStatus, firstIsPkg)
 
 	lines := make([]LBMInboundLineDTO, 0, len(raw.Lines))
 	for _, l := range raw.Lines {
@@ -899,12 +955,13 @@ func (uc *inventoryUseCase) CreateRawMaterialStockEntry(ctx context.Context, dto
 	}
 
 	// Validate the Smart QC Gate up-front so a failed "Post" never leaves an orphan draft behind.
+	isPkg := uc.isPackagingProduct(ctx, dto.ProductID, lbmNo)
 	if dto.PostImmediately {
 		target := strings.TrimSpace(dto.TargetStatus)
 		if target == "" {
-			target, _ = recommendStockStatusFromQC(sourceType, casStatus, pbdStatus, pbkStatus)
+			target, _ = recommendStockStatusFromQC(sourceType, casStatus, pbdStatus, pbkStatus, isPkg)
 		}
-		if err := validateSmartQCGate(sourceType, casStatus, pbdStatus, pbkStatus, target); err != nil {
+		if err := validateSmartQCGate(sourceType, casStatus, pbdStatus, pbkStatus, target, isPkg); err != nil {
 			return nil, err
 		}
 	}
@@ -958,6 +1015,7 @@ func (uc *inventoryUseCase) CreateRawMaterialStockEntry(ctx context.Context, dto
 		StorageZone:       storageZone,
 		RackLocation:      strings.ToUpper(strings.TrimSpace(dto.RackLocation)),
 		PalletNo:          strings.ToUpper(strings.TrimSpace(dto.PalletNo)),
+		PalletCapacity:    dto.PalletCapacity,
 		ProductionDate:    strings.TrimSpace(dto.ProductionDate),
 		ExpiryDate:        strings.TrimSpace(dto.ExpiryDate),
 		StorageCondition:  storageCond,
@@ -974,7 +1032,7 @@ func (uc *inventoryUseCase) CreateRawMaterialStockEntry(ctx context.Context, dto
 	if dto.PostImmediately {
 		target := strings.TrimSpace(dto.TargetStatus)
 		if target == "" {
-			target, _ = recommendStockStatusFromQC(entry.SourceType, entry.CASStatus, entry.PBDStatus, entry.PBKStatus)
+			target, _ = recommendStockStatusFromQC(entry.SourceType, entry.CASStatus, entry.PBDStatus, entry.PBKStatus, isPkg)
 		}
 		return uc.PostRawMaterialStockEntry(ctx, entry.ID, PostRawMaterialStockDTO{
 			TargetStatus: target,
@@ -1022,6 +1080,9 @@ func (uc *inventoryUseCase) UpdateRawMaterialStockEntry(ctx context.Context, id 
 	}
 	if dto.PalletNo != "" {
 		e.PalletNo = strings.ToUpper(strings.TrimSpace(dto.PalletNo))
+	}
+	if dto.PalletCapacity != nil && *dto.PalletCapacity >= 0 {
+		e.PalletCapacity = *dto.PalletCapacity
 	}
 	if dto.ProductionDate != "" {
 		e.ProductionDate = strings.TrimSpace(dto.ProductionDate)
@@ -1203,11 +1264,12 @@ func (uc *inventoryUseCase) PostRawMaterialStockEntry(ctx context.Context, id uu
 		}
 	}
 
+	isPkg := uc.isPackagingProduct(ctx, e.ProductID, e.LBMNo)
 	target := strings.TrimSpace(dto.TargetStatus)
 	if target == "" {
-		target, _ = recommendStockStatusFromQC(e.SourceType, e.CASStatus, e.PBDStatus, e.PBKStatus)
+		target, _ = recommendStockStatusFromQC(e.SourceType, e.CASStatus, e.PBDStatus, e.PBKStatus, isPkg)
 	}
-	if err := validateSmartQCGate(e.SourceType, e.CASStatus, e.PBDStatus, e.PBKStatus, target); err != nil {
+	if err := validateSmartQCGate(e.SourceType, e.CASStatus, e.PBDStatus, e.PBKStatus, target, isPkg); err != nil {
 		return nil, err
 	}
 

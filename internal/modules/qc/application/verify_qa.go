@@ -208,6 +208,50 @@ func (uc *qcUseCase) VerifyQADocument(ctx context.Context, docType string, id uu
 		}
 		return item, nil
 
+	case "cmt", "magnet_trap":
+		item, err := uc.repo.GetMagnetTrapLogByID(ctx, id)
+		if err != nil {
+			return nil, apperrors.NewNotFound("Catatan pemakaian magnet trap CMT tidak ditemukan")
+		}
+		item.QAVerifiedBy = verifier
+		item.QAVerifiedAt = &now
+		if item.ApprovalStatus == "qc_monitored" || item.ApprovalStatus == "pending_approval" {
+			item.ApprovalStatus = "approved"
+			item.MarkPosted(verifier)
+		}
+		if err := uc.repo.UpdateMagnetTrapLog(ctx, item); err != nil {
+			return nil, apperrors.NewInternal(err)
+		}
+		return item, nil
+
+	case "mna", "sieving":
+		item, err := uc.repo.GetSievingLogByID(ctx, id)
+		if err != nil {
+			return nil, apperrors.NewNotFound("Catatan monitoring proses ayak MNA tidak ditemukan")
+		}
+		item.QAVerifiedBy = verifier
+		item.QAVerifiedAt = &now
+		item.ApprovalStatus = "approved"
+		item.MarkPosted(verifier)
+		if err := uc.repo.UpdateSievingLog(ctx, item); err != nil {
+			return nil, apperrors.NewInternal(err)
+		}
+		return item, nil
+
+	case "mnm", "mnb", "mbb", "mesh_bolt":
+		item, err := uc.repo.GetMeshBoltLogByID(ctx, id)
+		if err != nil {
+			return nil, apperrors.NewNotFound("Catatan monitoring mur & baut MNM tidak ditemukan")
+		}
+		item.QAVerifiedBy = verifier
+		item.QAVerifiedAt = &now
+		item.ApprovalStatus = "approved"
+		item.MarkPosted(verifier)
+		if err := uc.repo.UpdateMeshBoltLog(ctx, item); err != nil {
+			return nil, apperrors.NewInternal(err)
+		}
+		return item, nil
+
 	default:
 		return nil, apperrors.NewBadRequest("Tipe dokumen untuk verifikasi QA tidak dikenal: " + docType)
 	}

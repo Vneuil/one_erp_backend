@@ -889,6 +889,71 @@ func (h *Handler) DeleteSievingLog(c *fiber.Ctx) error {
 	return response.OK(c, "Monitoring proses ayak berhasil dihapus", fiber.Map{"id": id})
 }
 
+func (h *Handler) SubmitSievingLog(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	item, err := uc.SubmitSievingLog(h.approvalCtx(c), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Dokumen MNA berhasil diajukan untuk monitoring QC", item)
+}
+
+func (h *Handler) ApproveSievingLog(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto struct {
+		Comments string `json:"comments"`
+	}
+	if len(c.Body()) > 0 {
+		_ = c.BodyParser(&dto)
+	}
+	item, err := uc.ApproveSievingLog(h.approvalCtx(c), id, dto.Comments)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Tahap monitoring/verifikasi MNA berhasil diproses", item)
+}
+
+func (h *Handler) RejectSievingLog(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto struct {
+		Comments string `json:"comments"`
+		Reason   string `json:"reason"`
+	}
+	if len(c.Body()) > 0 {
+		_ = c.BodyParser(&dto)
+	}
+	reason := dto.Comments
+	if reason == "" {
+		reason = dto.Reason
+	}
+	item, err := uc.RejectSievingLog(h.approvalCtx(c), id, reason)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Dokumen MNA ditolak", item)
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Magnet Trap (CMT — Form QC-038-CMT) Handlers
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1285,6 +1350,71 @@ func (h *Handler) DeleteMeshBoltLog(c *fiber.Ctx) error {
 		return err
 	}
 	return response.OK(c, "Monitoring mur & baut berhasil dihapus", fiber.Map{"id": id})
+}
+
+func (h *Handler) SubmitMeshBoltLog(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	item, err := uc.SubmitMeshBoltLog(h.approvalCtx(c), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Dokumen MNM berhasil diajukan untuk monitoring QC", item)
+}
+
+func (h *Handler) ApproveMeshBoltLog(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto struct {
+		Comments string `json:"comments"`
+	}
+	if len(c.Body()) > 0 {
+		_ = c.BodyParser(&dto)
+	}
+	item, err := uc.ApproveMeshBoltLog(h.approvalCtx(c), id, dto.Comments)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Tahap monitoring/verifikasi MNM berhasil diproses", item)
+}
+
+func (h *Handler) RejectMeshBoltLog(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto struct {
+		Comments string `json:"comments"`
+		Reason   string `json:"reason"`
+	}
+	if len(c.Body()) > 0 {
+		_ = c.BodyParser(&dto)
+	}
+	reason := dto.Comments
+	if reason == "" {
+		reason = dto.Reason
+	}
+	item, err := uc.RejectMeshBoltLog(h.approvalCtx(c), id, reason)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Dokumen MNM ditolak", item)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -431,27 +431,33 @@ func (uc *manufacturingUseCase) ApproveRequisitionByWarehouse(ctx context.Contex
 					OccurredAt:    now,
 				})
 
-				// Deduct from physical warehouse stock levels and batches
+				// Deduct from physical warehouse stock levels and batches (S2-13: fixed Balance + also covers non-SBB BPK packaging)
+			}
+
+			if txInv != nil {
 				targetWarehouseID := req.WarehouseID
-				if targetWarehouseID == nil && sbb.WarehouseID != uuid.Nil {
-					whID := sbb.WarehouseID
-					targetWarehouseID = &whID
+				if targetWarehouseID == nil && line.RawMaterialStockID != nil {
+					if sbb, sErr := txInv.GetRawMaterialStockEntry(ctx, *line.RawMaterialStockID); sErr == nil && sbb != nil && sbb.WarehouseID != uuid.Nil {
+						whID := sbb.WarehouseID
+						targetWarehouseID = &whID
+					}
 				}
-				if targetWarehouseID != nil {
+				if targetWarehouseID != nil && line.ProductID != uuid.Nil {
+					deductInt := int(math.Round(issuedQty))
+					newBalance := 0
 					stk, err := txInv.GetStockLevel(ctx, line.ProductID, *targetWarehouseID)
 					if err == nil && stk != nil {
-						deductInt := int(math.Round(issuedQty))
 						stk.Quantity -= deductInt
 						if stk.Quantity < 0 {
 							stk.Quantity = 0
 						}
+						newBalance = stk.Quantity
 						_ = txInv.UpsertStockLevel(ctx, stk)
 					}
 
 					if line.BatchNo != "" {
 						batch, err := txInv.GetBatchByNo(ctx, line.ProductID, *targetWarehouseID, line.BatchNo)
 						if err == nil && batch != nil {
-							deductInt := int(math.Round(issuedQty))
 							batch.Quantity -= deductInt
 							if batch.Quantity < 0 {
 								batch.Quantity = 0
@@ -460,13 +466,23 @@ func (uc *manufacturingUseCase) ApproveRequisitionByWarehouse(ctx context.Contex
 						}
 					}
 
+					refDoc := req.RequestNo
+					reason := fmt.Sprintf("Pengeluaran Bahan Baku BPB %s", req.RequestNo)
+					if req.RequisitionType == domain.RequisitionTypePackaging || strings.HasPrefix(strings.ToUpper(req.RequestNo), "BPK") {
+						reason = fmt.Sprintf("Pengeluaran Bahan Kemas BPK %s", req.RequestNo)
+					} else if len(req.LBBReports) > 0 && req.LBBReports[0].ReportNo != "" {
+						refDoc = req.LBBReports[0].ReportNo
+						reason = fmt.Sprintf("Pengeluaran Bahan Baku LBB %s (Ref %s)", req.LBBReports[0].ReportNo, req.RequestNo)
+					}
+
 					mvOut := &inventoryDomain.StockMovement{
 						ProductID:   line.ProductID,
 						WarehouseID: *targetWarehouseID,
 						Type:        "out",
-						Quantity:    -int(math.Round(issuedQty)),
-						Reference:   req.RequestNo,
-						Reason:      fmt.Sprintf("Pengeluaran Bahan Baku BPB %s", req.RequestNo),
+						Quantity:    -deductInt,
+						Balance:     newBalance,
+						Reference:   refDoc,
+						Reason:      reason,
 						BatchNo:     line.BatchNo,
 					}
 					mvOut.CreatedBy = approverName
@@ -994,6 +1010,53 @@ func (uc *manufacturingUseCase) PostLBBReport(ctx context.Context, id uuid.UUID)
 	rep.PostedBy = actor.DisplayNameFrom(ctx)
 	if err := uc.repo.UpdateLBBReport(ctx, rep); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to post LBB report")
+	}
+	// If linked requisition has not deducted stock yet, deduct warehouse stock and record KSB movement (S2-13)
+	if rep.RequisitionID != nil && *rep.RequisitionID != uuid.Nil {
+		if req, rErr := uc.repo.GetRequisitionByID(ctx, *rep.RequisitionID); rErr == nil && req != nil && !req.StockDeducted && req.WarehouseID != nil {
+			_ = uc.repo.WithTransactionAndInventory(ctx, func(_ domain.ManufacturingRepository, txInv inventoryDomain.InventoryRepository) error {
+				if txInv == nil {
+					return nil
+				}
+				for i := range req.Lines {
+					line := &req.Lines[i]
+					qty := rep.TotalNetWeight
+					if qty <= 0 {
+						qty = line.QuantityIssued
+					}
+					if qty <= 0 {
+						qty = line.QuantityRequested
+					}
+					if qty <= 0 || line.ProductID == uuid.Nil {
+						continue
+					}
+					deductInt := int(math.Round(qty))
+					newBalance := 0
+					if stk, sErr := txInv.GetStockLevel(ctx, line.ProductID, *req.WarehouseID); sErr == nil && stk != nil {
+						stk.Quantity -= deductInt
+						if stk.Quantity < 0 {
+							stk.Quantity = 0
+						}
+						newBalance = stk.Quantity
+						_ = txInv.UpsertStockLevel(ctx, stk)
+					}
+					mv := &inventoryDomain.StockMovement{
+						ProductID:   line.ProductID,
+						WarehouseID: *req.WarehouseID,
+						Type:        "out",
+						Quantity:    -deductInt,
+						Balance:     newBalance,
+						Reference:   rep.ReportNo,
+						Reason:      fmt.Sprintf("Pengeluaran Bahan Baku LBB %s", rep.ReportNo),
+						BatchNo:     line.BatchNo,
+					}
+					mv.CreatedBy = rep.PostedBy
+					_ = txInv.CreateMovement(ctx, mv)
+					break
+				}
+				return nil
+			})
+		}
 	}
 	return uc.repo.GetLBBReportByID(ctx, rep.ID)
 }

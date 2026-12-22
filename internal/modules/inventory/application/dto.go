@@ -205,6 +205,7 @@ func ToTransferResponse(t *domain.StockTransfer, productSKU, productName, fromNa
 type CreateOpnameDTO struct {
 	WarehouseID uuid.UUID   `json:"warehouseId"`
 	AuditDate   string      `json:"auditDate"`
+	ItemScope   string      `json:"itemScope,omitempty"`
 	ProductIDs  []uuid.UUID `json:"productIds"`
 }
 
@@ -218,6 +219,8 @@ type OpnameLineResponseDTO struct {
 	ProductID   uuid.UUID `json:"productId"`
 	ProductSKU  string    `json:"productSku"`
 	ProductName string    `json:"productName"`
+	ItemType    string    `json:"itemType,omitempty"`
+	Category    string    `json:"category,omitempty"`
 	SystemQty   int       `json:"systemQty"`
 	CountedQty  int       `json:"countedQty"`
 	Variance    int       `json:"variance"`
@@ -230,6 +233,7 @@ type OpnameResponseDTO struct {
 	WarehouseID   uuid.UUID               `json:"warehouseId"`
 	WarehouseName string                  `json:"warehouseName"`
 	AuditDate     string                  `json:"auditDate"`
+	ItemScope     string                  `json:"itemScope,omitempty"`
 	Status        string                  `json:"status"`
 	Lines         []OpnameLineResponseDTO `json:"lines"`
 	CreatedAt     time.Time               `json:"createdAt"`

@@ -60,6 +60,16 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	trade.Post("/:id/cancel", h.CancelTradeInvoice)
 	trade.Post("/:id/create-order", h.CreateOrderFromTradeInvoice)
 
+	// Packing List (PL) menu: governed dynamically by rbac.Enforce ("packing-lists" module).
+	pl := sales.Group("/packing-lists")
+	pl.Post("/", h.CreatePackingList)
+	pl.Get("/", h.ListPackingLists)
+	pl.Get("/:id", h.GetPackingList)
+	pl.Put("/:id", h.UpdatePackingList)
+	pl.Post("/:id/issue", h.IssuePackingList)
+	pl.Post("/:id/cancel", h.CancelPackingList)
+	pl.Delete("/:id", h.DeletePackingList)
+
 	sales.Post("/invoices", h.CreateInvoice)
 	sales.Get("/invoices", h.ListInvoices)
 	sales.Get("/invoices/:id", h.GetInvoiceByID)

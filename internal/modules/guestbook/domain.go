@@ -44,6 +44,7 @@ type Entry struct {
 	MeetWho        string     `gorm:"type:varchar(255)" json:"meetWho"` // nama yang ingin dikunjungi
 	Purpose        string     `gorm:"type:varchar(500)" json:"purpose"`
 	Phone          string     `gorm:"type:varchar(30)" json:"phone"`
+	Email          string     `gorm:"type:varchar(255)" json:"email,omitempty"`
 	Notes          string     `gorm:"type:varchar(2000)" json:"notes"`
 	HasAppointment bool       `gorm:"not null;default:false" json:"hasAppointment"`                // sudah ada janji / belum
 	Approval       string     `gorm:"type:varchar(10);not null;default:'pending'" json:"approval"` // pending | approved | rejected
@@ -89,7 +90,6 @@ Menerapkan protocol kesehatan menjaga jarak, mencuci tangan, dan memakai masker.
 Wajib menggunakan Alat Pelindung Diri (masker, hair net, jas lab) dan alat pelindung lain bila diperlukan, kecuali di area-area tertentu.
 Dilarang untuk menggunakan aksesoris di area Produksi.
 Dilarang memasuki area terbatas atau yang memerlukan ijin khusus.
-Mengisi form kesehatan tamu.
 
 Tanggap Darurat:
 Bila terdengar perintah evakuasi, setiap personel wajib segera menuju titik berkumpul (assembly point) di lokasi yang ditentukan.
@@ -108,7 +108,6 @@ Follow health protocols: keep distance, wash hands, wear a mask.
 Personal protective equipment (mask, hair net, lab coat) and other protection must be worn where required, except in certain areas.
 No accessories in the Production Area.
 Do not enter restricted areas or areas requiring special permission.
-Fill in the visitor health form.
 
 Emergency Response:
 On an evacuation order, every person must go immediately to the designated assembly point.

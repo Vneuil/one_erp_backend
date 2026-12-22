@@ -90,14 +90,22 @@ func TestCreateDelivery_CCORequiredAndSnapshot(t *testing.T) {
 	uc := NewSalesUseCase(repo, nil, nil, nil)
 	ctx := docseq.WithMemory(context.Background(), docseq.NewMemorySequencer())
 
-	t.Run("rejects delivery creation when CCO is missing", func(t *testing.T) {
-		_, err := uc.CreateDelivery(ctx, CreateDeliveryDTO{
+	t.Run("allows delivery creation without CCO for non-container shipments", func(t *testing.T) {
+		res, err := uc.CreateDelivery(ctx, CreateDeliveryDTO{
 			SalesOrderID: soID,
 			CustomerName: "Eco Organic BV",
-			Lines:        []DeliveryLineDTO{{ProductID: prodID, Quantity: 50}},
+			DeliveryDate: "2026-12-22",
+			Carrier:      "Kurir Lokal",
+			Lines:        []DeliveryLineDTO{{ProductID: prodID, Quantity: 25}},
 		})
-		if err == nil || !strings.Contains(err.Error(), "Checklist Container (CCO)") {
-			t.Fatalf("expected CCO required error, got: %v", err)
+		if err != nil {
+			t.Fatalf("expected delivery without CCO to succeed, got: %v", err)
+		}
+		if res.CCODocumentNo != "" || res.ContainerNumber != "" {
+			t.Fatalf("expected empty CCO snapshot fields, got cco=%q container=%q", res.CCODocumentNo, res.ContainerNumber)
+		}
+		if res.Carrier != "Kurir Lokal" || res.DeliveryDate != "2026-12-22" {
+			t.Fatalf("unexpected carrier/date: %q / %q", res.Carrier, res.DeliveryDate)
 		}
 	})
 

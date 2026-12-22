@@ -64,9 +64,18 @@ func (h *handler) listBooks(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	out, err := s.repo.listBooks(tenantctx.WithTenantID(c.UserContext(), middleware.CurrentTenantID(c)))
+	ctx := tenantctx.WithTenantID(c.UserContext(), middleware.CurrentTenantID(c))
+	out, err := s.repo.listBooks(ctx)
 	if err != nil {
 		return apperrors.NewInternal(err, "Failed to list guest books")
+	}
+	if len(out) == 0 {
+		claims := middleware.CurrentUser(c)
+		if claims != nil && claims.CompanyID != nil && h.reg != nil {
+			if def, cErr := s.createBook(ctx, *claims.CompanyID, middleware.CurrentTenantID(c), BookInput{Name: "Factory"}); cErr == nil && def != nil {
+				out = []Book{*def}
+			}
+		}
 	}
 	for i := range out {
 		out[i].Rules, out[i].RulesEN = rulesOf(&out[i]), rulesENOf(&out[i]) // show the effective text so the editor starts from what visitors see
@@ -236,6 +245,7 @@ func (h *handler) submit(c *fiber.Ctx) error {
 		MeetWho        string `json:"meetWho"`
 		Purpose        string `json:"purpose"`
 		Phone          string `json:"phone"`
+		Email          string `json:"email"`
 		Notes          string `json:"notes"`
 		HasAppointment bool   `json:"hasAppointment"`
 		Acknowledged   bool   `json:"acknowledged"`
@@ -246,7 +256,7 @@ func (h *handler) submit(c *fiber.Ctx) error {
 	}
 	ctx := tenantctx.WithTenantID(c.UserContext(), book.TenantID)
 	token, err := s.accept(ctx, book, Submission{Name: in.Name, IDNumber: in.IDNumber, Company: in.Company, MeetWho: in.MeetWho,
-		Purpose: in.Purpose, Phone: in.Phone, Notes: in.Notes, HasAppointment: in.HasAppointment, Acknowledged: in.Acknowledged, Honeypot: in.Website})
+		Purpose: in.Purpose, Phone: in.Phone, Email: in.Email, Notes: in.Notes, HasAppointment: in.HasAppointment, Acknowledged: in.Acknowledged, Honeypot: in.Website})
 	if err != nil {
 		return err
 	}

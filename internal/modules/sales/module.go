@@ -38,6 +38,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 				&domain.SalesDownPayment{}, &domain.BillingTerm{}, &domain.SalesReturn{}, &domain.SalesReturnLine{},
 				&domain.SalesOrderRevision{}, &domain.TradeInvoice{}, &domain.TradeInvoiceLine{},
 				&domain.CustomerPO{}, &domain.CustomerPOLine{},
+				&domain.PackingList{}, &domain.PackingListLine{},
 			)
 		},
 		Seed: func(tenantDB *gorm.DB) error {

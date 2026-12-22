@@ -1015,17 +1015,24 @@ func (uc *manufacturingUseCase) CreateOvenLog(ctx context.Context, dto CreateOve
 		if c.MoistureContent > 2.0 {
 			return nil, apperrors.NewBadRequest(fmt.Sprintf("Siklus #%d memiliki kadar air %.2f%% melebihi batas maksimal LHO 2.0%%; lakukan re-oven sebelum menyimpan", c.CycleNumber, c.MoistureContent))
 		}
-		netWet := c.GrossInWeight - c.TrayWeight - c.PaperWeight
-		if netWet < 0 {
-			netWet = 0
+		paperWeight := c.PaperWeight
+		if c.TrayCount > 0 {
+			paperWeight = math.Round(float64(c.TrayCount)*0.02*10000) / 10000
 		}
-		netDry := c.GrossOutWeight - c.TrayWeight - c.PaperWeight
+		netWet := c.NetWetWeight
+		if netWet <= 0 {
+			netWet = c.GrossInWeight - c.TrayWeight - paperWeight
+			if netWet < 0 {
+				netWet = 0
+			}
+		}
+		netDry := c.GrossOutWeight - c.TrayWeight - paperWeight
 		if netDry < 0 {
 			netDry = 0
 		}
 		var lossPct float64
 		if netWet > 0 {
-			lossPct = ((netWet - netDry) / netWet) * 100
+			lossPct = math.Round((((netWet-netDry)/netWet)*100)*100) / 100
 		}
 		totalWet += netWet
 		totalDry += netDry
@@ -1035,8 +1042,10 @@ func (uc *manufacturingUseCase) CreateOvenLog(ctx context.Context, dto CreateOve
 			TimeIn:              c.TimeIn,
 			TimeOut:             c.TimeOut,
 			Temperature:         c.Temperature,
+			FinalTemperature:    c.FinalTemperature,
+			TrayCount:           c.TrayCount,
 			TrayWeight:          c.TrayWeight,
-			PaperWeight:         c.PaperWeight,
+			PaperWeight:         paperWeight,
 			GrossInWeight:       c.GrossInWeight,
 			GrossOutWeight:      c.GrossOutWeight,
 			NetWetWeight:        netWet,
@@ -1057,6 +1066,7 @@ func (uc *manufacturingUseCase) CreateOvenLog(ctx context.Context, dto CreateOve
 		LogNo:              logNo,
 		ProductionOrderID:  dto.ProductionOrderID,
 		OrderNumber:        dto.OrderNumber,
+		ProductCode:        strings.TrimSpace(dto.ProductCode),
 		Date:               dto.Date,
 		OvenNumber:         dto.OvenNumber,
 		OperatorName:       dto.OperatorName,
@@ -1079,17 +1089,24 @@ func buildOvenCycles(ovenLogID uuid.UUID, rawCycles []OvenCycleLineDTO) ([]domai
 	var totalWet, totalDry float64
 	cycles := make([]domain.OvenCycleLine, 0, len(rawCycles))
 	for _, c := range rawCycles {
-		netWet := c.GrossInWeight - c.TrayWeight - c.PaperWeight
-		if netWet < 0 {
-			netWet = 0
+		paperWeight := c.PaperWeight
+		if c.TrayCount > 0 {
+			paperWeight = math.Round(float64(c.TrayCount)*0.02*10000) / 10000
 		}
-		netDry := c.GrossOutWeight - c.TrayWeight - c.PaperWeight
+		netWet := c.NetWetWeight
+		if netWet <= 0 {
+			netWet = c.GrossInWeight - c.TrayWeight - paperWeight
+			if netWet < 0 {
+				netWet = 0
+			}
+		}
+		netDry := c.GrossOutWeight - c.TrayWeight - paperWeight
 		if netDry < 0 {
 			netDry = 0
 		}
 		var lossPct float64
 		if netWet > 0 {
-			lossPct = ((netWet - netDry) / netWet) * 100
+			lossPct = math.Round((((netWet-netDry)/netWet)*100)*100) / 100
 		}
 		totalWet += netWet
 		totalDry += netDry
@@ -1100,8 +1117,10 @@ func buildOvenCycles(ovenLogID uuid.UUID, rawCycles []OvenCycleLineDTO) ([]domai
 			TimeIn:              c.TimeIn,
 			TimeOut:             c.TimeOut,
 			Temperature:         c.Temperature,
+			FinalTemperature:    c.FinalTemperature,
+			TrayCount:           c.TrayCount,
 			TrayWeight:          c.TrayWeight,
-			PaperWeight:         c.PaperWeight,
+			PaperWeight:         paperWeight,
 			GrossInWeight:       c.GrossInWeight,
 			GrossOutWeight:      c.GrossOutWeight,
 			NetWetWeight:        netWet,
@@ -1129,6 +1148,9 @@ func (uc *manufacturingUseCase) UpdateOvenLog(ctx context.Context, id uuid.UUID,
 
 	if dto.OrderNumber != "" {
 		existing.OrderNumber = dto.OrderNumber
+	}
+	if dto.ProductCode != "" {
+		existing.ProductCode = strings.TrimSpace(dto.ProductCode)
 	}
 	if dto.Date != "" {
 		existing.Date = dto.Date

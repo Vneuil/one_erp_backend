@@ -96,6 +96,7 @@ type RawMaterialStockEntry struct {
 	StorageZone      string    `gorm:"type:varchar(60);not null;default:'Zona Organik';index" json:"storageZone"`
 	RackLocation     string    `gorm:"type:varchar(60)" json:"rackLocation,omitempty"`
 	PalletNo         string    `gorm:"type:varchar(60)" json:"palletNo,omitempty"`
+	PalletCapacity   int       `gorm:"default:0" json:"palletCapacity"`
 	ProductionDate   string    `gorm:"type:varchar(10)" json:"productionDate,omitempty"`       // YYYY-MM-DD
 	ExpiryDate       string    `gorm:"type:varchar(10);index" json:"expiryDate,omitempty"`     // YYYY-MM-DD (FEFO)
 	StorageCondition string    `gorm:"type:varchar(60);default:'Suhu Ruang Kering'" json:"storageCondition"`

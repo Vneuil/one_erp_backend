@@ -153,6 +153,7 @@ type StockOpname struct {
 	OpnameNo    string            `gorm:"type:varchar(50);index" json:"opnameNo"`
 	WarehouseID uuid.UUID         `gorm:"type:uuid;not null;index" json:"warehouseId"`
 	AuditDate   string            `gorm:"type:varchar(50)" json:"auditDate"`
+	ItemScope   string            `gorm:"type:varchar(30)" json:"itemScope,omitempty"`
 	Status      string            `gorm:"type:varchar(20);default:'draft'" json:"status"`
 	Lines       []StockOpnameLine `gorm:"foreignKey:OpnameID" json:"lines,omitempty"`
 }

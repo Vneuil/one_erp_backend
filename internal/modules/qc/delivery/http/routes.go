@@ -76,6 +76,9 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	sieving.Get("/mna/:id", h.GetSievingLog)
 	sieving.Put("/mna/:id", h.UpdateSievingLog)
 	sieving.Post("/mna/:id/post", h.postDocumentHandler("mna"))
+	sieving.Post("/mna/:id/submit", h.SubmitSievingLog)
+	sieving.Post("/mna/:id/approve", h.ApproveSievingLog)
+	sieving.Post("/mna/:id/reject", h.RejectSievingLog)
 	sieving.Delete("/mna/:id", h.DeleteSievingLog)
 
 	sieving.Get("/cmt/monthly/preview", h.PreviewMagnetTrapMonthly)
@@ -103,6 +106,9 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	sieving.Get("/mnm/:id", h.GetMeshBoltLog)
 	sieving.Put("/mnm/:id", h.UpdateMeshBoltLog)
 	sieving.Post("/mnm/:id/post", h.postDocumentHandler("mnm"))
+	sieving.Post("/mnm/:id/submit", h.SubmitMeshBoltLog)
+	sieving.Post("/mnm/:id/approve", h.ApproveMeshBoltLog)
+	sieving.Post("/mnm/:id/reject", h.RejectMeshBoltLog)
 	sieving.Delete("/mnm/:id", h.DeleteMeshBoltLog)
 
 	// Oven Monitoring (MNO)
@@ -292,6 +298,15 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	cpa.Put("/:id", h.UpdateEquipmentCleaningLog)
 	cpa.Post("/:id/post", h.postDocumentHandler("cpa"))
 	cpa.Delete("/:id", h.DeleteEquipmentCleaningLog)
+
+	// COA: Certificate of Analysis (Standalone QA Document — S2-22)
+	coa := qc.Group("/coa")
+	coa.Get("/", h.ListCOA)
+	coa.Post("/", h.CreateCOA)
+	coa.Get("/:id", h.GetCOA)
+	coa.Put("/:id", h.UpdateCOA)
+	coa.Post("/:id/post", h.PostCOA)
+	coa.Delete("/:id", h.DeleteCOA)
 
 	// VCO Dedicated Controls (MMV)
 	vco := qc.Group("/vco")

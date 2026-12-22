@@ -292,6 +292,11 @@ func (uc *qcUseCase) UpdateSievingLog(ctx context.Context, id uuid.UUID, dto Upd
 	return item, nil
 }
 
+const (
+	SievingLogDocumentType  = "qc_sieving_mna"
+	MeshBoltLogDocumentType = "qc_mesh_bolt_mnm"
+)
+
 func (uc *qcUseCase) DeleteSievingLog(ctx context.Context, id uuid.UUID) error {
 	if existing, err := uc.repo.GetSievingLogByID(ctx, id); err == nil && existing != nil {
 		if err := doclock.CheckModificationCtx(ctx, existing.DocumentStatus); err != nil {
@@ -299,6 +304,219 @@ func (uc *qcUseCase) DeleteSievingLog(ctx context.Context, id uuid.UUID) error {
 		}
 	}
 	return uc.repo.DeleteSievingLog(ctx, id)
+}
+
+func (uc *qcUseCase) SubmitSievingLog(ctx context.Context, id uuid.UUID) (*domain.SievingMonitoringLog, error) {
+	item, err := uc.repo.GetSievingLogByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewNotFound("Data monitoring proses ayak (MNA) tidak ditemukan")
+	}
+	if item.ApprovalStatus == "approved" || item.IsPosted() {
+		return nil, apperrors.NewConflict("Dokumen MNA sudah diverifikasi QA dan dikunci")
+	}
+	if item.ApprovalStatus == "pending_qc" || item.ApprovalStatus == "pending_approval" {
+		return nil, apperrors.NewConflict("Dokumen MNA sudah diajukan dan menunggu monitoring QC")
+	}
+
+	actorName := actor.DisplayNameFrom(ctx)
+	if actorName == "" {
+		actorName = item.InitialPICName
+	}
+	actorEmail := actor.EmailFrom(ctx)
+	now := time.Now()
+	uid := actor.UserIDFrom(ctx)
+	var requesterID *uuid.UUID
+	if uid != uuid.Nil {
+		requesterID = &uid
+	}
+
+	requiresApproval := false
+	if uc.approvalUC != nil {
+		summary := fmt.Sprintf("%s • %s • %s (%s)", item.CheckDate, item.MachineNo, item.ProductName, item.BatchNo)
+		if res, subErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
+			DocumentType:   SievingLogDocumentType,
+			DocumentID:     item.ID,
+			DocumentNumber: item.DocumentNo,
+			Summary:        summary,
+			RequesterID:    requesterID,
+			RequesterName:  actorName,
+			RequesterEmail: actorEmail,
+		}); subErr == nil && res != nil && res.RequiresApproval {
+			requiresApproval = true
+		} else if subErr != nil {
+			return nil, subErr
+		}
+	}
+
+	item.SubmittedBy = actorName
+	item.SubmittedByEmail = actorEmail
+	item.SubmittedAt = &now
+	item.RejectionReason = ""
+	if requiresApproval {
+		item.ApprovalStatus = "pending_approval"
+	} else {
+		item.ApprovalStatus = "pending_qc"
+	}
+	if err := uc.repo.UpdateSievingLog(ctx, item); err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal mengajukan dokumen MNA")
+	}
+	return item, nil
+}
+
+func (uc *qcUseCase) ApproveSievingLog(ctx context.Context, id uuid.UUID, comments string) (*domain.SievingMonitoringLog, error) {
+	item, err := uc.repo.GetSievingLogByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewNotFound("Data monitoring proses ayak (MNA) tidak ditemukan")
+	}
+	actorName := actor.DisplayNameFrom(ctx)
+	now := time.Now()
+
+	if item.ApprovalStatus == "pending_approval" && uc.approvalUC != nil {
+		req, rErr := uc.approvalUC.GetActiveRequestForDocument(ctx, SievingLogDocumentType, id)
+		if rErr == nil && req != nil {
+			if _, err := uc.approvalUC.ApproveStep(ctx, req.ID, approvalApp.ActOnStepDTO{
+				ActorName: actorName,
+				ActorRole: primaryActorRole(ctx),
+				Comments:  strings.TrimSpace(comments),
+			}); err != nil {
+				return nil, err
+			}
+			return uc.repo.GetSievingLogByID(ctx, id)
+		}
+	}
+
+	switch item.ApprovalStatus {
+	case "pending_qc", "pending_approval":
+		item.QCMonitoredBy = actorName
+		item.QCMonitoredAt = &now
+		if item.InitialQCName == "" {
+			item.InitialQCName = actorName
+		}
+		if item.FinalQCName == "" {
+			item.FinalQCName = actorName
+		}
+		if strings.TrimSpace(comments) != "" {
+			item.QCMonitoringNotes = strings.TrimSpace(comments)
+		}
+		item.ApprovalStatus = "qc_monitored"
+		item.RejectionReason = ""
+	case "qc_monitored":
+		item.QAVerifiedBy = actorName
+		item.QAVerifiedAt = &now
+		item.ApprovalStatus = "approved"
+		item.RejectionReason = ""
+		item.MarkPosted(actorName)
+	default:
+		return nil, apperrors.NewConflict("Dokumen MNA harus diajukan terlebih dahulu sebelum dimonitor/diverifikasi")
+	}
+
+	if err := uc.repo.UpdateSievingLog(ctx, item); err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal memproses approval MNA")
+	}
+	return item, nil
+}
+
+func (uc *qcUseCase) RejectSievingLog(ctx context.Context, id uuid.UUID, reason string) (*domain.SievingMonitoringLog, error) {
+	item, err := uc.repo.GetSievingLogByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewNotFound("Data monitoring proses ayak (MNA) tidak ditemukan")
+	}
+	actorName := actor.DisplayNameFrom(ctx)
+	if item.ApprovalStatus == "pending_approval" && uc.approvalUC != nil {
+		req, rErr := uc.approvalUC.GetActiveRequestForDocument(ctx, SievingLogDocumentType, id)
+		if rErr == nil && req != nil {
+			if _, err := uc.approvalUC.RejectStep(ctx, req.ID, approvalApp.ActOnStepDTO{
+				ActorName: actorName,
+				ActorRole: primaryActorRole(ctx),
+				Comments:  strings.TrimSpace(reason),
+			}); err != nil {
+				return nil, err
+			}
+			return uc.repo.GetSievingLogByID(ctx, id)
+		}
+	}
+	if item.ApprovalStatus == "approved" || item.IsPosted() {
+		return nil, apperrors.NewConflict("Dokumen MNA sudah final dan tidak dapat ditolak")
+	}
+	item.ApprovalStatus = "rejected"
+	item.RejectionReason = strings.TrimSpace(reason)
+	item.DocumentStatus = types.DocStatusDraft
+	item.PostedAt = nil
+	item.PostedBy = ""
+	if err := uc.repo.UpdateSievingLog(ctx, item); err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal menolak dokumen MNA")
+	}
+	return item, nil
+}
+
+func (uc *qcUseCase) OnSievingStepApproved(ctx context.Context, id uuid.UUID, step approvalApp.StepResponseDTO) error {
+	item, err := uc.repo.GetSievingLogByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	actedAt := time.Now()
+	if step.ActedAt != nil {
+		actedAt = *step.ActedAt
+	}
+	name := strings.TrimSpace(step.ActedByName)
+	if item.QCMonitoredAt == nil {
+		if name != "" {
+			item.QCMonitoredBy = name
+			if item.InitialQCName == "" {
+				item.InitialQCName = name
+			}
+		}
+		item.QCMonitoredAt = &actedAt
+		if strings.TrimSpace(step.Comments) != "" {
+			item.QCMonitoringNotes = strings.TrimSpace(step.Comments)
+		}
+		item.ApprovalStatus = "qc_monitored"
+	} else {
+		if name != "" {
+			item.QAVerifiedBy = name
+		}
+		item.QAVerifiedAt = &actedAt
+	}
+	return uc.repo.UpdateSievingLog(ctx, item)
+}
+
+func (uc *qcUseCase) FinalizeSievingApproved(ctx context.Context, id uuid.UUID, actorName string, comments string) error {
+	item, err := uc.repo.GetSievingLogByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	resolved := strings.TrimSpace(actorName)
+	if resolved == "" {
+		resolved = actor.DisplayNameFrom(ctx)
+	}
+	if item.QCMonitoredAt == nil {
+		item.QCMonitoredBy = resolved
+		item.QCMonitoredAt = &now
+		if strings.TrimSpace(comments) != "" {
+			item.QCMonitoringNotes = strings.TrimSpace(comments)
+		}
+	} else {
+		item.QAVerifiedBy = resolved
+		item.QAVerifiedAt = &now
+	}
+	item.ApprovalStatus = "approved"
+	item.RejectionReason = ""
+	item.MarkPosted(resolved)
+	return uc.repo.UpdateSievingLog(ctx, item)
+}
+
+func (uc *qcUseCase) FinalizeSievingRejected(ctx context.Context, id uuid.UUID, reason string, actorName string) error {
+	item, err := uc.repo.GetSievingLogByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	item.ApprovalStatus = "rejected"
+	item.RejectionReason = strings.TrimSpace(reason)
+	item.DocumentStatus = types.DocStatusDraft
+	item.PostedAt = nil
+	item.PostedBy = ""
+	return uc.repo.UpdateSievingLog(ctx, item)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -875,17 +1093,25 @@ func (uc *qcUseCase) OnMagnetTrapStepApproved(ctx context.Context, id uuid.UUID,
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(step.ActedByName) != "" {
-		item.QCName = strings.TrimSpace(step.ActedByName)
-	}
+	actedAt := time.Now()
 	if step.ActedAt != nil {
-		item.QCMonitoredAt = step.ActedAt
-	} else {
-		now := time.Now()
-		item.QCMonitoredAt = &now
+		actedAt = *step.ActedAt
 	}
-	if strings.TrimSpace(step.Comments) != "" {
-		item.QCMonitoringNotes = strings.TrimSpace(step.Comments)
+	name := strings.TrimSpace(step.ActedByName)
+	// Level 1 stamps QC monitoring; Level 2 (when QC monitoring already recorded) stamps QA verification without overwriting QCName.
+	if item.QCMonitoredAt == nil {
+		if name != "" {
+			item.QCName = name
+		}
+		item.QCMonitoredAt = &actedAt
+		if strings.TrimSpace(step.Comments) != "" {
+			item.QCMonitoringNotes = strings.TrimSpace(step.Comments)
+		}
+	} else {
+		if name != "" {
+			item.QAVerifiedBy = name
+		}
+		item.QAVerifiedAt = &actedAt
 	}
 	return uc.repo.UpdateMagnetTrapLog(ctx, item)
 }
@@ -901,14 +1127,21 @@ func (uc *qcUseCase) FinalizeMagnetTrapApproved(ctx context.Context, id uuid.UUI
 		resolvedActor = actor.DisplayNameFrom(ctx)
 	}
 	item.ApprovalStatus = "approved"
-	if resolvedActor != "" {
-		item.QCName = resolvedActor
-	}
 	if item.QCMonitoredAt == nil {
+		if resolvedActor != "" {
+			item.QCName = resolvedActor
+		}
 		item.QCMonitoredAt = &now
-	}
-	if strings.TrimSpace(comments) != "" {
-		item.QCMonitoringNotes = strings.TrimSpace(comments)
+		if strings.TrimSpace(comments) != "" {
+			item.QCMonitoringNotes = strings.TrimSpace(comments)
+		}
+	} else {
+		if resolvedActor != "" {
+			item.QAVerifiedBy = resolvedActor
+		}
+		if item.QAVerifiedAt == nil {
+			item.QAVerifiedAt = &now
+		}
 	}
 	item.RejectionReason = ""
 	item.MarkPosted(resolvedActor)
@@ -1288,6 +1521,219 @@ func (uc *qcUseCase) DeleteMeshBoltLog(ctx context.Context, id uuid.UUID) error 
 		}
 	}
 	return uc.repo.DeleteMeshBoltLog(ctx, id)
+}
+
+func (uc *qcUseCase) SubmitMeshBoltLog(ctx context.Context, id uuid.UUID) (*domain.MeshBoltMonitoringLog, error) {
+	item, err := uc.repo.GetMeshBoltLogByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewNotFound("Data monitoring mur & baut (MNM) tidak ditemukan")
+	}
+	if item.ApprovalStatus == "approved" || item.IsPosted() {
+		return nil, apperrors.NewConflict("Dokumen MNM sudah diverifikasi QA dan dikunci")
+	}
+	if item.ApprovalStatus == "pending_qc" || item.ApprovalStatus == "pending_approval" {
+		return nil, apperrors.NewConflict("Dokumen MNM sudah diajukan dan menunggu monitoring QC")
+	}
+
+	actorName := actor.DisplayNameFrom(ctx)
+	if actorName == "" {
+		actorName = item.InitialPICName
+	}
+	actorEmail := actor.EmailFrom(ctx)
+	now := time.Now()
+	uid := actor.UserIDFrom(ctx)
+	var requesterID *uuid.UUID
+	if uid != uuid.Nil {
+		requesterID = &uid
+	}
+
+	requiresApproval := false
+	if uc.approvalUC != nil {
+		summary := fmt.Sprintf("%s • %s • %s • %s", item.CheckDate, item.FormType, item.Room, item.MachineNo)
+		if res, subErr := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
+			DocumentType:   MeshBoltLogDocumentType,
+			DocumentID:     item.ID,
+			DocumentNumber: item.DocumentNo,
+			Summary:        summary,
+			RequesterID:    requesterID,
+			RequesterName:  actorName,
+			RequesterEmail: actorEmail,
+		}); subErr == nil && res != nil && res.RequiresApproval {
+			requiresApproval = true
+		} else if subErr != nil {
+			return nil, subErr
+		}
+	}
+
+	item.SubmittedBy = actorName
+	item.SubmittedByEmail = actorEmail
+	item.SubmittedAt = &now
+	item.RejectionReason = ""
+	if requiresApproval {
+		item.ApprovalStatus = "pending_approval"
+	} else {
+		item.ApprovalStatus = "pending_qc"
+	}
+	if err := uc.repo.UpdateMeshBoltLog(ctx, item); err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal mengajukan dokumen MNM")
+	}
+	return item, nil
+}
+
+func (uc *qcUseCase) ApproveMeshBoltLog(ctx context.Context, id uuid.UUID, comments string) (*domain.MeshBoltMonitoringLog, error) {
+	item, err := uc.repo.GetMeshBoltLogByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewNotFound("Data monitoring mur & baut (MNM) tidak ditemukan")
+	}
+	actorName := actor.DisplayNameFrom(ctx)
+	now := time.Now()
+
+	if item.ApprovalStatus == "pending_approval" && uc.approvalUC != nil {
+		req, rErr := uc.approvalUC.GetActiveRequestForDocument(ctx, MeshBoltLogDocumentType, id)
+		if rErr == nil && req != nil {
+			if _, err := uc.approvalUC.ApproveStep(ctx, req.ID, approvalApp.ActOnStepDTO{
+				ActorName: actorName,
+				ActorRole: primaryActorRole(ctx),
+				Comments:  strings.TrimSpace(comments),
+			}); err != nil {
+				return nil, err
+			}
+			return uc.repo.GetMeshBoltLogByID(ctx, id)
+		}
+	}
+
+	switch item.ApprovalStatus {
+	case "pending_qc", "pending_approval":
+		item.QCMonitoredBy = actorName
+		item.QCMonitoredAt = &now
+		if item.InitialQCName == "" {
+			item.InitialQCName = actorName
+		}
+		if item.FinalQCName == "" {
+			item.FinalQCName = actorName
+		}
+		if strings.TrimSpace(comments) != "" {
+			item.QCMonitoringNotes = strings.TrimSpace(comments)
+		}
+		item.ApprovalStatus = "qc_monitored"
+		item.RejectionReason = ""
+	case "qc_monitored":
+		item.QAVerifiedBy = actorName
+		item.QAVerifiedAt = &now
+		item.ApprovalStatus = "approved"
+		item.RejectionReason = ""
+		item.MarkPosted(actorName)
+	default:
+		return nil, apperrors.NewConflict("Dokumen MNM harus diajukan terlebih dahulu sebelum dimonitor/diverifikasi")
+	}
+
+	if err := uc.repo.UpdateMeshBoltLog(ctx, item); err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal memproses approval MNM")
+	}
+	return item, nil
+}
+
+func (uc *qcUseCase) RejectMeshBoltLog(ctx context.Context, id uuid.UUID, reason string) (*domain.MeshBoltMonitoringLog, error) {
+	item, err := uc.repo.GetMeshBoltLogByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewNotFound("Data monitoring mur & baut (MNM) tidak ditemukan")
+	}
+	actorName := actor.DisplayNameFrom(ctx)
+	if item.ApprovalStatus == "pending_approval" && uc.approvalUC != nil {
+		req, rErr := uc.approvalUC.GetActiveRequestForDocument(ctx, MeshBoltLogDocumentType, id)
+		if rErr == nil && req != nil {
+			if _, err := uc.approvalUC.RejectStep(ctx, req.ID, approvalApp.ActOnStepDTO{
+				ActorName: actorName,
+				ActorRole: primaryActorRole(ctx),
+				Comments:  strings.TrimSpace(reason),
+			}); err != nil {
+				return nil, err
+			}
+			return uc.repo.GetMeshBoltLogByID(ctx, id)
+		}
+	}
+	if item.ApprovalStatus == "approved" || item.IsPosted() {
+		return nil, apperrors.NewConflict("Dokumen MNM sudah final dan tidak dapat ditolak")
+	}
+	item.ApprovalStatus = "rejected"
+	item.RejectionReason = strings.TrimSpace(reason)
+	item.DocumentStatus = types.DocStatusDraft
+	item.PostedAt = nil
+	item.PostedBy = ""
+	if err := uc.repo.UpdateMeshBoltLog(ctx, item); err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal menolak dokumen MNM")
+	}
+	return item, nil
+}
+
+func (uc *qcUseCase) OnMeshBoltStepApproved(ctx context.Context, id uuid.UUID, step approvalApp.StepResponseDTO) error {
+	item, err := uc.repo.GetMeshBoltLogByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	actedAt := time.Now()
+	if step.ActedAt != nil {
+		actedAt = *step.ActedAt
+	}
+	name := strings.TrimSpace(step.ActedByName)
+	if item.QCMonitoredAt == nil {
+		if name != "" {
+			item.QCMonitoredBy = name
+			if item.InitialQCName == "" {
+				item.InitialQCName = name
+			}
+		}
+		item.QCMonitoredAt = &actedAt
+		if strings.TrimSpace(step.Comments) != "" {
+			item.QCMonitoringNotes = strings.TrimSpace(step.Comments)
+		}
+		item.ApprovalStatus = "qc_monitored"
+	} else {
+		if name != "" {
+			item.QAVerifiedBy = name
+		}
+		item.QAVerifiedAt = &actedAt
+	}
+	return uc.repo.UpdateMeshBoltLog(ctx, item)
+}
+
+func (uc *qcUseCase) FinalizeMeshBoltApproved(ctx context.Context, id uuid.UUID, actorName string, comments string) error {
+	item, err := uc.repo.GetMeshBoltLogByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	resolved := strings.TrimSpace(actorName)
+	if resolved == "" {
+		resolved = actor.DisplayNameFrom(ctx)
+	}
+	if item.QCMonitoredAt == nil {
+		item.QCMonitoredBy = resolved
+		item.QCMonitoredAt = &now
+		if strings.TrimSpace(comments) != "" {
+			item.QCMonitoringNotes = strings.TrimSpace(comments)
+		}
+	} else {
+		item.QAVerifiedBy = resolved
+		item.QAVerifiedAt = &now
+	}
+	item.ApprovalStatus = "approved"
+	item.RejectionReason = ""
+	item.MarkPosted(resolved)
+	return uc.repo.UpdateMeshBoltLog(ctx, item)
+}
+
+func (uc *qcUseCase) FinalizeMeshBoltRejected(ctx context.Context, id uuid.UUID, reason string, actorName string) error {
+	item, err := uc.repo.GetMeshBoltLogByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	item.ApprovalStatus = "rejected"
+	item.RejectionReason = strings.TrimSpace(reason)
+	item.DocumentStatus = types.DocStatusDraft
+	item.PostedAt = nil
+	item.PostedBy = ""
+	return uc.repo.UpdateMeshBoltLog(ctx, item)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -58,6 +58,8 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 				&domain.LiquidSugarCoolingLog{},
 				&domain.DrumClosureMonitoringLog{},
 				&domain.EquipmentCleaningLog{},
+				&domain.CertificateOfAnalysis{},
+				&domain.COAParameterLine{},
 			); err != nil {
 				return err
 			}
@@ -157,6 +159,37 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 		approvalRepo := approvalInfra.NewApprovalRepository(tenantDB)
 		uc := application.NewQCUseCase(repo, application.WithApprovalUseCase(approvalApp.NewApprovalUseCase(approvalRepo)))
 		return application.NewMagnetTrapMonthlyApprovalCallback(uc)
+	})
+
+	approvalApp.RegisterDocumentType(approvalApp.DocumentTypeDescriptor{
+		Code:                application.SievingLogDocumentType,
+		Module:              "qc",
+		Label:               "Monitoring Proses Ayak (MNA)",
+		ShortCode:           "MNA",
+		RequiresAmountRange: false,
+		BadgeTone:           "emerald",
+		DetailRoute:         "/qc/sieving?tab=mna&id={id}",
+	})
+	approvalApp.RegisterDocumentType(approvalApp.DocumentTypeDescriptor{
+		Code:                application.MeshBoltLogDocumentType,
+		Module:              "qc",
+		Label:               "Monitoring Mur & Baut (MNM)",
+		ShortCode:           "MNM",
+		RequiresAmountRange: false,
+		BadgeTone:           "amber",
+		DetailRoute:         "/qc/sieving?tab=mnm&id={id}",
+	})
+	approvalApp.RegisterCallbackFactory(application.SievingLogDocumentType, func(tenantDB *gorm.DB) approvalApp.DocumentStatusCallback {
+		repo := infrastructure.NewQCRepository(tenantDB)
+		approvalRepo := approvalInfra.NewApprovalRepository(tenantDB)
+		uc := application.NewQCUseCase(repo, application.WithApprovalUseCase(approvalApp.NewApprovalUseCase(approvalRepo)))
+		return application.NewSievingLogApprovalCallback(uc)
+	})
+	approvalApp.RegisterCallbackFactory(application.MeshBoltLogDocumentType, func(tenantDB *gorm.DB) approvalApp.DocumentStatusCallback {
+		repo := infrastructure.NewQCRepository(tenantDB)
+		approvalRepo := approvalInfra.NewApprovalRepository(tenantDB)
+		uc := application.NewQCUseCase(repo, application.WithApprovalUseCase(approvalApp.NewApprovalUseCase(approvalRepo)))
+		return application.NewMeshBoltLogApprovalCallback(uc)
 	})
 
 	handler := http.NewHandler()

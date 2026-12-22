@@ -283,7 +283,7 @@ type UpdatePackagingCheckDTO struct {
 	QCDate          *time.Time `json:"qcDate,omitempty"`
 	QAName          string     `json:"qaName,omitempty"`
 	QADate          *time.Time `json:"qaDate,omitempty"`
-	Notes           string     `json:"notes,omitempty"`
+	Notes           *string    `json:"notes,omitempty"`
 }
 
 type PackagingCheckResponseDTO struct {
@@ -393,12 +393,12 @@ type UpdateArmadaCheckDTO struct {
 	CeilingClean      *bool      `json:"ceilingClean,omitempty"`
 	TarpCondition     string     `json:"tarpCondition,omitempty"`
 	DoorClean         *bool      `json:"doorClean,omitempty"`
-	RowRemarks        string     `json:"rowRemarks,omitempty"`
+	RowRemarks        *string    `json:"rowRemarks,omitempty"`
 	QCName            string     `json:"qcName,omitempty"`
 	QCDate            *time.Time `json:"qcDate,omitempty"`
 	QAName            string     `json:"qaName,omitempty"`
 	QADate            *time.Time `json:"qaDate,omitempty"`
-	Notes             string     `json:"notes,omitempty"`
+	Notes             *string    `json:"notes,omitempty"`
 }
 
 type ArmadaCheckResponseDTO struct {
@@ -539,7 +539,7 @@ type UpdateIncomingCheckDTO struct {
 	RecommendedAction  string     `json:"recommendedAction,omitempty"`
 	QCName             string     `json:"qcName,omitempty"`
 	QAName             string     `json:"qaName,omitempty"`
-	Notes              string     `json:"notes,omitempty"`
+	Notes              *string    `json:"notes,omitempty"`
 }
 
 type IncomingCheckResponseDTO struct {

@@ -141,8 +141,8 @@ func (s *service) deleteBook(ctx context.Context, id uuid.UUID) error {
 
 // Submission is what a visitor sends to the public form (the paper KTM form).
 type Submission struct {
-	Name, IDNumber, Company, MeetWho, Purpose, Phone, Notes string
-	HasAppointment, Acknowledged                            bool
+	Name, IDNumber, Company, MeetWho, Purpose, Phone, Email, Notes string
+	HasAppointment, Acknowledged                                   bool
 	// Honeypot is a field real visitors never see; bots fill it in.
 	Honeypot string
 }
@@ -154,23 +154,25 @@ var idRe = regexp.MustCompile(`^[0-9A-Za-z./\- ]{5,50}$`)
 func validate(in *Submission) error {
 	in.Name, in.IDNumber, in.Company = strings.TrimSpace(in.Name), strings.TrimSpace(in.IDNumber), strings.TrimSpace(in.Company)
 	in.MeetWho, in.Purpose = strings.TrimSpace(in.MeetWho), strings.TrimSpace(in.Purpose)
-	in.Phone, in.Notes = strings.TrimSpace(in.Phone), strings.TrimSpace(in.Notes)
+	in.Phone, in.Email, in.Notes = strings.TrimSpace(in.Phone), strings.TrimSpace(in.Email), strings.TrimSpace(in.Notes)
 	switch {
 	case in.Name == "":
 		return apperrors.NewBadRequest("Visitor name is required / Nama pengunjung wajib diisi")
-	case in.IDNumber == "":
-		return apperrors.NewBadRequest("ID number is required / No KTP/SIM wajib diisi")
-	case in.MeetWho == "":
-		return apperrors.NewBadRequest("Person to visit is required / Nama yang ingin dikunjungi wajib diisi")
-	case in.Purpose == "":
-		return apperrors.NewBadRequest("Purpose of visit is required / Keperluan wajib diisi")
-	case len(in.Name) > 255 || len(in.Company) > 255 || len(in.MeetWho) > 255 || len(in.Purpose) > 500:
+	case in.Phone == "":
+		return apperrors.NewBadRequest("Phone number is required / No. Telepon wajib diisi")
+	case !phoneRe.MatchString(in.Phone):
+		return apperrors.NewBadRequest("Invalid phone number / Nomor telepon tidak valid")
+	case in.Email != "":
+		if _, err := mail.ParseAddress(in.Email); err != nil {
+			return apperrors.NewBadRequest("Invalid email address / Alamat email tidak valid")
+		}
+	}
+	switch {
+	case len(in.Name) > 255 || len(in.Company) > 255 || len(in.Email) > 255 || len(in.MeetWho) > 255 || len(in.Purpose) > 500:
 		return apperrors.NewBadRequest("A field is too long / Ada isian yang terlalu panjang")
 	case len(in.Notes) > 2000:
 		return apperrors.NewBadRequest("Notes are too long / Catatan terlalu panjang")
-	case in.Phone != "" && !phoneRe.MatchString(in.Phone):
-		return apperrors.NewBadRequest("Invalid phone number / Nomor telepon tidak valid")
-	case !idRe.MatchString(in.IDNumber):
+	case in.IDNumber != "" && !idRe.MatchString(in.IDNumber):
 		return apperrors.NewBadRequest("Invalid ID number / No KTP/SIM tidak valid")
 	case !in.Acknowledged:
 		return apperrors.NewBadRequest("You must acknowledge the rules first / Anda harus menyetujui petunjuk dan peraturan terlebih dahulu")
@@ -200,7 +202,7 @@ func (s *service) accept(ctx context.Context, book *Book, in Submission) (string
 	}
 	now := s.now()
 	e := &Entry{BookID: book.ID, BookName: book.Name, Name: in.Name, IDNumber: in.IDNumber, Company: in.Company, MeetWho: in.MeetWho,
-		Purpose: in.Purpose, Phone: in.Phone, Notes: in.Notes, HasAppointment: in.HasAppointment, Approval: ApprovalPending, AcknowledgedAt: &now, VisitedAt: now, CheckoutToken: token}
+		Purpose: in.Purpose, Phone: in.Phone, Email: in.Email, Notes: in.Notes, HasAppointment: in.HasAppointment, Approval: ApprovalPending, AcknowledgedAt: &now, VisitedAt: now, CheckoutToken: token}
 	if err := s.repo.createEntry(ctx, e); err != nil {
 		return "", apperrors.NewInternal(err, "Failed to save your entry")
 	}
@@ -209,7 +211,9 @@ func (s *service) accept(ctx context.Context, book *Book, in Submission) (string
 		if in.Company != "" {
 			who += " (" + in.Company + ")"
 		}
-		who += " ingin bertemu " + in.MeetWho
+		if in.MeetWho != "" {
+			who += " ingin bertemu " + in.MeetWho
+		}
 		_ = s.repo.db.WithContext(ctx).Create(&hropsdomain.Notification{RecipientEmail: book.NotifyEmail,
 			Title: "Tamu baru: " + book.Name, Body: who, Link: "/guestbook"}).Error
 	}

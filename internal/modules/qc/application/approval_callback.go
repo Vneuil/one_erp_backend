@@ -58,3 +58,51 @@ func (c *magnetTrapMonthlyApprovalCallback) OnRejected(ctx context.Context, docu
 func (c *magnetTrapMonthlyApprovalCallback) OnRejectedWithReason(ctx context.Context, documentID uuid.UUID, reason string, actorName string) error {
 	return c.uc.FinalizeMagnetTrapMonthlyRejected(ctx, documentID, reason, actorName)
 }
+
+type sievingLogApprovalCallback struct {
+	uc QCUseCase
+}
+
+func NewSievingLogApprovalCallback(uc QCUseCase) approvalApp.DocumentStatusCallback {
+	return &sievingLogApprovalCallback{uc: uc}
+}
+
+func (c *sievingLogApprovalCallback) OnStepApproved(ctx context.Context, documentID uuid.UUID, step approvalApp.StepResponseDTO) error {
+	return c.uc.OnSievingStepApproved(ctx, documentID, step)
+}
+func (c *sievingLogApprovalCallback) OnApproved(ctx context.Context, documentID uuid.UUID) error {
+	return c.uc.FinalizeSievingApproved(ctx, documentID, "", "")
+}
+func (c *sievingLogApprovalCallback) OnApprovedWithActor(ctx context.Context, documentID uuid.UUID, actorName string, comments string) error {
+	return c.uc.FinalizeSievingApproved(ctx, documentID, actorName, comments)
+}
+func (c *sievingLogApprovalCallback) OnRejected(ctx context.Context, documentID uuid.UUID) error {
+	return c.uc.FinalizeSievingRejected(ctx, documentID, "", "")
+}
+func (c *sievingLogApprovalCallback) OnRejectedWithReason(ctx context.Context, documentID uuid.UUID, reason string, actorName string) error {
+	return c.uc.FinalizeSievingRejected(ctx, documentID, reason, actorName)
+}
+
+type meshBoltLogApprovalCallback struct {
+	uc QCUseCase
+}
+
+func NewMeshBoltLogApprovalCallback(uc QCUseCase) approvalApp.DocumentStatusCallback {
+	return &meshBoltLogApprovalCallback{uc: uc}
+}
+
+func (c *meshBoltLogApprovalCallback) OnStepApproved(ctx context.Context, documentID uuid.UUID, step approvalApp.StepResponseDTO) error {
+	return c.uc.OnMeshBoltStepApproved(ctx, documentID, step)
+}
+func (c *meshBoltLogApprovalCallback) OnApproved(ctx context.Context, documentID uuid.UUID) error {
+	return c.uc.FinalizeMeshBoltApproved(ctx, documentID, "", "")
+}
+func (c *meshBoltLogApprovalCallback) OnApprovedWithActor(ctx context.Context, documentID uuid.UUID, actorName string, comments string) error {
+	return c.uc.FinalizeMeshBoltApproved(ctx, documentID, actorName, comments)
+}
+func (c *meshBoltLogApprovalCallback) OnRejected(ctx context.Context, documentID uuid.UUID) error {
+	return c.uc.FinalizeMeshBoltRejected(ctx, documentID, "", "")
+}
+func (c *meshBoltLogApprovalCallback) OnRejectedWithReason(ctx context.Context, documentID uuid.UUID, reason string, actorName string) error {
+	return c.uc.FinalizeMeshBoltRejected(ctx, documentID, reason, actorName)
+}

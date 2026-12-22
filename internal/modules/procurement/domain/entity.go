@@ -144,9 +144,16 @@ type GoodsReceipt struct {
 	SuratJalanMatch  string             `gorm:"type:varchar(20)" json:"suratJalanMatch,omitempty"` // SESUAI, TIDAK SESUAI
 	SugarCondition   string             `gorm:"type:varchar(100)" json:"sugarCondition,omitempty"`
 	PackageCondition string             `gorm:"type:varchar(100)" json:"packageCondition,omitempty"`
-	PlasticTare      float64            `gorm:"type:decimal(10,3);default:0" json:"plasticTare,omitempty"`
-	Notes            string             `gorm:"type:varchar(500)" json:"notes,omitempty"`
-	Lines            []GoodsReceiptLine `gorm:"foreignKey:GoodsReceiptID" json:"lines,omitempty"`
+	PlasticTare       float64            `gorm:"type:decimal(10,3);default:0" json:"plasticTare"`
+	ReceiptType       string             `gorm:"type:varchar(10);default:'lbm';index" json:"receiptType"` // lbm | lbk
+	DefaultBagWeight  float64            `gorm:"type:decimal(10,3);default:10" json:"defaultBagWeight"`
+	PalletCapacity    int                `gorm:"default:0" json:"palletCapacity"`
+	AdminSignedBy     string             `gorm:"type:varchar(150)" json:"adminSignedBy,omitempty"`
+	AdminSignedAt     *time.Time         `json:"adminSignedAt,omitempty"`
+	WarehouseSignedBy string             `gorm:"type:varchar(150)" json:"warehouseSignedBy,omitempty"`
+	WarehouseSignedAt *time.Time         `json:"warehouseSignedAt,omitempty"`
+	Notes             string             `gorm:"type:varchar(500)" json:"notes,omitempty"`
+	Lines             []GoodsReceiptLine `gorm:"foreignKey:GoodsReceiptID" json:"lines,omitempty"`
 }
 
 func (GoodsReceipt) TableName() string {
@@ -179,6 +186,7 @@ type GoodsReceiptLine struct {
 	UnitFactor float64 `gorm:"type:decimal(15,6);default:1" json:"unitFactor"`
 	// ToleranceReason diisi bila penerimaan melebihi sisa pesanan + toleransi.
 	ToleranceReason string                 `gorm:"type:varchar(255)" json:"toleranceReason,omitempty"`
+	Notes           string                 `gorm:"type:text" json:"notes,omitempty"`
 	BagEntries      []GoodsReceiptBagEntry `gorm:"foreignKey:GoodsReceiptLineID;constraint:OnDelete:CASCADE" json:"bagEntries,omitempty"`
 }
 
@@ -194,6 +202,7 @@ type GoodsReceiptBagEntry struct {
 	GoodsReceiptLineID uuid.UUID `gorm:"type:uuid;not null;index" json:"goodsReceiptLineId"`
 	RowNumber          int       `gorm:"not null" json:"rowNumber"`
 	WeightActual       *float64  `gorm:"type:decimal(10,3)" json:"weightActual,omitempty"`
+	Notes              string    `gorm:"type:text" json:"notes,omitempty"`
 }
 
 func (GoodsReceiptBagEntry) TableName() string {

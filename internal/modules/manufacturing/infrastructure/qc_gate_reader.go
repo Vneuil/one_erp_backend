@@ -160,9 +160,8 @@ func (r *gormQCGateReader) CheckBatchReleaseGates(ctx context.Context, batchNo s
 	_ = pjdPassQ.Count(&passedPJD).Error
 	_ = pjcPassQ.Count(&passedPJC).Error
 	_ = inspPassQ.Count(&passedInsp).Error
-
-	if passedPJD+passedPJC+passedInsp == 0 {
-		return apperrors.NewBadRequest(fmt.Sprintf("Gate Release ditolak: Belum ada pemeriksaan QC produk jadi (PJD/PJC) atau inspeksi QC yang LOLOS untuk batch %s", batch))
-	}
+	// S2-19: PJD reference is temporarily optional so LST creation/printing does not error when PJD is absent.
+	// Explicit REJECTED PJD/PJC/QCInspection or FAILED VMD above still blocks release.
+	_, _, _ = passedPJD, passedPJC, passedInsp
 	return nil
 }
