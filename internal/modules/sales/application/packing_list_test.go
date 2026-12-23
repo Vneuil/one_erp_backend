@@ -82,6 +82,9 @@ func (m *memPackingListRepo) List(_ context.Context, filter domain.PackingListFi
 		if filter.Status != "" && pl.Status != filter.Status {
 			continue
 		}
+		if filter.TradeInvoiceID != nil && (pl.TradeInvoiceID == nil || *pl.TradeInvoiceID != *filter.TradeInvoiceID) {
+			continue
+		}
 		out = append(out, *pl)
 	}
 	return out, int64(len(out)), nil
@@ -239,5 +242,58 @@ func TestPackingListLifecycle(t *testing.T) {
 	}
 	if err := uc.Delete(ctx, standalone.ID); err != nil {
 		t.Fatalf("delete draft standalone PL: %v", err)
+	}
+}
+
+func TestPackingListCancelledNumberAndCIRules(t *testing.T) {
+	ctx := context.Background()
+	ciID := uuid.New()
+	ci := &domain.TradeInvoice{Kind: domain.TradeKindCI, Number: "CI-001-1226", Status: domain.TradeStatusDraft}
+	ci.ID = ciID
+	uc := NewPackingListUseCase(newMemPackingListRepo(), &stubTradeRepo{items: map[uuid.UUID]*domain.TradeInvoice{ciID: ci}})
+	dto := CreatePackingListDTO{
+		TradeInvoiceID: &ciID,
+		IssueDate:      "2026-12-23",
+		Lines:          []PackingListLineDTO{{Description: "Sugar", Quantity: 1, Unit: "Pcs"}},
+	}
+
+	first, err := uc.Create(ctx, dto)
+	if err != nil {
+		t.Fatalf("create first: %v", err)
+	}
+
+	// One active PL per CI, even under a different number.
+	other := dto
+	other.Number = "PL-OTHER"
+	if _, err := uc.Create(ctx, other); err == nil {
+		t.Fatal("expected second active PL for the same CI to be rejected")
+	}
+
+	// A cancelled PL frees the CI; the replacement gets a revision number.
+	for _, want := range []string{"PL-001-1226-R1", "PL-001-1226-R2"} {
+		if _, err := uc.Cancel(ctx, first.ID, "salah input"); err != nil {
+			t.Fatalf("cancel: %v", err)
+		}
+		next := dto
+		next.Number = first.Number // the form sends the previous number back
+		first, err = uc.Create(ctx, next)
+		if err != nil {
+			t.Fatalf("recreate: %v", err)
+		}
+		if first.Number != want {
+			t.Fatalf("expected %s, got %s", want, first.Number)
+		}
+	}
+
+	// A cancelled CI blocks both issuing and creating.
+	ci.Status = domain.TradeStatusCancelled
+	if _, err := uc.Issue(ctx, first.ID); err == nil {
+		t.Fatal("expected issue to be rejected for a cancelled CI")
+	}
+	if _, err := uc.Cancel(ctx, first.ID, "CI batal"); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+	if _, err := uc.Create(ctx, dto); err == nil {
+		t.Fatal("expected create to be rejected for a cancelled CI")
 	}
 }
