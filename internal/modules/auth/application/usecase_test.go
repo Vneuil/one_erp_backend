@@ -128,7 +128,7 @@ func (r *stubCompanyRepo) List(_ context.Context, _ types.PaginationQuery) ([]co
 	return nil, 0, nil
 }
 func (r *stubCompanyRepo) Update(_ context.Context, _ *companyDomain.Company) error { return nil }
-func (r *stubCompanyRepo) Delete(_ context.Context, _ uuid.UUID) error             { return nil }
+func (r *stubCompanyRepo) Delete(_ context.Context, _ uuid.UUID) error              { return nil }
 
 type stubMembershipRepo struct{}
 
@@ -197,6 +197,14 @@ func (r *stubAuthRBACRepo) ListPermissionsByRoleIDs(_ context.Context, _ []uuid.
 }
 func (r *stubAuthRBACRepo) ListUserRoleIDs(_ context.Context, _ uuid.UUID) ([]uuid.UUID, error) {
 	return []uuid.UUID{}, nil
+}
+
+func (r *stubAuthRBACRepo) ListActiveUsersByCompany(_ context.Context, _ uuid.UUID) ([]rbacDomain.CompanyUserAccessRow, error) {
+	return nil, nil
+}
+
+func (r *stubAuthRBACRepo) ListUserRoleIDsByUserIDs(_ context.Context, _ []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	return map[uuid.UUID][]uuid.UUID{}, nil
 }
 
 type stubResetRepo struct{}

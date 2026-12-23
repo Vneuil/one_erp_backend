@@ -13,6 +13,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string) {
 	auth.Post("/forgot-password", h.ForgotPassword)
 	auth.Post("/reset-password", h.ResetPassword)
 	auth.Get("/me", middleware.Protected(jwtSecret), h.GetMe)
+	auth.Put("/me/password", middleware.Protected(jwtSecret), h.ChangePassword)
 	auth.Put("/me/preferences", middleware.Protected(jwtSecret), h.UpdatePreferences)
 	auth.Post("/me/signature", middleware.Protected(jwtSecret), h.UploadMySignature)
 	auth.Get("/me/signature", middleware.Protected(jwtSecret), h.GetMySignature)

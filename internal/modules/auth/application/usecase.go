@@ -35,6 +35,7 @@ type AuthUseCase interface {
 	SwitchCompany(ctx context.Context, userID uuid.UUID, companyID uuid.UUID) (*TokenResponseDTO, error)
 	ForgotPassword(ctx context.Context, dto ForgotPasswordDTO) error
 	ResetPassword(ctx context.Context, dto ResetPasswordDTO) error
+	ChangePassword(ctx context.Context, userID uuid.UUID, dto ChangePasswordDTO) error
 	UpdateThemePreferences(ctx context.Context, userID uuid.UUID, dto UpdateThemePreferencesDTO) (*UpdateThemePreferencesDTO, error)
 	SetSignatureKey(ctx context.Context, userID uuid.UUID, key string) (*userApp.UserResponseDTO, error)
 	GetBackgroundKey(ctx context.Context, userID uuid.UUID) (string, error)
@@ -734,6 +735,51 @@ func (uc *authUseCase) ResetPassword(ctx context.Context, dto ResetPasswordDTO) 
 		slog.Error("reset-password: failed to invalidate other tokens", "error", err)
 	}
 
+	return nil
+}
+
+// ChangePassword lets a logged-in user replace their own password. Failures
+// are validation errors, not 401: the session is still valid, and the
+// frontend treats 401 as a reason to log out.
+func (uc *authUseCase) ChangePassword(ctx context.Context, userID uuid.UUID, dto ChangePasswordDTO) error {
+	invalid := func(field, msg string) error {
+		return apperrors.NewValidation(map[string]string{field: msg}, msg)
+	}
+	if len(dto.NewPassword) < 6 {
+		return invalid("newPassword", "Password baru minimal 6 karakter")
+	}
+	// bcrypt rejects anything longer than 72 bytes.
+	if len(dto.NewPassword) > 72 {
+		return invalid("newPassword", "Password baru maksimal 72 karakter")
+	}
+
+	user, err := uc.userRepo.GetByID(ctx, userID)
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to load user")
+	}
+	if user == nil || !user.IsActive {
+		return apperrors.NewNotFound("User not found")
+	}
+	if !utils.CheckPasswordHash(dto.CurrentPassword, user.PasswordHash) {
+		return invalid("currentPassword", "Password lama salah")
+	}
+	if dto.NewPassword == dto.CurrentPassword {
+		return invalid("newPassword", "Password baru harus berbeda dari password lama")
+	}
+
+	passwordHash, err := utils.HashPassword(dto.NewPassword)
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to hash password")
+	}
+	user.PasswordHash = passwordHash
+	if err := uc.userRepo.Update(ctx, user); err != nil {
+		return apperrors.NewInternal(err, "Failed to update password")
+	}
+
+	// A forgot-password link requested earlier must not outlive the change.
+	if err := uc.resetTokenRepo.InvalidateActiveForUser(ctx, user.ID, time.Now()); err != nil {
+		slog.Error("change-password: failed to invalidate reset tokens", "error", err)
+	}
 	return nil
 }
 
