@@ -72,7 +72,7 @@ func TestPurchaseOrderLocoAdditionalCostAndMasking(t *testing.T) {
 		FreightCost:    50000,
 		AdditionalCost: 25000,
 		VATRate:        11,
-		VATAmount:      22000, // DPP stays items subtotal (200000)
+		VATAmount:      22000, // ignored: the server computes PPN itself
 		Lines: []PurchaseOrderLineDTO{
 			{ProductID: prodID, Quantity: 2, UnitPrice: 100000},
 		},
@@ -80,14 +80,14 @@ func TestPurchaseOrderLocoAdditionalCostAndMasking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreatePurchaseOrder failed: %v", err)
 	}
-	if created.TotalAmount != 275000 || created.BaseAmount != 275000 {
-		t.Fatalf("expected total/base 275000, got total=%v base=%v", created.TotalAmount, created.BaseAmount)
+	if created.TotalAmount != 305250 || created.BaseAmount != 305250 {
+		t.Fatalf("expected total/base 305250 (incl. 11%% PPN on 275000), got total=%v base=%v", created.TotalAmount, created.BaseAmount)
 	}
 	if created.FreightCost != 50000 || created.AdditionalCost != 25000 {
 		t.Fatalf("expected freight=50000 additional=25000, got freight=%v additional=%v", created.FreightCost, created.AdditionalCost)
 	}
-	if created.VATAmount != 22000 {
-		t.Fatalf("expected VATAmount unchanged at 22000, got %v", created.VATAmount)
+	if created.VATAmount != 30250 {
+		t.Fatalf("expected VATAmount 30250, got %v", created.VATAmount)
 	}
 
 	// Price masking must zero AdditionalCost too.
@@ -114,8 +114,8 @@ func TestPurchaseOrderLocoAdditionalCostAndMasking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UpdatePurchaseOrder failed: %v", err)
 	}
-	if updated.FreightCost != 0 || updated.TotalAmount != 225000 || updated.BaseAmount != 225000 {
-		t.Fatalf("expected franco freight=0 total=225000, got freight=%v total=%v base=%v", updated.FreightCost, updated.TotalAmount, updated.BaseAmount)
+	if updated.FreightCost != 0 || updated.TotalAmount != 249750 || updated.BaseAmount != 249750 {
+		t.Fatalf("expected franco freight=0 total=249750, got freight=%v total=%v base=%v", updated.FreightCost, updated.TotalAmount, updated.BaseAmount)
 	}
 }
 

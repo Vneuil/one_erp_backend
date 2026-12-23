@@ -840,7 +840,12 @@ func (uc *procurementUseCase) CreatePurchaseOrder(ctx context.Context, dto Creat
 		effectiveFreight = round2(dto.FreightCost)
 	}
 	additionalCost := round2(dto.AdditionalCost)
-	grandTotal := round2(total + effectiveFreight + additionalCost)
+	taxBase := round2(total + effectiveFreight + additionalCost)
+	vatAmount, err := purchaseOrderVAT(taxBase, dto.VATRate)
+	if err != nil {
+		return nil, err
+	}
+	grandTotal := round2(taxBase + vatAmount)
 
 	currency := dto.Currency
 	baseAmount := grandTotal
@@ -875,7 +880,7 @@ func (uc *procurementUseCase) CreatePurchaseOrder(ctx context.Context, dto Creat
 		PaymentTerm:       paymentTerm,
 		TaxRateID:         dto.TaxRateID,
 		VATRate:           dto.VATRate,
-		VATAmount:         dto.VATAmount,
+		VATAmount:         vatAmount,
 		PurchaseRequestID: dto.PurchaseRequestID,
 		SalesOrderID:      inheritedSalesOrderID,
 		SalesOrderNo:      inheritedSalesOrderNo,
@@ -980,15 +985,18 @@ func (uc *procurementUseCase) UpdatePurchaseOrder(ctx context.Context, id uuid.U
 	if dto.VATRate != nil {
 		po.VATRate = *dto.VATRate
 	}
-	if dto.VATAmount != nil {
-		po.VATAmount = *dto.VATAmount
-	}
 	effectiveFreight := 0.0
 	if strings.ToLower(po.FreightScheme) == "loco" {
 		effectiveFreight = round2(dto.FreightCost)
 	}
 	additionalCost := round2(dto.AdditionalCost)
-	grandTotal := round2(total + effectiveFreight + additionalCost)
+	taxBase := round2(total + effectiveFreight + additionalCost)
+	vatAmount, err := purchaseOrderVAT(taxBase, po.VATRate)
+	if err != nil {
+		return nil, err
+	}
+	po.VATAmount = vatAmount
+	grandTotal := round2(taxBase + vatAmount)
 	po.FreightCost = effectiveFreight
 	po.AdditionalCost = additionalCost
 	po.QualityNotes = dto.QualityNotes
