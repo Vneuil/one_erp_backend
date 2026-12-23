@@ -434,6 +434,12 @@ type OvenProductionLog struct {
 
 func (OvenProductionLog) TableName() string { return "manufacturing_oven_logs" }
 
+// OvenTray is the weighing of one tray (loyang) after the oven.
+type OvenTray struct {
+	GrossOutWeight float64 `json:"grossOutWeight"` // berat kotor sesudah oven (isi + loyang + kertas)
+	TrayWeight     float64 `json:"trayWeight"`     // berat loyang kosong
+}
+
 // OvenCycleLine logs one cycle of drying
 type OvenCycleLine struct {
 	types.BaseEntity
@@ -453,6 +459,8 @@ type OvenCycleLine struct {
 	MoistureLossPercent float64   `gorm:"type:decimal(6,2);not null" json:"moistureLossPercent"`
 	MoistureContent     float64   `gorm:"type:decimal(6,2)" json:"moistureContent"`
 	Notes               string    `gorm:"type:varchar(255)" json:"notes,omitempty"`
+	// Trays holds the per-tray weighings; when present, TrayCount, TrayWeight and GrossOutWeight are their totals.
+	Trays []OvenTray `gorm:"type:text;serializer:json" json:"trays,omitempty"`
 }
 
 func (OvenCycleLine) TableName() string { return "manufacturing_oven_cycle_lines" }

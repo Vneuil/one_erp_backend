@@ -501,6 +501,11 @@ func (r *manufacturingRepository) UpdateOvenLog(ctx context.Context, log *domain
 		if err := tx.Where("oven_log_id = ?", log.ID).Delete(&domain.OvenCycleLine{}).Error; err != nil {
 			return err
 		}
+		// Fresh IDs: reusing those of the rows just soft-deleted would make GORM
+		// skip the insert (ON CONFLICT DO NOTHING) and the cycles would vanish.
+		for i := range log.Cycles {
+			log.Cycles[i].ID = uuid.Nil
+		}
 		return tx.Save(log).Error
 	})
 }

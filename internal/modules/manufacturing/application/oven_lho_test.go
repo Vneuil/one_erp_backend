@@ -3,6 +3,8 @@ package application
 import (
 	"math"
 	"testing"
+
+	"github.com/divinecoid/one-backend/internal/modules/manufacturing/domain"
 )
 
 func TestBuildOvenCycles_PaperWeightManualNetWetAndSusut(t *testing.T) {
@@ -35,5 +37,38 @@ func TestBuildOvenCycles_PaperWeightManualNetWetAndSusut(t *testing.T) {
 	}
 	if c.FinalTemperature != 70 {
 		t.Fatalf("finalTemperature = %v, want 70", c.FinalTemperature)
+	}
+}
+
+// Angka dari contoh LHO kertas: 28 loyang, kotor 355,85 kg, loyang 82,8 kg, berat awal 364 kg.
+func TestBuildOvenCycles_PerTray(t *testing.T) {
+	trays := make([]domain.OvenTray, 28)
+	for i := range trays {
+		trays[i] = domain.OvenTray{GrossOutWeight: 12.70, TrayWeight: 2.95}
+	}
+	trays[0] = domain.OvenTray{GrossOutWeight: 12.95, TrayWeight: 3.15}
+
+	cycles, totalWet, totalDry, _ := buildOvenCycles([16]byte{}, []OvenCycleLineDTO{
+		{CycleNumber: 1, NetWetWeight: 364, Trays: trays},
+	})
+	c := cycles[0]
+	if c.TrayCount != 28 || c.GrossOutWeight != 355.85 || c.TrayWeight != 82.8 || c.PaperWeight != 0.56 {
+		t.Fatalf("totals = %d / %v / %v / %v", c.TrayCount, c.GrossOutWeight, c.TrayWeight, c.PaperWeight)
+	}
+	if totalDry != 272.49 || totalWet != 364 {
+		t.Fatalf("netDry = %v, netWet = %v, want 272.49 / 364", totalDry, totalWet)
+	}
+}
+
+func TestValidateOvenCycles_Trays(t *testing.T) {
+	bad := []OvenCycleLineDTO{
+		{NetWetWeight: 13, Trays: []domain.OvenTray{{GrossOutWeight: 12.7}}},                    // loyang kosong
+		{NetWetWeight: 13, Trays: []domain.OvenTray{{GrossOutWeight: 12.7, TrayWeight: 310}}},   // lupa koma
+		{Trays: []domain.OvenTray{{GrossOutWeight: 12.7, TrayWeight: 3.1}}},                     // tanpa berat awal
+	}
+	for i, c := range bad {
+		if validateOvenCycles([]OvenCycleLineDTO{c}) == nil {
+			t.Fatalf("case %d: expected error", i)
+		}
 	}
 }

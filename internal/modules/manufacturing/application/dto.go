@@ -443,6 +443,8 @@ type OvenCycleLineDTO struct {
 	MoistureLossPercent float64 `json:"moistureLossPercent"`
 	MoistureContent     float64 `json:"moistureContent"`
 	Notes               string  `json:"notes,omitempty"`
+
+	Trays []domain.OvenTray `json:"trays,omitempty"`
 }
 
 type CreateOvenLogDTO struct {
