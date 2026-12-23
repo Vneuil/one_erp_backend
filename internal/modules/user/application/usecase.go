@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/divinecoid/one-backend/internal/modules/user/domain"
@@ -95,7 +96,7 @@ func (uc *userUseCase) Create(ctx context.Context, dto CreateUserDTO) (*UserResp
 
 	if len(roleIDs) > 0 {
 		if err := uc.repo.ReplaceUserRoles(ctx, user.ID, roleIDs); err != nil {
-			return nil, apperrors.NewInternal(err, "Failed to assign user roles")
+			return nil, ownerAware(err, "Failed to assign user roles")
 		}
 	}
 
@@ -193,7 +194,7 @@ func (uc *userUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateUserD
 	}
 
 	if err := uc.repo.Update(ctx, user); err != nil {
-		return nil, apperrors.NewInternal(err, "Failed to update user")
+		return nil, ownerAware(err, "Failed to update user")
 	}
 
 	roleIDs, _ := uc.repo.GetRoleIDsByUserID(ctx, user.ID)
@@ -217,7 +218,7 @@ func (uc *userUseCase) AssignRole(ctx context.Context, id uuid.UUID, dto AssignR
 
 	roleIDs := ResolveRequestedRoleIDs(dto.RoleID, dto.RoleIDs)
 	if err := uc.repo.ReplaceUserRoles(ctx, user.ID, roleIDs); err != nil {
-		return nil, apperrors.NewInternal(err, "Failed to assign roles")
+		return nil, ownerAware(err, "Failed to assign roles")
 	}
 
 	if len(roleIDs) > 0 {
@@ -275,8 +276,17 @@ func (uc *userUseCase) Delete(ctx context.Context, id uuid.UUID) error {
 	}
 
 	if err := uc.repo.Delete(ctx, id); err != nil {
-		return apperrors.NewInternal(err, "Failed to delete user")
+		return ownerAware(err, "Failed to delete user")
 	}
 
 	return nil
+}
+
+// ownerAware passes a permission refusal from the repository through unchanged.
+func ownerAware(err error, message string) error {
+	var appErr *apperrors.AppError
+	if errors.As(err, &appErr) {
+		return appErr
+	}
+	return apperrors.NewInternal(err, message)
 }

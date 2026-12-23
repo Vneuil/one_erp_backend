@@ -30,6 +30,11 @@ var IgnoredTables = map[string]bool{
 	"schema_migrations":              true,
 	"tenant_databases":               true,
 	"platform_subscriptions":         true,
+	// Todos can be private to their owner; no before/after snapshots.
+	"todos":                    true,
+	"todo_comments":            true,
+	"todo_comment_attachments": true,
+	"todo_revisions":           true,
 }
 
 // IgnoredDiffFields are timestamp columns ignored when computing UPDATE diffs.

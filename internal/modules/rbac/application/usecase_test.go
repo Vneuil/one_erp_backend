@@ -239,14 +239,14 @@ func TestListRolesSeedsAllEightSystemRolesIdempotently(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListRoles failed: %v", err)
 	}
-	if len(roles) != 11 {
-		t.Fatalf("expected 11 system roles, got %d", len(roles))
+	if len(roles) != 12 {
+		t.Fatalf("expected 12 system roles, got %d", len(roles))
 	}
 	names := map[string]uuid.UUID{}
 	for _, r := range roles {
 		names[r.Name] = r.ID
 	}
-	for _, want := range []string{"Admin", "Manager", "Staff", "Accounting", "Finance", "HRIS_GENERAL", "HRIS_PAYROLL", "EMPLOYEE", "QC Inspector", "QA Supervisor", "Production Operator"} {
+	for _, want := range []string{"Owner", "Admin", "Manager", "Staff", "Accounting", "Finance", "HRIS_GENERAL", "HRIS_PAYROLL", "EMPLOYEE", "QC Inspector", "QA Supervisor", "Production Operator"} {
 		if _, ok := names[want]; !ok {
 			t.Fatalf("missing system role %q", want)
 		}
@@ -254,7 +254,7 @@ func TestListRolesSeedsAllEightSystemRolesIdempotently(t *testing.T) {
 
 	// Second call must not duplicate roles.
 	roles2, err := uc.ListRoles(ctx, companyID)
-	if err != nil || len(roles2) != 11 {
+	if err != nil || len(roles2) != 12 {
 		t.Fatalf("expected idempotent 8 roles, got %d, err=%v", len(roles2), err)
 	}
 

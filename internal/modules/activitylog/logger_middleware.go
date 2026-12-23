@@ -27,6 +27,8 @@ var pathsExcludedFromLogging = []string{
 	"/api/v1/hr-self/notifications",
 	"/api/v1/system-logs",
 	"/api/v1/ai",
+	// Private todos and comments must not surface in the activity log.
+	"/api/v1/todos",
 }
 
 var readLikePostSuffixes = []string{

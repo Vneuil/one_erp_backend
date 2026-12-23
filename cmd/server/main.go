@@ -84,6 +84,7 @@ import (
 	taxInfra "github.com/divinecoid/one-backend/internal/modules/tax/infrastructure"
 	"github.com/divinecoid/one-backend/internal/modules/tenant"
 	tenantInfra "github.com/divinecoid/one-backend/internal/modules/tenant/infrastructure"
+	"github.com/divinecoid/one-backend/internal/modules/todo"
 	"github.com/divinecoid/one-backend/internal/modules/user"
 	"github.com/divinecoid/one-backend/internal/modules/warehouse"
 	"github.com/divinecoid/one-backend/internal/modules/workspace"
@@ -382,6 +383,7 @@ func main() {
 	device.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	goal.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	support.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
+	todo.NewModule(server.V1, cfg.JWT.Secret, tenantManager, db, objectStore)
 	systemlogs.NewModule(server.V1, cfg.JWT.Secret)
 	integration.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	report.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
