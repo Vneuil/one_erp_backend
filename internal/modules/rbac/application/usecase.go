@@ -108,6 +108,12 @@ func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUI
 			fullGrant,
 		},
 		{
+			"Owner",
+			"Pemilik usaha: semua akses, termasuk memantau Todo seluruh karyawan",
+			"Memimpin dan mengawasi seluruh operasional perusahaan, termasuk memantau pekerjaan setiap karyawan, memberi tugas, dan melakukan persetujuan akhir.",
+			fullGrant,
+		},
+		{
 			"Manager",
 			"View and manage business modules; no user/role administration",
 			"Mengelola operasional harian pada modul bisnis terkait, memantau transaksi dan laporan tim, serta melakukan peninjauan dan persetujuan dokumen operasional sesuai kewenangan.",
@@ -317,6 +323,9 @@ func (uc *rbacUseCase) CreateRole(ctx context.Context, companyID uuid.UUID, dto 
 	if name == "" {
 		return nil, apperrors.NewBadRequest("Role name is required")
 	}
+	if strings.EqualFold(name, "owner") {
+		return nil, apperrors.NewBadRequest("Nama role Owner sudah dipakai oleh role bawaan")
+	}
 	jobDesc := strings.TrimSpace(dto.JobDescription)
 	if jobDesc == "" {
 		return nil, apperrors.NewBadRequest("Job description is required")
@@ -352,6 +361,9 @@ func (uc *rbacUseCase) UpdateRole(ctx context.Context, companyID uuid.UUID, id u
 		name := strings.TrimSpace(*dto.Name)
 		if name == "" {
 			return nil, apperrors.NewBadRequest("Role name is required")
+		}
+		if strings.EqualFold(name, "owner") && !strings.EqualFold(role.Name, "owner") {
+			return nil, apperrors.NewBadRequest("Nama role Owner sudah dipakai oleh role bawaan")
 		}
 		role.Name = name
 	}
