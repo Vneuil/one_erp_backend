@@ -29,6 +29,7 @@ type User struct {
 	HasLoggedIn      bool       `gorm:"default:false;not null" json:"hasLoggedIn"`
 	ThemePreferences string     `gorm:"type:text" json:"themePreferences,omitempty"`
 	SignatureKey     string     `gorm:"type:text" json:"signatureKey,omitempty"`
+	BackgroundKey    string     `gorm:"type:text" json:"backgroundKey,omitempty"`
 }
 
 func (User) TableName() string {

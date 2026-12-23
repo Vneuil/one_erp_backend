@@ -37,6 +37,8 @@ type AuthUseCase interface {
 	ResetPassword(ctx context.Context, dto ResetPasswordDTO) error
 	UpdateThemePreferences(ctx context.Context, userID uuid.UUID, dto UpdateThemePreferencesDTO) (*UpdateThemePreferencesDTO, error)
 	SetSignatureKey(ctx context.Context, userID uuid.UUID, key string) (*userApp.UserResponseDTO, error)
+	GetBackgroundKey(ctx context.Context, userID uuid.UUID) (string, error)
+	SetBackgroundKey(ctx context.Context, userID uuid.UUID, key string) (*userApp.UserResponseDTO, error)
 	GetSignatureKeyForViewer(ctx context.Context, viewerUserID uuid.UUID, viewerCompanyID *uuid.UUID, viewerIsConsultant bool, targetUserID uuid.UUID) (string, error)
 	ListCompanySigners(ctx context.Context, companyID uuid.UUID) ([]CompanySignerDTO, error)
 }
@@ -432,6 +434,9 @@ func normalizeThemePreferences(dto UpdateThemePreferencesDTO) UpdateThemePrefere
 			"default": true, "sharp": true, "rounded": true,
 		}),
 		ShowDashboardHub: &showHub,
+		BackgroundDim: pickAllowed(dto.BackgroundDim, "medium", map[string]bool{
+			"soft": true, "medium": true, "clear": true,
+		}),
 	}
 }
 

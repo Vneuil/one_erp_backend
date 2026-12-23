@@ -65,6 +65,7 @@ type UserResponseDTO struct {
 	HasLoggedIn      bool            `json:"hasLoggedIn"`
 	ThemePreferences json.RawMessage `json:"themePreferences,omitempty"`
 	SignatureKey     string          `json:"signatureKey,omitempty"`
+	BackgroundKey    string          `json:"backgroundKey,omitempty"`
 	EmployeeID       *uuid.UUID      `json:"employeeId,omitempty"`
 	EmployeeNIP      string          `json:"employeeNip,omitempty"`
 	Department       string          `json:"department,omitempty"`
@@ -95,6 +96,7 @@ func ToUserResponse(user *domain.User) UserResponseDTO {
 		HasLoggedIn:      user.HasLoggedIn,
 		ThemePreferences: prefs,
 		SignatureKey:     user.SignatureKey,
+		BackgroundKey:    user.BackgroundKey,
 		CreatedAt:        user.CreatedAt,
 		UpdatedAt:        user.UpdatedAt,
 	}

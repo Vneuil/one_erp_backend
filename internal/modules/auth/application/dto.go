@@ -83,4 +83,5 @@ type UpdateThemePreferencesDTO struct {
 	Density          string `json:"density"`
 	Radius           string `json:"radius"`
 	ShowDashboardHub *bool  `json:"showDashboardHub,omitempty"`
+	BackgroundDim    string `json:"backgroundDim"`
 }
