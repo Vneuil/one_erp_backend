@@ -134,13 +134,13 @@ func TestBuildPackingListSayTotal(t *testing.T) {
 		{Quantity: 2, Unit: "Pcs", GrossWeightKg: 1.5, IsSample: true},
 	}
 	got := BuildPackingListSayTotal(lines, 20161.5)
-	want := "Say Total 800 Bags + 2 Pcs, G.W 20,161.5 kg"
+	want := "Say Total 800 Bags + 2 Pcs around G.W 20,161.50 kg"
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 
 	single := []domain.PackingListLine{{Quantity: 400, Unit: "Bags"}}
-	if g := BuildPackingListSayTotal(single, 10080); g != "Say Total 400 Bags, G.W 10,080 kg" {
+	if g := BuildPackingListSayTotal(single, 10080); g != "Say Total 400 Bags around G.W 10,080.00 kg" {
 		t.Fatalf("got %q", g)
 	}
 }
@@ -213,7 +213,7 @@ func TestPackingListLifecycle(t *testing.T) {
 	if updated.Number != newNum || updated.TotalNetWeightKg != 20000 || updated.TotalGrossWeightKg != 20160 {
 		t.Fatalf("unexpected updated PL: %+v", updated)
 	}
-	if updated.SayTotalText != "Say Total 800 Bags, G.W 20,160 kg" {
+	if updated.SayTotalText != "Say Total 800 Bags around G.W 20,160.00 kg" {
 		t.Fatalf("unexpected say total: %q", updated.SayTotalText)
 	}
 
@@ -295,5 +295,20 @@ func TestPackingListCancelledNumberAndCIRules(t *testing.T) {
 	}
 	if _, err := uc.Create(ctx, dto); err == nil {
 		t.Fatal("expected create to be rejected for a cancelled CI")
+	}
+}
+
+func TestPackingListPrintHelpers(t *testing.T) {
+	if got := withPartyName("Enjoy Lovely", "Nove Sady 988/2"); got != "Enjoy Lovely\nNove Sady 988/2" {
+		t.Fatalf("unexpected: %q", got)
+	}
+	if got := withPartyName("Enjoy Lovely", "ENJOY LOVELY, Brno"); got != "ENJOY LOVELY, Brno" {
+		t.Fatalf("name must not repeat: %q", got)
+	}
+	if got := withPartyName("Enjoy Lovely", ""); got != "" {
+		t.Fatalf("empty address stays empty: %q", got)
+	}
+	if normalizeRefLabel("PO. #") != "PO. #" || normalizeRefLabel("apa saja") != "Ref #" {
+		t.Fatal("unexpected ref label")
 	}
 }

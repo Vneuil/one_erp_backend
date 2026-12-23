@@ -29,6 +29,7 @@ type PackingList struct {
 	CustomerName       string            `gorm:"type:varchar(255)" json:"customerName,omitempty"`
 	IssueDate          string            `gorm:"type:varchar(10);not null" json:"issueDate"`
 	RefNumber          string            `gorm:"type:varchar(120)" json:"refNumber,omitempty"`
+	RefLabel           string            `gorm:"type:varchar(20)" json:"refLabel,omitempty"` // printed label of RefNumber: "Ref #" or "PO. #"
 	InvoiceTo          string            `gorm:"type:text" json:"invoiceTo,omitempty"`
 	DeliverTo          string            `gorm:"type:text" json:"deliverTo,omitempty"`
 	ConsigneeTaxID     string            `gorm:"type:varchar(120)" json:"consigneeTaxId,omitempty"`

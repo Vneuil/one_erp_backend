@@ -87,8 +87,37 @@ func formatWithCommas(n int64) string {
 	return b.String()
 }
 
+func normalizeRefLabel(v string) string {
+	if strings.TrimSpace(v) == "PO. #" {
+		return "PO. #"
+	}
+	return "Ref #"
+}
+
+// withPartyName puts the party's name above its address, as printed on the PL.
+func withPartyName(name, address string) string {
+	name, address = strings.TrimSpace(name), strings.TrimSpace(address)
+	if address == "" || name == "" || strings.Contains(strings.ToLower(address), strings.ToLower(name)) {
+		return address
+	}
+	return name + "\n" + address
+}
+
+// formatWeightNumber always shows two decimals (three when needed).
+func formatWeightNumber(v float64) string {
+	s := formatQtyNumber(v)
+	i := strings.IndexByte(s, '.')
+	switch {
+	case i < 0:
+		return s + ".00"
+	case len(s)-i-1 == 1:
+		return s + "0"
+	}
+	return s
+}
+
 // BuildPackingListSayTotal builds the summary sentence e.g.
-// "Say Total 800 Bags + 2 Pcs, G.W 20,160 kg".
+// "Say Total 800 Bags + 2 Pcs around G.W 20,160.00 kg".
 func BuildPackingListSayTotal(lines []domain.PackingListLine, totalGW float64) string {
 	type unitGroup struct {
 		unit string
@@ -122,7 +151,7 @@ func BuildPackingListSayTotal(lines []domain.PackingListLine, totalGW float64) s
 	if len(qtyParts) > 0 {
 		qtyText = strings.Join(qtyParts, " + ")
 	}
-	return fmt.Sprintf("Say Total %s, G.W %s kg", qtyText, formatQtyNumber(totalGW))
+	return fmt.Sprintf("Say Total %s around G.W %s kg", qtyText, formatWeightNumber(totalGW))
 }
 
 func round3(v float64) float64 {
@@ -175,6 +204,7 @@ type CreatePackingListDTO struct {
 	CustomerName       string               `json:"customerName,omitempty"`
 	IssueDate          string               `json:"issueDate,omitempty"`
 	RefNumber          string               `json:"refNumber,omitempty"`
+	RefLabel           string               `json:"refLabel,omitempty"`
 	InvoiceTo          string               `json:"invoiceTo,omitempty"`
 	DeliverTo          string               `json:"deliverTo,omitempty"`
 	ConsigneeTaxID     string               `json:"consigneeTaxId,omitempty"`
@@ -236,6 +266,7 @@ type UpdatePackingListDTO struct {
 	CustomerName       *string              `json:"customerName,omitempty"`
 	IssueDate          *string              `json:"issueDate,omitempty"`
 	RefNumber          *string              `json:"refNumber,omitempty"`
+	RefLabel           *string              `json:"refLabel,omitempty"`
 	InvoiceTo          *string              `json:"invoiceTo,omitempty"`
 	DeliverTo          *string              `json:"deliverTo,omitempty"`
 	ConsigneeTaxID     *string              `json:"consigneeTaxId,omitempty"`
@@ -426,6 +457,7 @@ func (uc *packingListUseCase) Create(ctx context.Context, dto CreatePackingListD
 		CustomerName:       strings.TrimSpace(dto.CustomerName),
 		IssueDate:          issueDate,
 		RefNumber:          strings.TrimSpace(dto.RefNumber),
+		RefLabel:           normalizeRefLabel(dto.RefLabel),
 		InvoiceTo:          strings.TrimSpace(dto.InvoiceTo),
 		DeliverTo:          strings.TrimSpace(dto.DeliverTo),
 		ConsigneeTaxID:     strings.TrimSpace(dto.ConsigneeTaxID),
@@ -471,10 +503,10 @@ func (uc *packingListUseCase) Create(ctx context.Context, dto CreatePackingListD
 			pl.SalesOrderID = ci.SalesOrderID
 		}
 		if pl.InvoiceTo == "" {
-			pl.InvoiceTo = ci.BillingAddr
+			pl.InvoiceTo = withPartyName(pl.CustomerName, ci.BillingAddr)
 		}
 		if pl.DeliverTo == "" {
-			pl.DeliverTo = ci.ShippingAddr
+			pl.DeliverTo = withPartyName(pl.CustomerName, ci.ShippingAddr)
 		}
 		if pl.RefNumber == "" && ci.CustomerPONumber != "" {
 			pl.RefNumber = ci.CustomerPONumber
@@ -601,6 +633,9 @@ func (uc *packingListUseCase) Update(ctx context.Context, id uuid.UUID, dto Upda
 	}
 	if dto.RefNumber != nil {
 		pl.RefNumber = strings.TrimSpace(*dto.RefNumber)
+	}
+	if dto.RefLabel != nil {
+		pl.RefLabel = normalizeRefLabel(*dto.RefLabel)
 	}
 	if dto.InvoiceTo != nil {
 		pl.InvoiceTo = strings.TrimSpace(*dto.InvoiceTo)
