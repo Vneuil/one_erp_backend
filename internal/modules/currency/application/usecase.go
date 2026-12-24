@@ -15,6 +15,7 @@ type CurrencyUseCase interface {
 
 	CreateCurrency(ctx context.Context, dto CreateCurrencyDTO) (*CurrencyResponseDTO, error)
 	ListCurrencies(ctx context.Context) ([]CurrencyResponseDTO, error)
+	UpdateCurrency(ctx context.Context, id uuid.UUID, dto UpdateCurrencyDTO) (*CurrencyResponseDTO, error)
 	DeleteCurrency(ctx context.Context, id uuid.UUID) error
 
 	SetExchangeRate(ctx context.Context, dto SetExchangeRateDTO) (*ExchangeRateResponseDTO, error)
@@ -76,6 +77,27 @@ func (uc *currencyUseCase) ListCurrencies(ctx context.Context) ([]CurrencyRespon
 		return nil, apperrors.NewInternal(err, "Failed to list currencies")
 	}
 	return ToCurrencyResponseList(items), nil
+}
+
+func (uc *currencyUseCase) UpdateCurrency(ctx context.Context, id uuid.UUID, dto UpdateCurrencyDTO) (*CurrencyResponseDTO, error) {
+	name := strings.TrimSpace(dto.Name)
+	if name == "" {
+		return nil, apperrors.NewBadRequest("Currency name is required")
+	}
+	c, err := uc.repo.GetCurrencyByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get currency")
+	}
+	if c == nil {
+		return nil, apperrors.NewNotFound("Currency not found")
+	}
+	c.Name = name
+	c.Symbol = strings.TrimSpace(dto.Symbol)
+	if err := uc.repo.UpdateCurrency(ctx, c); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update currency")
+	}
+	res := ToCurrencyResponse(c)
+	return &res, nil
 }
 
 func (uc *currencyUseCase) DeleteCurrency(ctx context.Context, id uuid.UUID) error {
