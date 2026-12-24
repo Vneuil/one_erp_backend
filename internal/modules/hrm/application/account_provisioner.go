@@ -280,12 +280,15 @@ func (p *controlPlaneAccountProvisioner) ProvisionEmployeeAccountMulti(
 			if existing.Role == userDomain.RoleAdmin && !actor.IsAdminOrOwner(ctx) && !actor.CanEditModule(ctx, "rbac") {
 				return nil, apperrors.NewForbidden("Hanya Owner/Admin yang dapat mengubah role akun Administrator.")
 			}
+			// Roles first: a refused Owner grant must not leave the account role changed.
+			if err := userRepo.ReplaceUserRoles(ctx, existing.ID, targetIDs); err != nil {
+				return nil, err
+			}
 			existing.RoleID = targetPrimaryID
 			existing.Role = legacyRole
 			if err := userRepo.Update(ctx, existing); err != nil {
 				return nil, fmt.Errorf("update existing user role: %w", err)
 			}
-			_ = userRepo.ReplaceUserRoles(ctx, existing.ID, targetIDs)
 		} else {
 			curIDs, _ := userRepo.GetRoleIDsByUserID(ctx, existing.ID)
 			if len(curIDs) > 0 {

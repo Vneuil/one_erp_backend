@@ -92,6 +92,9 @@ func (r *userRepository) List(ctx context.Context, query types.PaginationQuery, 
 }
 
 func (r *userRepository) Update(ctx context.Context, user *domain.User) error {
+	if err := ensureOwnerAccountChangeAllowed(ctx, r.db.WithContext(ctx), user); err != nil {
+		return err
+	}
 	return r.db.WithContext(ctx).Save(user).Error
 }
 
@@ -107,6 +110,11 @@ func (r *userRepository) MarkHasLoggedIn(ctx context.Context, id uuid.UUID) (boo
 }
 
 func (r *userRepository) Delete(ctx context.Context, id uuid.UUID) error {
+	gone := &domain.User{}
+	gone.ID, gone.DeletedAt = id, gorm.DeletedAt{Valid: true}
+	if err := ensureOwnerAccountChangeAllowed(ctx, r.db.WithContext(ctx), gone); err != nil {
+		return err
+	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Unscoped().Where("user_id = ?", id).Delete(&domain.UserRoleAssignment{}).Error; err != nil {
 			return err
@@ -124,6 +132,10 @@ func (r *userRepository) ReplaceUserRoles(ctx context.Context, userID uuid.UUID,
 		}
 		seen[rid] = true
 		unique = append(unique, rid)
+	}
+
+	if err := ensureOwnerRoleChangeAllowed(ctx, r.db.WithContext(ctx), userID, unique); err != nil {
+		return err
 	}
 
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
