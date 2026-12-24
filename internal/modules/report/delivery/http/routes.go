@@ -29,6 +29,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	reports.Get("/ap/balances", h.partyBalances(false))
 	reports.Get("/ap/card", h.partyCard(false))
 
+	reports.Get("/stock/balance", h.StockBalance)
 	reports.Get("/stock/card", h.StockCard)
 	reports.Get("/stock/transactions", h.StockTransactions)
 	reports.Get("/stock/aging", h.StockAging)

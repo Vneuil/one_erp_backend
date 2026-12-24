@@ -193,6 +193,16 @@ func (h *Handler) StockTransactions(c *fiber.Ctx) error {
 	})
 }
 
+func (h *Handler) StockBalance(c *fiber.Ctx) error {
+	warehouseID, err := optionalUUID(c, "warehouseId")
+	if err != nil {
+		return err
+	}
+	return report(h, c, "Stock balance retrieved successfully", func(q *application.ReportQuery, ctx context.Context) (*application.StockBalanceDTO, error) {
+		return q.StockBalance(ctx, warehouseID)
+	})
+}
+
 func (h *Handler) StockAging(c *fiber.Ctx) error {
 	warehouseID, err := optionalUUID(c, "warehouseId")
 	if err != nil {
