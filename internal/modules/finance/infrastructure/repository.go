@@ -100,7 +100,7 @@ func (r *financeRepository) ListJournalEntries(ctx context.Context, query types.
 	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.JournalEntry{}))
 	if query.Search != "" {
 		pattern := fmt.Sprintf("%%%s%%", query.Search)
-		db = db.Where("entry_number ILIKE ? OR memo ILIKE ?", pattern, pattern)
+		db = db.Where("entry_number ILIKE ? OR memo ILIKE ? OR reference_no ILIKE ?", pattern, pattern, pattern)
 	}
 
 	if err := db.Count(&total).Error; err != nil {

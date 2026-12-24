@@ -308,6 +308,28 @@ func (h *Handler) UpdatePurchaseOrder(c *fiber.Ctx) error {
 	return response.OK(c, "Purchase order updated successfully", po)
 }
 
+func (h *Handler) SetPurchaseOrderSupplierRef(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto struct {
+		SupplierRefNo string `json:"supplierRefNo"`
+	}
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	po, err := uc.SetPurchaseOrderSupplierRef(h.ctx(c), id, dto.SupplierRefNo)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Supplier reference updated successfully", po)
+}
+
 func (h *Handler) SubmitPurchaseOrder(c *fiber.Ctx) error {
 	uc, err := h.resolve(c)
 	if err != nil {

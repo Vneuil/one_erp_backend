@@ -53,6 +53,7 @@ type ProcurementUseCase interface {
 	GetPurchaseOrderByID(ctx context.Context, id uuid.UUID) (*PurchaseOrderResponseDTO, error)
 	ListPurchaseOrders(ctx context.Context, query types.PaginationQuery) ([]PurchaseOrderResponseDTO, types.PaginationMeta, error)
 	UpdatePurchaseOrder(ctx context.Context, id uuid.UUID, dto UpdatePurchaseOrderDTO) (*PurchaseOrderResponseDTO, error)
+	SetPurchaseOrderSupplierRef(ctx context.Context, id uuid.UUID, supplierRefNo string) (*PurchaseOrderResponseDTO, error)
 	SubmitPurchaseOrder(ctx context.Context, id uuid.UUID) (*PurchaseOrderResponseDTO, error)
 	ApprovePurchaseOrder(ctx context.Context, id uuid.UUID, dto ApprovalActionDTO) (*PurchaseOrderResponseDTO, error)
 	RejectPurchaseOrder(ctx context.Context, id uuid.UUID, dto ApprovalActionDTO) (*PurchaseOrderResponseDTO, error)
@@ -893,6 +894,7 @@ func (uc *procurementUseCase) CreatePurchaseOrder(ctx context.Context, dto Creat
 		FreightCost:       effectiveFreight,
 		AdditionalCost:    additionalCost,
 		QualityNotes:      dto.QualityNotes,
+		SupplierRefNo:     strings.TrimSpace(dto.SupplierRefNo),
 		Currency:          currency,
 		BaseAmount:        baseAmount,
 		Lines:             lines,
@@ -1000,6 +1002,9 @@ func (uc *procurementUseCase) UpdatePurchaseOrder(ctx context.Context, id uuid.U
 	po.FreightCost = effectiveFreight
 	po.AdditionalCost = additionalCost
 	po.QualityNotes = dto.QualityNotes
+	if dto.SupplierRefNo != nil {
+		po.SupplierRefNo = strings.TrimSpace(*dto.SupplierRefNo)
+	}
 	po.TotalAmount = grandTotal
 	po.BaseAmount = grandTotal
 	if uc.currencyUC != nil && po.Currency != "" && strings.ToUpper(strings.TrimSpace(po.Currency)) != "IDR" {
@@ -1067,6 +1072,32 @@ func (uc *procurementUseCase) SubmitPurchaseOrder(ctx context.Context, id uuid.U
 		MaskPurchaseOrderPrices(resp)
 	}
 	return resp, nil
+}
+
+// SetPurchaseOrderSupplierRef records the supplier's invoice / sales order
+// number. It usually arrives after approval, so any status is allowed.
+func (uc *procurementUseCase) SetPurchaseOrderSupplierRef(ctx context.Context, id uuid.UUID, supplierRefNo string) (*PurchaseOrderResponseDTO, error) {
+	supplierRefNo = strings.TrimSpace(supplierRefNo)
+	if len([]rune(supplierRefNo)) > 100 {
+		return nil, apperrors.NewBadRequest("Referensi supplier maksimal 100 karakter")
+	}
+	po, err := uc.repo.GetPurchaseOrderByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get purchase order")
+	}
+	if po == nil {
+		return nil, apperrors.NewNotFound("Purchase order not found")
+	}
+	po.SupplierRefNo = supplierRefNo
+	// Saved without lines: the repository would otherwise recreate them under
+	// new IDs, which goods receipts point to.
+	lines := po.Lines
+	po.Lines = nil
+	if err := uc.repo.UpdatePurchaseOrder(ctx, po); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update purchase order")
+	}
+	po.Lines = lines
+	return ToPurchaseOrderResponse(po), nil
 }
 
 func (uc *procurementUseCase) GetPurchaseOrderByID(ctx context.Context, id uuid.UUID) (*PurchaseOrderResponseDTO, error) {

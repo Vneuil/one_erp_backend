@@ -60,6 +60,26 @@ func (h *Handler) CreateCurrency(c *fiber.Ctx) error {
 	return response.Created(c, "Currency added successfully", item)
 }
 
+func (h *Handler) UpdateCurrency(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid currency ID format")
+	}
+	var dto application.UpdateCurrencyDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	item, err := uc.UpdateCurrency(h.ctx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Currency updated successfully", item)
+}
+
 func (h *Handler) DeleteCurrency(c *fiber.Ctx) error {
 	uc, err := h.resolve(c)
 	if err != nil {

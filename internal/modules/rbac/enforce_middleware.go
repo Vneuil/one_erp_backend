@@ -336,7 +336,7 @@ func Enforce(db *gorm.DB, opts ...Option) fiber.Handler {
 			return errors.NewForbidden(allowMsg)
 		}
 
-		return c.Next()
+		return guardPrices(c, module, claims.Email, mergedPerms)
 	}
 }
 

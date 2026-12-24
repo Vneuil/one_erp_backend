@@ -744,6 +744,17 @@ func TestPeriodPermissionsCutoffLockAndYearEndClosing(t *testing.T) {
 	if err != nil || pl.NetProfit != 700_000 {
 		t.Fatalf("expected NetProfit 700000 excluding CL, got %+v err=%v", pl, err)
 	}
+	var lineNet float64
+	for _, l := range pl.Lines {
+		if l.Section == "revenue" {
+			lineNet += l.Amount
+		} else {
+			lineNet -= l.Amount
+		}
+	}
+	if len(pl.Lines) == 0 || lineNet != pl.NetProfit {
+		t.Fatalf("expected account lines to add up to NetProfit, got %+v", pl.Lines)
+	}
 	tb, err := uc.TrialBalancePeriod(acctCtx, "2026-12-01", "2026-12-31", false)
 	if err != nil || !tb.IsBalanced {
 		t.Fatalf("expected balanced Dec trial balance, got %+v err=%v", tb, err)

@@ -13,6 +13,13 @@ type CreateCurrencyDTO struct {
 	Symbol string `json:"symbol"`
 }
 
+// UpdateCurrencyDTO deliberately has no Code: exchange rates and transactions
+// refer to a currency by its code.
+type UpdateCurrencyDTO struct {
+	Name   string `json:"name"`
+	Symbol string `json:"symbol"`
+}
+
 type CurrencyResponseDTO struct {
 	ID       uuid.UUID `json:"id"`
 	Code     string    `json:"code"`

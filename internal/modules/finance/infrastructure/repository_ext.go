@@ -38,7 +38,7 @@ func (r *financeRepository) ListJournalEntriesFiltered(ctx context.Context, f do
 	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.JournalEntry{}))
 	if f.Search != "" {
 		p := fmt.Sprintf("%%%s%%", f.Search)
-		db = db.Where("entry_number ILIKE ? OR memo ILIKE ? OR source_doc ILIKE ?", p, p, p)
+		db = db.Where("entry_number ILIKE ? OR memo ILIKE ? OR source_doc ILIKE ? OR reference_no ILIKE ?", p, p, p, p)
 	}
 	if f.JournalType != "" {
 		db = db.Where("journal_type = ?", f.JournalType)

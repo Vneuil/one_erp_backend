@@ -87,6 +87,7 @@ type CreateJournalEntryDTO struct {
 	EntryNumber string           `json:"entryNumber"`
 	Date        string           `json:"date"`
 	Memo        string           `json:"memo"`
+	ReferenceNo string           `json:"referenceNo,omitempty"`
 	SourceDoc   string           `json:"sourceDoc"`
 	JournalType string           `json:"journalType,omitempty"`
 	AutoPost    bool             `json:"autoPost,omitempty"`
@@ -118,6 +119,7 @@ type JournalEntryResponseDTO struct {
 	JournalType    string                   `json:"journalType,omitempty"`
 	Memo           string                   `json:"memo"`
 	SourceDoc      string                   `json:"sourceDoc"`
+	ReferenceNo    string                   `json:"referenceNo"`
 	SourceType     string                   `json:"sourceType,omitempty"`
 	SourceID       *uuid.UUID               `json:"sourceId,omitempty"`
 	Status         string                   `json:"status"`
@@ -172,6 +174,7 @@ func ToJournalEntryResponse(je *domain.JournalEntry) *JournalEntryResponseDTO {
 		JournalType:    je.JournalType,
 		Memo:           je.Memo,
 		SourceDoc:      je.SourceDoc,
+		ReferenceNo:    je.ReferenceNo,
 		SourceType:     je.SourceType,
 		SourceID:       je.SourceID,
 		Status:         je.Status,
@@ -481,6 +484,17 @@ type ProfitLossDTO struct {
 	GrossProfit      float64 `json:"grossProfit"`
 	OperatingExpense float64 `json:"operatingExpense"`
 	NetProfit        float64 `json:"netProfit"`
+	// Lines is the per-account detail behind the totals above.
+	Lines []ProfitLossLineDTO `json:"lines"`
+}
+
+// ProfitLossLineDTO is one account row. Section is "revenue" or the expense
+// category (cogs, marketing, admin_general, non_operating).
+type ProfitLossLineDTO struct {
+	Code    string  `json:"code"`
+	Name    string  `json:"name"`
+	Section string  `json:"section"`
+	Amount  float64 `json:"amount"`
 }
 
 type BalanceSheetDTO struct {

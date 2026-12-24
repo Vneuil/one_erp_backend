@@ -294,8 +294,8 @@ func (uc *supplierUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateS
 	return ToSupplierResponse(supplier), nil
 }
 
-// Delete removes a supplier, but only if it is not still referenced by any
-// Purchase Order or Purchase Invoice, mirroring the "block delete if
+// Delete removes a supplier, but only if no purchasing, stock, payable, QC or
+// certificate record still references it, mirroring the "block delete if
 // referenced" convention used for warehouses/products/customers.
 func (uc *supplierUseCase) Delete(ctx context.Context, id uuid.UUID) error {
 	referenced, err := uc.repo.HasReferences(ctx, id)
@@ -303,7 +303,7 @@ func (uc *supplierUseCase) Delete(ctx context.Context, id uuid.UUID) error {
 		return apperrors.NewInternal(err, "Failed to check supplier references")
 	}
 	if referenced {
-		return apperrors.NewConflict("Cannot delete supplier: it is referenced by existing purchase orders or purchase invoices")
+		return apperrors.NewConflict("Vendor tidak bisa dihapus karena sudah dipakai di transaksi, stok, hutang, QC, atau sertifikat. Gunakan Nonaktifkan.")
 	}
 	return uc.repo.Delete(ctx, id)
 }

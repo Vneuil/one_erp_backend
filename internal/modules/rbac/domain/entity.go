@@ -99,8 +99,10 @@ func MergeRolePermissions(permsByRole map[uuid.UUID][]Permission) map[string]act
 			cur.CanSubmit = cur.CanSubmit || p.CanSubmit || p.CanManage
 			cur.CanManage = cur.CanManage || p.CanManage || (p.CanCreate && p.CanEdit)
 			cur.CanApprove = cur.CanApprove || p.CanApprove
-			cur.CanViewPrices = cur.CanViewPrices || p.CanViewPrices || p.CanEditPrices
-			cur.CanEditPrices = cur.CanEditPrices || p.CanEditPrices
+			// "Harga" is one grant; either stored column turns it on.
+			harga := p.CanViewPrices || p.CanEditPrices
+			cur.CanViewPrices = cur.CanViewPrices || harga
+			cur.CanEditPrices = cur.CanEditPrices || harga
 			merged[mod] = cur
 		}
 	}
