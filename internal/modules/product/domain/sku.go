@@ -16,6 +16,7 @@ const (
 	ItemTypeFinished    = "BJ" // Barang Jadi
 	ItemTypeAuxiliary   = "BP" // Bahan Penolong
 	ItemTypePackaging   = "KM" // Kemasan
+	ItemTypeService     = "JS" // Jasa
 )
 
 // ItemType is one option of the Kategori 2 dropdown.
@@ -30,6 +31,7 @@ var ItemTypes = []ItemType{
 	{ItemTypeFinished, "Barang Jadi"},
 	{ItemTypeAuxiliary, "Bahan Penolong"},
 	{ItemTypePackaging, "Kemasan"},
+	{ItemTypeService, "Jasa"},
 }
 
 // NormalizeItemType accepts a code ("SJ") or a label ("Setengah Jadi") and returns the code.

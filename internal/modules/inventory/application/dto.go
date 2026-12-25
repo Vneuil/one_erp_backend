@@ -221,6 +221,7 @@ type OpnameLineResponseDTO struct {
 	ProductName string    `json:"productName"`
 	ItemType    string    `json:"itemType,omitempty"`
 	Category    string    `json:"category,omitempty"`
+	Unit        string    `json:"unit,omitempty"`
 	SystemQty   int       `json:"systemQty"`
 	CountedQty  int       `json:"countedQty"`
 	Variance    int       `json:"variance"`
