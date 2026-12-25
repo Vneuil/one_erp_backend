@@ -17,7 +17,7 @@ import (
 // this package's own Enforce middleware.
 var allModules = []string{
 	"sales", "trade-invoices", "packing-lists", "pos", "procurement", "loyalty", "crm", "guestbook", "guesthygiene", "omnichannel", "marketplace",
-	"inventory", "warehouse", "manufacturing", "bom", "qc", "qa", "product", "customers", "suppliers",
+	"inventory", "warehouse", "manufacturing", "bom", "maintenance", "qc", "qa", "product", "customers", "suppliers",
 	"salesmen", "shipping-methods", "product-categories", "units-of-measure",
 	"payment-terms", "customer-types", "tax-rates", "delivery-terms",
 	"finance", "banking", "assets", "commission", "contracts",

@@ -53,6 +53,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/leave"
 	"github.com/divinecoid/one-backend/internal/modules/lms"
 	"github.com/divinecoid/one-backend/internal/modules/loyalty"
+	"github.com/divinecoid/one-backend/internal/modules/maintenance"
 	"github.com/divinecoid/one-backend/internal/modules/manufacturing"
 	"github.com/divinecoid/one-backend/internal/modules/marketplace"
 	"github.com/divinecoid/one-backend/internal/modules/omnichannel"
@@ -384,6 +385,7 @@ func main() {
 	goal.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	support.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	todo.NewModule(server.V1, cfg.JWT.Secret, tenantManager, db, objectStore)
+	maintenance.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	systemlogs.NewModule(server.V1, cfg.JWT.Secret)
 	integration.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	report.NewModule(server.V1, cfg.JWT.Secret, tenantManager)

@@ -14,6 +14,8 @@ import (
 var ModuleParentFallback = map[string]string{
 	"bom": "manufacturing",
 	"qa":  "qc",
+	// Existing production roles can file and follow up repairs without re-seeding.
+	"maintenance": "manufacturing",
 }
 
 // Role is a company-defined authorization group with granular, per-module
