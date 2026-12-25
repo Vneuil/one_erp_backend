@@ -16,8 +16,10 @@ type CreateProductDTO struct {
 	SKU      string `json:"sku"`
 	Name     string `json:"name"`
 	Category string `json:"category"`
-	// ItemType is Kategori 2: BM | SJ | BJ | BP | KM (or its label, e.g. "Setengah Jadi").
-	ItemType         string  `json:"itemType"`
+	// SubCategory is Kategori 2, required when Category has sub categories.
+	SubCategory string `json:"subCategory"`
+	// ProductType is "barang" (default) or "jasa".
+	ProductType string `json:"productType"`
 	Unit             string  `json:"unit"`
 	Stock            int     `json:"stock"`
 	CostPrice        float64 `json:"costPrice"`
@@ -50,7 +52,8 @@ type UpdateProductDTO struct {
 	Barcode          *string  `json:"barcode,omitempty"`
 	Name             *string  `json:"name,omitempty"`
 	Category         *string  `json:"category,omitempty"`
-	ItemType         *string  `json:"itemType,omitempty"`
+	SubCategory      *string  `json:"subCategory,omitempty"`
+	ProductType      *string  `json:"productType,omitempty"`
 	Unit             *string  `json:"unit,omitempty"`
 	Stock            *int     `json:"stock,omitempty"`
 	CostPrice        *float64 `json:"costPrice,omitempty"`
@@ -84,6 +87,8 @@ type ProductResponseDTO struct {
 	SKU                  string     `json:"sku"`
 	Name                 string     `json:"name"`
 	Category             string     `json:"category"`
+	SubCategory          string     `json:"subCategory,omitempty"`
+	ProductType          string     `json:"productType"`
 	ItemType             string     `json:"itemType,omitempty"`
 	ItemTypeLabel        string     `json:"itemTypeLabel,omitempty"`
 	Unit                 string     `json:"unit"`
@@ -126,6 +131,8 @@ func ToProductResponse(p *domain.Product) *ProductResponseDTO {
 		Barcode:              p.Barcode,
 		Name:                 p.Name,
 		Category:             p.Category,
+		SubCategory:          p.SubCategory,
+		ProductType:          productType(p.ProductType),
 		ItemType:             p.ItemType,
 		ItemTypeLabel:        domain.ItemTypeLabel(p.ItemType),
 		Unit:                 p.Unit,
@@ -343,4 +350,12 @@ func ToCertificationResponseList(items []domain.Certification) []CertificationRe
 		result[i] = ToCertificationResponse(&items[i])
 	}
 	return result
+}
+
+// productType reads a blank value (products built outside this module) as goods.
+func productType(v string) string {
+	if v == "" {
+		return "barang"
+	}
+	return v
 }

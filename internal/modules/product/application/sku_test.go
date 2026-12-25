@@ -53,89 +53,94 @@ func newSKUUseCase(repo *skuRepo) *productUseCase {
 	return uc
 }
 
-func TestProductCodeIsGeneratedFromCategoryTypeAndDate(t *testing.T) {
+// twoLevels is Gula > Semut and Bahan > Cair > Minyak, plus Kemasan without sub categories.
+func twoLevels() []domain.ProductCategory {
+	cat := func(name, code string, parent *uuid.UUID) domain.ProductCategory {
+		c := domain.ProductCategory{Name: name, Code: code, ParentID: parent}
+		c.ID = uuid.New()
+		return c
+	}
+	gula, bahan := cat("Gula", "GL", nil), cat("Bahan", "BHN", nil)
+	cair := cat("Cair", "CR", &bahan.ID)
+	return []domain.ProductCategory{gula, cat("Semut", "SMT", &gula.ID), cat("Cetak", "CTK", &gula.ID), bahan, cair, cat("Minyak", "MYK", &cair.ID), cat("Kemasan", "KMS", nil)}
+}
+
+func TestProductCodeIsGeneratedFromBothCategoriesAndDate(t *testing.T) {
 	ctx := context.Background()
 	repo := newSKURepo()
-	repo.categories = []domain.ProductCategory{{Name: "Gula Semut", Code: "GS"}}
+	repo.categories = twoLevels()
 	uc := newSKUUseCase(repo)
-
-	first, err := uc.Create(ctx, CreateProductDTO{SKU: "TYPED-BY-USER", Name: "Gula Semut Curah", Category: "Gula Semut", ItemType: "SJ"})
-	if err != nil {
-		t.Fatal(err)
+	create := func(category, sub string) string {
+		t.Helper()
+		p, err := uc.Create(ctx, CreateProductDTO{SKU: "TYPED-BY-USER", Name: "X", Category: category, SubCategory: sub})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.SKU
 	}
-	if first.SKU != "GS-SJ-20261221-00001" {
-		t.Fatalf("sku = %q, want GS-SJ-20261221-00001 (a typed SKU must be ignored)", first.SKU)
-	}
-	if first.ItemTypeLabel != "Setengah Jadi" {
-		t.Fatalf("label = %q", first.ItemTypeLabel)
-	}
-
-	second, _ := uc.Create(ctx, CreateProductDTO{Name: "Gula Semut Halus", Category: "gula semut", ItemType: "Setengah Jadi"})
-	if second.SKU != "GS-SJ-20261221-00002" {
-		t.Fatalf("second sku = %q, want ...-00002 (category match is case-insensitive, label accepted)", second.SKU)
-	}
-
-	// another Kategori 2 starts its own running number
-	other, _ := uc.Create(ctx, CreateProductDTO{Name: "Gula Semut Kemas", Category: "Gula Semut", ItemType: "BJ"})
-	if other.SKU != "GS-BJ-20261221-00001" {
-		t.Fatalf("other sku = %q, want GS-BJ-20261221-00001", other.SKU)
-	}
-
-	// a new day starts again at 00001
-	uc.now = func() time.Time { return time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC) }
-	next, _ := uc.Create(ctx, CreateProductDTO{Name: "Gula Semut Esok", Category: "Gula Semut", ItemType: "SJ"})
-	if next.SKU != "GS-SJ-20261222-00001" {
-		t.Fatalf("next-day sku = %q", next.SKU)
-	}
-
-	// a category without a code falls back to a derived one
-	derived, _ := uc.Create(ctx, CreateProductDTO{Name: "Kardus", Category: "Packaging Dus", ItemType: "KM"})
-	if derived.SKU != "PD-KM-20261222-00001" {
-		t.Fatalf("derived sku = %q", derived.SKU)
+	for _, c := range []struct{ category, sub, want string }{
+		{"Gula", "Semut", "GL-SMT-20261221-00001"},
+		{"gula", "semut", "GL-SMT-20261221-00002"},
+		{"Gula", "Cetak", "GL-CTK-20261221-00001"},
+		{"Bahan", "Minyak", "BHN-MYK-20261221-00001"}, // a third level counts too
+		{"Kemasan", "", "KMS-20261221-00001"},         // no sub categories, no middle part
+	} {
+		if got := create(c.category, c.sub); got != c.want {
+			t.Errorf("%s/%s: sku = %q, want %q", c.category, c.sub, got, c.want)
+		}
 	}
 }
 
-func TestProductCreateRequiresBothCategories(t *testing.T) {
-	uc := newSKUUseCase(newSKURepo())
+func TestProductCreateChecksClassification(t *testing.T) {
+	repo := newSKURepo()
+	repo.categories = twoLevels()
+	uc := newSKUUseCase(repo)
 	ctx := context.Background()
-	if _, err := uc.Create(ctx, CreateProductDTO{Name: "X", ItemType: "BM"}); err == nil {
-		t.Fatal("Kategori is required")
+	for name, dto := range map[string]CreateProductDTO{
+		"Kategori is required":               {Name: "X"},
+		"Kategori 2 is required":             {Name: "X", Category: "Gula"},
+		"Kategori 2 must be a child":         {Name: "X", Category: "Gula", SubCategory: "Minyak"},
+		"category without children takes no": {Name: "X", Category: "Kemasan", SubCategory: "Semut"},
+		"unknown product type":               {Name: "X", Category: "Kemasan", ProductType: "lain"},
+	} {
+		if _, err := uc.Create(ctx, dto); err == nil {
+			t.Error(name)
+		}
 	}
-	if _, err := uc.Create(ctx, CreateProductDTO{Name: "X", Category: "Raw Material"}); err == nil {
-		t.Fatal("Kategori 2 is required")
-	}
-	if _, err := uc.Create(ctx, CreateProductDTO{Name: "X", Category: "Raw Material", ItemType: "ZZ"}); err == nil {
-		t.Fatal("an unknown Kategori 2 must be refused")
+	p, err := uc.Create(ctx, CreateProductDTO{Name: "Kalibrasi", Category: "Kemasan", ProductType: "Jasa"})
+	if err != nil || p.ProductType != "jasa" {
+		t.Fatalf("service: %+v %v", p, err)
 	}
 }
 
 func TestProductCodeAndClassificationAreProtectedOnUpdate(t *testing.T) {
 	repo := newSKURepo()
+	repo.categories = twoLevels()
 	uc := newSKUUseCase(repo)
 	ctx := context.Background()
-	p, err := uc.Create(ctx, CreateProductDTO{Name: "Minyak", Category: "Raw Material", ItemType: "BM"})
+	p, err := uc.Create(ctx, CreateProductDTO{Name: "Minyak", Category: "Gula", SubCategory: "Semut"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	orig := p.SKU
 
-	sku, cat, typ := "HACKED", "Finished Goods", "BJ"
+	sku, cat, sub := "HACKED", "Bahan", "Minyak"
 	staff := actor.WithRoles(ctx, []string{"staff"})
-	if _, err := uc.Update(staff, p.ID, UpdateProductDTO{Category: &cat}); err == nil {
+	if _, err := uc.Update(staff, p.ID, UpdateProductDTO{Category: &cat, SubCategory: &sub}); err == nil {
 		t.Fatal("staff must not change the category")
-	}
-	if _, err := uc.Update(staff, p.ID, UpdateProductDTO{ItemType: &typ}); err == nil {
-		t.Fatal("staff must not change Kategori 2")
 	}
 	// staff may still edit other fields; the SKU never changes
 	name := "Minyak Kelapa"
-	res, err := uc.Update(staff, p.ID, UpdateProductDTO{SKU: &sku, Name: &name, Category: &repo.products[p.ID].Category})
+	res, err := uc.Update(staff, p.ID, UpdateProductDTO{SKU: &sku, Name: &name})
 	if err != nil || res.SKU != orig || res.Name != name {
 		t.Fatalf("staff edit: %+v %v", res, err)
 	}
 	admin := actor.WithRoles(ctx, []string{"admin"})
-	res, err = uc.Update(admin, p.ID, UpdateProductDTO{Category: &cat, ItemType: &typ})
-	if err != nil || res.Category != cat || res.ItemType != "BJ" || res.SKU != orig {
+	if _, err := uc.Update(admin, p.ID, UpdateProductDTO{Category: &cat}); err == nil {
+		t.Fatal("the old Kategori 2 does not belong to the new Kategori")
+	}
+	res, err = uc.Update(admin, p.ID, UpdateProductDTO{Category: &cat, SubCategory: &sub})
+	if err != nil || res.Category != cat || res.SubCategory != sub || res.SKU != orig {
 		t.Fatalf("admin edit: %+v %v", res, err)
 	}
 }

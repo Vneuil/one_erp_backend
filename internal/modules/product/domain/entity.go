@@ -17,9 +17,11 @@ type Product struct {
 	SKU          string     `gorm:"type:varchar(50);not null;index" json:"sku"`
 	Name         string     `gorm:"type:varchar(255);not null" json:"name"`
 	Category     string     `gorm:"type:varchar(100);not null" json:"category"`
-	// ItemType is "Kategori 2": BM Bahan Mentah, SJ Setengah Jadi, BJ Barang Jadi,
-	// BP Bahan Penolong, KM Kemasan. Together with the category and the date the
-	// product entered the system it forms the generated SKU.
+	// SubCategory is "Kategori 2": a child of Category in the category master.
+	SubCategory string `gorm:"type:varchar(100)" json:"subCategory,omitempty"`
+	// ProductType tells goods ("barang") from services ("jasa").
+	ProductType string `gorm:"type:varchar(10);default:'barang';index" json:"productType"`
+	// ItemType is the former fixed Kategori 2 (BM, SJ, BJ, BP, KM), still set on older products.
 	ItemType     string     `gorm:"type:varchar(5);index" json:"itemType,omitempty"`
 	Unit         string     `gorm:"type:varchar(20);not null" json:"unit"`
 	Stock        int        `gorm:"default:0" json:"stock"`

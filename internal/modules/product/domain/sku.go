@@ -16,10 +16,9 @@ const (
 	ItemTypeFinished    = "BJ" // Barang Jadi
 	ItemTypeAuxiliary   = "BP" // Bahan Penolong
 	ItemTypePackaging   = "KM" // Kemasan
-	ItemTypeService     = "JS" // Jasa
 )
 
-// ItemType is one option of the Kategori 2 dropdown.
+// ItemType is one option of the former fixed Kategori 2.
 type ItemType struct {
 	Code  string `json:"code"`
 	Label string `json:"label"`
@@ -31,7 +30,6 @@ var ItemTypes = []ItemType{
 	{ItemTypeFinished, "Barang Jadi"},
 	{ItemTypeAuxiliary, "Bahan Penolong"},
 	{ItemTypePackaging, "Kemasan"},
-	{ItemTypeService, "Jasa"},
 }
 
 // NormalizeItemType accepts a code ("SJ") or a label ("Setengah Jadi") and returns the code.
@@ -58,9 +56,13 @@ func ItemTypeLabel(code string) string {
 // SKUDigits is the width of the running number: GS-SJ-20261221-00001.
 const SKUDigits = 5
 
-// SKUPrefix builds "<KATEGORI>-<KATEGORI2>-<yyyymmdd>" (the part before the running number).
-func SKUPrefix(categoryCode, itemType string, at time.Time) string {
-	return fmt.Sprintf("%s-%s-%s", categoryCode, itemType, at.Format("20060102"))
+// SKUPrefix builds "<KATEGORI>-<KATEGORI2>-<yyyymmdd>" (the part before the running
+// number). The Kategori 2 part is left out for a category without sub categories.
+func SKUPrefix(categoryCode, subCategoryCode string, at time.Time) string {
+	if subCategoryCode != "" {
+		categoryCode += "-" + subCategoryCode
+	}
+	return fmt.Sprintf("%s-%s", categoryCode, at.Format("20060102"))
 }
 
 // NextSKU returns prefix + "-" + the next 5-digit number after the highest one

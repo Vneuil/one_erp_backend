@@ -196,7 +196,11 @@ func (r *productRepository) DeleteCategory(ctx context.Context, id uuid.UUID) er
 
 func (r *productRepository) UpdateProductCategoryName(ctx context.Context, oldName, newName string) error {
 	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.Product{}))
-	return db.Where("category = ?", oldName).Update("category", newName).Error
+	if err := db.Where("category = ?", oldName).Update("category", newName).Error; err != nil {
+		return err
+	}
+	subDB := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.Product{}))
+	return subDB.Where("sub_category = ?", oldName).Update("sub_category", newName).Error
 }
 
 func (r *productRepository) CreateUnit(ctx context.Context, u *domain.UnitOfMeasure) error {

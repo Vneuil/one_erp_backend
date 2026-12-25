@@ -107,7 +107,12 @@ func (uc *inventoryUseCase) productDetails(ctx context.Context, id uuid.UUID) (s
 	if err != nil || p == nil {
 		return "", "", "", "", ""
 	}
-	return p.SKU, p.Name, p.ItemType, p.Category, p.Unit
+	// Both category levels, so the opname scope can match either name.
+	category = p.Category
+	if p.SubCategory != "" {
+		category += " > " + p.SubCategory
+	}
+	return p.SKU, p.Name, p.ItemType, category, p.Unit
 }
 
 func matchesOpnameItemScope(scope, itemType, category string) bool {
