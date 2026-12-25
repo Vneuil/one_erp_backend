@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 type TenantUseCase interface {
 	ListTenants(ctx context.Context) ([]TenantResponseDTO, error)
 	CreateTenant(ctx context.Context, dto CreateTenantDTO) (*TenantResponseDTO, error)
+	SetDefaultTenant(ctx context.Context, tenantID uuid.UUID) (*TenantResponseDTO, error)
 	SwitchTenant(ctx context.Context, claims *utils.JWTClaims, tenantID uuid.UUID) (*SwitchTenantResultDTO, error)
 }
 
@@ -77,10 +79,55 @@ func (uc *tenantUseCase) SwitchTenant(ctx context.Context, claims *utils.JWTClai
 		return nil, apperrors.NewInternal(err, "Failed to generate authentication token")
 	}
 
+	// Remembering the choice is a convenience: failing to must not block the switch.
+	if err := uc.repo.SetPreferred(ctx, claims.UserID, t.ID); err != nil {
+		slog.Warn("failed to remember tenant", "userId", claims.UserID, "error", err)
+	}
+
 	return &SwitchTenantResultDTO{
 		AccessToken: token,
 		TokenType:   "Bearer",
 		ExpiresIn:   int64(uc.jwtExpiry.Seconds()),
 		Tenant:      toTenantResponse(t),
 	}, nil
+}
+
+func (uc *tenantUseCase) SetDefaultTenant(ctx context.Context, tenantID uuid.UUID) (*TenantResponseDTO, error) {
+	t, err := uc.repo.GetByID(ctx, tenantID)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load tenant")
+	}
+	if t == nil || !t.IsActive {
+		return nil, apperrors.NewNotFound("Tenant not found")
+	}
+	if err := uc.repo.SetDefault(ctx, t.ID); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to set the default tenant")
+	}
+	t.IsDefault = true
+	resp := toTenantResponse(t)
+	return &resp, nil
+}
+
+// LoginTenant picks the Tenant a new session starts in: the one the user last
+// switched to, else the company default. nil means none, which shows all data -
+// so a company that never chose either keeps seeing rows saved without a Tenant.
+func LoginTenant(ctx context.Context, repo domain.TenantRepository, userID uuid.UUID) (*uuid.UUID, error) {
+	preferred, err := repo.GetPreferred(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if preferred != nil {
+		t, err := repo.GetByID(ctx, *preferred)
+		if err != nil {
+			return nil, err
+		}
+		if t != nil && t.IsActive {
+			return &t.ID, nil
+		}
+	}
+	t, err := repo.GetDefault(ctx)
+	if err != nil || t == nil || !t.IsActive {
+		return nil, err
+	}
+	return &t.ID, nil
 }

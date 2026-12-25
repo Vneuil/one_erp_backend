@@ -49,3 +49,24 @@ func (r *tenantRepository) GetDefault(ctx context.Context) (*domain.Tenant, erro
 	}
 	return &t, nil
 }
+
+func (r *tenantRepository) GetPreferred(ctx context.Context, userID uuid.UUID) (*uuid.UUID, error) {
+	var found []domain.TenantPreference
+	if err := r.db.WithContext(ctx).Where("user_id = ?", userID).Limit(1).Find(&found).Error; err != nil || len(found) == 0 {
+		return nil, err
+	}
+	return &found[0].TenantID, nil
+}
+
+func (r *tenantRepository) SetPreferred(ctx context.Context, userID, tenantID uuid.UUID) error {
+	return r.db.WithContext(ctx).Save(&domain.TenantPreference{UserID: userID, TenantID: tenantID}).Error
+}
+
+func (r *tenantRepository) SetDefault(ctx context.Context, id uuid.UUID) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&domain.Tenant{}).Where("is_default = ? AND id <> ?", true, id).Update("is_default", false).Error; err != nil {
+			return err
+		}
+		return tx.Model(&domain.Tenant{}).Where("id = ?", id).Update("is_default", true).Error
+	})
+}

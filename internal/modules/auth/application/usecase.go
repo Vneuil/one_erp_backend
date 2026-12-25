@@ -42,7 +42,11 @@ type AuthUseCase interface {
 	SetBackgroundKey(ctx context.Context, userID uuid.UUID, key string) (*userApp.UserResponseDTO, error)
 	GetSignatureKeyForViewer(ctx context.Context, viewerUserID uuid.UUID, viewerCompanyID *uuid.UUID, viewerIsConsultant bool, targetUserID uuid.UUID) (string, error)
 	ListCompanySigners(ctx context.Context, companyID uuid.UUID) ([]CompanySignerDTO, error)
+	SetTenantResolver(resolve TenantResolver)
 }
+
+// TenantResolver picks the business unit a new session starts in (nil = none).
+type TenantResolver func(ctx context.Context, companyID, userID uuid.UUID) *uuid.UUID
 
 type companyMembershipLister interface {
 	ListByCompany(ctx context.Context, companyID uuid.UUID) ([]tenantDomain.CompanyMembership, error)
@@ -58,6 +62,18 @@ type authUseCase struct {
 	frontendBaseURL string
 	jwtSecret       string
 	jwtExpiry       time.Duration
+	tenantResolver  TenantResolver
+}
+
+func (uc *authUseCase) SetTenantResolver(resolve TenantResolver) { uc.tenantResolver = resolve }
+
+// sessionToken signs a user into a company, opening their usual business unit.
+func (uc *authUseCase) sessionToken(ctx context.Context, user *userDomain.User, companyID *uuid.UUID) (string, error) {
+	var tenantID *uuid.UUID
+	if uc.tenantResolver != nil && companyID != nil {
+		tenantID = uc.tenantResolver(ctx, *companyID, user.ID)
+	}
+	return utils.GenerateJWTWithTenant(user.ID, companyID, tenantID, user.Email, string(user.Role), utils.TokenTypeUser, uc.jwtSecret, uc.jwtExpiry)
 }
 
 func NewAuthUseCase(
@@ -225,14 +241,7 @@ func (uc *authUseCase) Login(ctx context.Context, dto LoginDTO) (*TokenResponseD
 	}
 	user.HasLoggedIn = true
 
-	token, err := utils.GenerateJWT(
-		user.ID,
-		user.CompanyID,
-		user.Email,
-		string(user.Role),
-		uc.jwtSecret,
-		uc.jwtExpiry,
-	)
+	token, err := uc.sessionToken(ctx, user, user.CompanyID)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to generate authentication token")
 	}
@@ -504,14 +513,7 @@ func (uc *authUseCase) SwitchCompany(ctx context.Context, userID uuid.UUID, comp
 	}
 
 	activeCompanyID := companyID
-	token, err := utils.GenerateJWT(
-		user.ID,
-		&activeCompanyID,
-		user.Email,
-		string(user.Role),
-		uc.jwtSecret,
-		uc.jwtExpiry,
-	)
+	token, err := uc.sessionToken(ctx, user, &activeCompanyID)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to generate authentication token")
 	}

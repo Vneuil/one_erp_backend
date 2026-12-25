@@ -61,3 +61,8 @@ func (m *Module) SetStorage(store storage.Storage) {
 		m.Handler.SetStorage(store)
 	}
 }
+
+// SetTenantResolver makes new sessions start in the user's business unit.
+func (m *Module) SetTenantResolver(resolve application.TenantResolver) {
+	m.UseCase.SetTenantResolver(resolve)
+}

@@ -1,13 +1,17 @@
 package workspace
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
 	tenantMgr "github.com/divinecoid/one-backend/internal/foundation/tenant"
+	"github.com/divinecoid/one-backend/internal/modules/workspace/application"
 	"github.com/divinecoid/one-backend/internal/modules/workspace/delivery/http"
 	"github.com/divinecoid/one-backend/internal/modules/workspace/domain"
+	"github.com/divinecoid/one-backend/internal/modules/workspace/infrastructure"
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -24,7 +28,7 @@ func NewModule(router fiber.Router, jwtSecret string, jwtExpiry time.Duration, m
 	tenantMgr.RegisterSchema(tenantMgr.SchemaMigrator{
 		Name: "workspace",
 		Migrate: func(tenantDB *gorm.DB) error {
-			return tenantDB.AutoMigrate(&domain.Tenant{})
+			return tenantDB.AutoMigrate(&domain.Tenant{}, &domain.TenantPreference{})
 		},
 		Seed: func(tenantDB *gorm.DB) error {
 			var count int64
@@ -46,4 +50,9 @@ func NewModule(router fiber.Router, jwtSecret string, jwtExpiry time.Duration, m
 	slog.Info("workspace (tenant) module initialized (tenant-scoped)")
 
 	return &Module{Handler: handler}
+}
+
+// LoginTenant resolves the Tenant a new session of this user starts in.
+func LoginTenant(ctx context.Context, tenantDB *gorm.DB, userID uuid.UUID) (*uuid.UUID, error) {
+	return application.LoginTenant(ctx, infrastructure.NewTenantRepository(tenantDB), userID)
 }

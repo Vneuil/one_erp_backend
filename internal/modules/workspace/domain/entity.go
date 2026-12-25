@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"time"
 
 	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
@@ -27,7 +28,24 @@ func (Tenant) TableName() string {
 	return "tenants"
 }
 
+// TenantPreference remembers the Tenant a user last switched to, so the next
+// sign-in opens it again instead of starting without one.
+type TenantPreference struct {
+	UserID    uuid.UUID `gorm:"type:uuid;primaryKey"`
+	TenantID  uuid.UUID `gorm:"type:uuid;not null"`
+	UpdatedAt time.Time
+}
+
+func (TenantPreference) TableName() string {
+	return "tenant_preferences"
+}
+
 type TenantRepository interface {
+	// GetPreferred returns the Tenant the user last switched to, or nil.
+	GetPreferred(ctx context.Context, userID uuid.UUID) (*uuid.UUID, error)
+	SetPreferred(ctx context.Context, userID, tenantID uuid.UUID) error
+	// SetDefault makes the Tenant the only default one.
+	SetDefault(ctx context.Context, id uuid.UUID) error
 	Create(ctx context.Context, t *Tenant) error
 	List(ctx context.Context) ([]Tenant, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*Tenant, error)

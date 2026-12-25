@@ -260,6 +260,18 @@ func main() {
 
 	authMod := auth.NewModule(db, userMod.Repo, companyMod.Repo, tenantMod.MembershipRepo, rbacMod.Repo, notifier, cfg.Frontend.BaseURL, server.V1, cfg.JWT.Secret, cfg.JWT.ExpiresIn)
 	authMod.SetStorage(objectStore)
+	authMod.SetTenantResolver(func(ctx context.Context, companyID, userID uuid.UUID) *uuid.UUID {
+		tenantDB, err := tenantManager.GetDB(ctx, companyID)
+		if err != nil || tenantDB == nil {
+			return nil
+		}
+		tenantID, err := workspace.LoginTenant(ctx, tenantDB, userID)
+		if err != nil {
+			slog.Warn("failed to resolve the sign-in tenant", "companyId", companyID, "error", err)
+			return nil
+		}
+		return tenantID
+	})
 
 	// Internal, service-to-service endpoints for the standalone abc-backend
 	// (Associate Business Consultant program) to provision real companies
