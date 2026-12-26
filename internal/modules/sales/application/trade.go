@@ -88,8 +88,13 @@ type CreateTradeInvoiceDTO struct {
 	PortOfLoading        string         `json:"portOfLoading,omitempty"`
 	Destination          string         `json:"destination,omitempty"`
 	AdditionalCostLabel  string         `json:"additionalCostLabel,omitempty"`
-	AdditionalCost       float64        `json:"additionalCost,omitempty"`
-	GrossWeightKg        float64        `json:"grossWeightKg,omitempty"`
+	AdditionalCost  float64 `json:"additionalCost"`
+	EMKLCost        float64 `json:"emklCost"`
+	FreightCost     float64 `json:"freightCost"`
+	TransportCost   float64 `json:"transportCost"`
+	SaleType        string  `json:"saleType,omitempty"`
+	ExchangeRate    float64 `json:"exchangeRate,omitempty"`
+	GrossWeightKg   float64 `json:"grossWeightKg,omitempty"`
 	Notes                string         `json:"notes,omitempty"`
 	VATExempt            *bool          `json:"vatExempt,omitempty"`
 	Lines                []TradeLineDTO `json:"lines,omitempty"`
@@ -181,6 +186,11 @@ type UpdateTradeInvoiceDTO struct {
 	Destination         *string        `json:"destination,omitempty"`
 	AdditionalCostLabel *string        `json:"additionalCostLabel,omitempty"`
 	AdditionalCost      *float64       `json:"additionalCost,omitempty"`
+	EMKLCost            *float64       `json:"emklCost,omitempty"`
+	FreightCost         *float64       `json:"freightCost,omitempty"`
+	TransportCost       *float64       `json:"transportCost,omitempty"`
+	SaleType            *string        `json:"saleType,omitempty"`
+	ExchangeRate        *float64       `json:"exchangeRate,omitempty"`
 	GrossWeightKg       *float64       `json:"grossWeightKg,omitempty"`
 	Notes               *string        `json:"notes,omitempty"`
 	Lines               []TradeLineDTO `json:"lines,omitempty"`
@@ -354,8 +364,13 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 		PortOfLoading:    strings.TrimSpace(dto.PortOfLoading),
 		Destination:      strings.TrimSpace(dto.Destination),
 		AdditionalCostLabel: strings.TrimSpace(dto.AdditionalCostLabel),
-		AdditionalCost:   round2(dto.AdditionalCost),
-		GrossWeightKg:    round2(dto.GrossWeightKg),
+		AdditionalCost:      round2(dto.AdditionalCost),
+		EMKLCost:            round2(dto.EMKLCost),
+		FreightCost:         round2(dto.FreightCost),
+		TransportCost:       round2(dto.TransportCost),
+		SaleType:            normalizeSaleType(dto.SaleType, dto.Currency),
+		ExchangeRate:        dto.ExchangeRate,
+		GrossWeightKg:       round2(dto.GrossWeightKg),
 		Notes:            dto.Notes,
 		VATRate:          vatRate,
 		CustomerPONumber: strings.TrimSpace(dto.CustomerPONumber), CustomerPOAttachment: strings.TrimSpace(dto.CustomerPOAttachment),
@@ -781,6 +796,21 @@ func (uc *tradeInvoiceUseCase) Update(ctx context.Context, id uuid.UUID, dto Upd
 	if dto.AdditionalCost != nil {
 		t.AdditionalCost = round2(*dto.AdditionalCost)
 	}
+	if dto.EMKLCost != nil {
+		t.EMKLCost = round2(*dto.EMKLCost)
+	}
+	if dto.FreightCost != nil {
+		t.FreightCost = round2(*dto.FreightCost)
+	}
+	if dto.TransportCost != nil {
+		t.TransportCost = round2(*dto.TransportCost)
+	}
+	if dto.SaleType != nil {
+		t.SaleType = normalizeSaleType(*dto.SaleType, t.Currency)
+	}
+	if dto.ExchangeRate != nil && *dto.ExchangeRate > 0 {
+		t.ExchangeRate = *dto.ExchangeRate
+	}
 	if dto.GrossWeightKg != nil {
 		t.GrossWeightKg = round2(*dto.GrossWeightKg)
 	}
@@ -833,7 +863,8 @@ func (uc *tradeInvoiceUseCase) Update(ctx context.Context, id uuid.UUID, dto Upd
 	return uc.Get(ctx, id)
 }
 
-// computeTradeTotals sets Subtotal, VATAmount and Total. PPN is zero when exempt.
+// computeTradeTotals sets Subtotal, VATAmount, Total and BaseTotal.
+// PPN is zero when exempt.
 func computeTradeTotals(t *domain.TradeInvoice) {
 	sub := 0.0
 	for _, l := range t.Lines {
@@ -844,7 +875,13 @@ func computeTradeTotals(t *domain.TradeInvoice) {
 	if !t.VATExempt {
 		t.VATAmount = round2(t.Subtotal * t.VATRate / 100)
 	}
-	t.Total = round2(t.Subtotal + t.VATAmount)
+	charges := round2(t.AdditionalCost + t.EMKLCost + t.FreightCost + t.TransportCost)
+	t.Total = round2(t.Subtotal + t.VATAmount + charges)
+	rate := t.ExchangeRate
+	if rate <= 0 {
+		rate = 1
+	}
+	t.BaseTotal = round2(t.Total * rate)
 }
 
 func (uc *tradeInvoiceUseCase) Get(ctx context.Context, id uuid.UUID) (*domain.TradeInvoice, error) {

@@ -12,9 +12,11 @@ import (
 // Purchase report (Laporan Pembelian)
 
 type purchaseInvoiceRow struct {
-	ID             uuid.UUID
-	InvoiceNumber  string
-	SupplierName   string
+	ID                    uuid.UUID
+	InvoiceNumber         string
+	SupplierInvoiceNumber string
+	SupplierSONumber      string
+	SupplierName          string
 	InvoiceDate    string
 	Subtotal       float64
 	DiscountAmount float64
@@ -27,10 +29,12 @@ type purchaseInvoiceRow struct {
 }
 
 type PurchaseInvoiceLine struct {
-	InvoiceID     uuid.UUID `json:"invoiceId"`
-	Date          string    `json:"date"`
-	InvoiceNumber string    `json:"invoiceNumber"`
-	Supplier      string    `json:"supplier"`
+	InvoiceID             uuid.UUID `json:"invoiceId"`
+	Date                  string    `json:"date"`
+	InvoiceNumber         string    `json:"invoiceNumber"`
+	SupplierInvoiceNumber string    `json:"supplierInvoiceNumber,omitempty"`
+	SupplierSONumber      string    `json:"supplierSoNumber,omitempty"`
+	Supplier              string    `json:"supplier"`
 	Subtotal      float64   `json:"subtotal"`
 	Discount      float64   `json:"discount"`
 	Additional    float64   `json:"additionalCost"`
@@ -91,7 +95,8 @@ func buildPurchaseReport(from, to string, invoices []purchaseInvoiceRow, lines [
 		Note: "Invoices are by invoice date. The by-product breakdown comes from purchase orders dated in the range that are no longer draft, cancelled or rejected, so it is on an ordered (not invoiced) basis."}
 	bySupplier := map[string]*SupplierPurchaseRow{}
 	for _, i := range invoices {
-		out.Invoices = append(out.Invoices, PurchaseInvoiceLine{InvoiceID: i.ID, Date: i.InvoiceDate, InvoiceNumber: i.InvoiceNumber, Supplier: i.SupplierName,
+		out.Invoices = append(out.Invoices, PurchaseInvoiceLine{InvoiceID: i.ID, Date: i.InvoiceDate, InvoiceNumber: i.InvoiceNumber,
+			SupplierInvoiceNumber: i.SupplierInvoiceNumber, SupplierSONumber: i.SupplierSONumber, Supplier: i.SupplierName,
 			Subtotal: i.Subtotal, Discount: i.DiscountAmount, Additional: i.AdditionalCost, VAT: i.VATAmount, Total: i.TotalAmount, Paid: i.PaidAmount,
 			Outstanding: round2(i.TotalAmount - i.PaidAmount), Status: i.Status})
 		k := strings.ToLower(strings.TrimSpace(i.SupplierName))
@@ -161,7 +166,7 @@ func (q *ReportQuery) PurchaseReport(ctx context.Context, from, to string) (*Pur
 	var invoices []purchaseInvoiceRow
 	if err := scope(ctx, q.db.WithContext(ctx).Table("procurement_purchase_invoices i").
 		Where("i.deleted_at IS NULL AND i.invoice_date >= ? AND i.invoice_date <= ?", from, to), "i").
-		Select(`i.id, i.invoice_number, i.supplier_name, i.invoice_date, i.subtotal, i.discount_amount, i.additional_cost,
+		Select(`i.id, i.invoice_number, COALESCE(i.supplier_invoice_number,'') AS supplier_invoice_number, COALESCE(i.supplier_so_number,'') AS supplier_so_number, i.supplier_name, i.invoice_date, i.subtotal, i.discount_amount, i.additional_cost,
 			i.vat_amount, i.rounding_amount, i.total_amount, i.paid_amount, i.status`).
 		Order("i.invoice_date asc, i.created_at asc").Scan(&invoices).Error; err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to load purchase invoices")

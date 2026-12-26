@@ -46,6 +46,8 @@ type Customer struct {
 	// CurrencyID/CurrencyCode default from Country and can be overridden per customer.
 	CurrencyID   *uuid.UUID `gorm:"type:uuid;index" json:"currencyId,omitempty"`
 	CurrencyCode string     `gorm:"type:varchar(10);index" json:"currencyCode,omitempty"`
+	// SaleType marks whether this customer defaults to "local" or "export" sales (S3-08).
+	SaleType string `gorm:"type:varchar(16);default:'local';index" json:"saleType,omitempty"`
 	// CityID links to the City master (many cities per country); City keeps the name.
 	CityID     *uuid.UUID `gorm:"type:uuid;index" json:"cityId,omitempty"`
 	Province   string     `gorm:"type:varchar(100)" json:"province,omitempty"`

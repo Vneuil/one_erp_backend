@@ -25,12 +25,16 @@ type FinanceUseCase interface {
 	GetAccountByID(ctx context.Context, id uuid.UUID) (*AccountResponseDTO, error)
 	ListAccounts(ctx context.Context, query types.PaginationQuery) ([]AccountResponseDTO, types.PaginationMeta, error)
 	UpdateAccount(ctx context.Context, id uuid.UUID, dto CreateAccountDTO) (*AccountResponseDTO, error)
+	ImportAccounts(ctx context.Context, dto ImportAccountsDTO) (*ImportAccountsResultDTO, error)
+	GetOpeningBalances(ctx context.Context, fiscalYear int) (*OpeningBalancesResponseDTO, error)
+	SaveOpeningBalances(ctx context.Context, dto SaveOpeningBalancesDTO) (*OpeningBalancesResponseDTO, error)
 
 	// Journal entries
 	CreateJournalEntry(ctx context.Context, dto CreateJournalEntryDTO) (*JournalEntryResponseDTO, error)
 	GetJournalEntryByID(ctx context.Context, id uuid.UUID) (*JournalEntryResponseDTO, error)
 	ListJournalEntries(ctx context.Context, query types.PaginationQuery) ([]JournalEntryResponseDTO, types.PaginationMeta, error)
 	ListJournalEntriesFiltered(ctx context.Context, f domain.JournalFilter) ([]JournalEntryResponseDTO, types.PaginationMeta, error)
+	UpdateJournalVoucherNumber(ctx context.Context, id uuid.UUID, voucherNumber string) (*JournalEntryResponseDTO, error)
 	PostJournalEntry(ctx context.Context, id uuid.UUID) (*JournalEntryResponseDTO, error)
 	SetJournalReferenceNo(ctx context.Context, id uuid.UUID, referenceNo string) (*JournalEntryResponseDTO, error)
 	ReverseJournalEntry(ctx context.Context, id uuid.UUID) (*JournalEntryResponseDTO, error)
@@ -479,6 +483,7 @@ func (uc *financeUseCase) CreateJournalEntry(ctx context.Context, dto CreateJour
 
 	je := &domain.JournalEntry{
 		EntryNumber:    entryNumber,
+		VoucherNumber:  strings.TrimSpace(dto.VoucherNumber),
 		Date:           date,
 		Period:         period,
 		JournalType:    jType,
@@ -582,6 +587,29 @@ func (uc *financeUseCase) enrichJournalResponseList(ctx context.Context, entries
 		}
 	}
 	return out
+}
+
+func (uc *financeUseCase) UpdateJournalVoucherNumber(ctx context.Context, id uuid.UUID, voucherNumber string) (*JournalEntryResponseDTO, error) {
+	je, err := uc.repo.GetJournalEntryByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get journal entry")
+	}
+	if je == nil {
+		return nil, apperrors.NewNotFound("Journal entry not found")
+	}
+	if err := EnsurePeriodOpen(ctx, uc.repo, je.Date); err != nil {
+		return nil, err
+	}
+	ext, ok := uc.repo.(domain.ExtendedJournalVoucherRepository)
+	if !ok {
+		return nil, apperrors.NewInternal(nil, "Voucher number update unavailable")
+	}
+	vn := strings.TrimSpace(voucherNumber)
+	if err := ext.UpdateJournalVoucherNumber(ctx, id, vn); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update voucher number")
+	}
+	je.VoucherNumber = vn
+	return uc.enrichJournalResponse(ctx, je), nil
 }
 
 func (uc *financeUseCase) PostJournalEntry(ctx context.Context, id uuid.UUID) (*JournalEntryResponseDTO, error) {
@@ -1477,6 +1505,7 @@ func (uc *financeUseCase) ProfitAndLoss(ctx context.Context, from, to string) (*
 	}
 
 	var revenue, cogs, expense float64
+	var revenueLines, cogsLines, expenseLines []ProfitLossLineDTO
 	lines := []ProfitLossLineDTO{}
 	for _, a := range accounts {
 		s, ok := sumByID[a.ID]
@@ -1487,30 +1516,67 @@ func (uc *financeUseCase) ProfitAndLoss(ctx context.Context, from, to string) (*
 		section := "revenue"
 		switch a.Type {
 		case "revenue":
-			amt = s.TotalCredit - s.TotalDebit
+			amt = round2(s.TotalCredit - s.TotalDebit)
 			revenue += amt
+			if amt != 0 {
+				revenueLines = append(revenueLines, ProfitLossLineDTO{AccountID: a.ID, AccountCode: a.Code, AccountName: a.Name, Code: a.Code, Name: a.Name, Section: section, Amount: amt})
+			}
 		case "expense":
-			amt = s.TotalDebit - s.TotalCredit
+			amt = round2(s.TotalDebit - s.TotalCredit)
 			section = ClassifyAccount(a)
 			if section == CategoryCOGS {
 				cogs += amt
+				if amt != 0 {
+					cogsLines = append(cogsLines, ProfitLossLineDTO{AccountID: a.ID, AccountCode: a.Code, AccountName: a.Name, Code: a.Code, Name: a.Name, Section: section, Amount: amt})
+				}
 			} else {
 				expense += amt
+				if amt != 0 {
+					expenseLines = append(expenseLines, ProfitLossLineDTO{AccountID: a.ID, AccountCode: a.Code, AccountName: a.Name, Code: a.Code, Name: a.Name, Section: section, Amount: amt})
+				}
 			}
 		default:
 			continue
 		}
 		if amt != 0 {
-			lines = append(lines, ProfitLossLineDTO{Code: a.Code, Name: a.Name, Section: section, Amount: amt})
+			lines = append(lines, ProfitLossLineDTO{AccountID: a.ID, AccountCode: a.Code, AccountName: a.Name, Code: a.Code, Name: a.Name, Section: section, Amount: amt})
 		}
 	}
 	sort.Slice(lines, func(i, j int) bool { return lines[i].Code < lines[j].Code })
 
+	pct := func(val float64) float64 {
+		if revenue == 0 {
+			return 0
+		}
+		return round2((val / revenue) * 100)
+	}
+	for i := range revenueLines {
+		revenueLines[i].Percentage = pct(revenueLines[i].Amount)
+	}
+	for i := range cogsLines {
+		cogsLines[i].Percentage = pct(cogsLines[i].Amount)
+	}
+	for i := range expenseLines {
+		expenseLines[i].Percentage = pct(expenseLines[i].Amount)
+	}
+	for i := range lines {
+		lines[i].Percentage = pct(lines[i].Amount)
+	}
+
+	grossProfit := round2(revenue - cogs)
+	netProfit := round2(revenue - cogs - expense)
 	return &ProfitLossDTO{
-		Lines: lines,
-		From:  from, To: to,
-		Revenue: revenue, CostOfGoodsSold: cogs, OperatingExpense: expense,
-		GrossProfit: revenue - cogs, NetProfit: revenue - cogs - expense,
+		From: from, To: to,
+		Revenue: round2(revenue), CostOfGoodsSold: round2(cogs), OperatingExpense: round2(expense),
+		GrossProfit: grossProfit, NetProfit: netProfit,
+		COGSPct:             pct(cogs),
+		GrossMarginPct:      pct(grossProfit),
+		OperatingExpensePct: pct(expense),
+		NetMarginPct:        pct(netProfit),
+		RevenueLines:        revenueLines,
+		COGSLines:           cogsLines,
+		ExpenseLines:        expenseLines,
+		Lines:               lines,
 	}, nil
 }
 

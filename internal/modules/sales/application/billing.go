@@ -90,6 +90,13 @@ func (uc *salesUseCase) SetBillingSchedule(ctx context.Context, orderID uuid.UUI
 	}
 
 	_, _, gross := orderTax(order)
+	if gross <= 0 {
+		gross = order.BaseAmount
+	}
+	curr := strings.ToUpper(strings.TrimSpace(order.Currency))
+	if curr == "" {
+		curr = "IDR"
+	}
 	amounts := SplitByPercent(gross, percents)
 	terms := make([]domain.BillingTerm, len(in))
 	for i, t := range in {
@@ -101,7 +108,7 @@ func (uc *salesUseCase) SetBillingSchedule(ctx context.Context, orderID uuid.UUI
 		if label == "" {
 			label = fmt.Sprintf("Termin %d", i+1)
 		}
-		terms[i] = domain.BillingTerm{SalesOrderID: orderID, Seq: i + 1, Label: label, Percent: t.Percent, Amount: amounts[i], DueDate: due, Status: "scheduled"}
+		terms[i] = domain.BillingTerm{SalesOrderID: orderID, Seq: i + 1, Label: label, Percent: t.Percent, Amount: amounts[i], Currency: curr, DueDate: due, Status: "scheduled"}
 	}
 	if err := uc.repo.ReplaceBillingTerms(ctx, orderID, terms); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to save billing schedule")
@@ -162,10 +169,17 @@ func (uc *salesUseCase) InvoiceBillingTerm(ctx context.Context, termID uuid.UUID
 	// earlier hold without PPN or in the base currency.
 	dpp, vat, gross := orderTax(order)
 
+	curr := term.Currency
+	if curr == "" {
+		curr = order.Currency
+	}
 	inv, err := uc.CreateInvoice(ctx, CreateInvoiceDTO{
 		InvoiceNumber:     fmt.Sprintf("%s-T%d", strings.Replace(order.OrderNumber, "SO-", "INV-", 1), term.Seq),
+		CustomerID:        order.CustomerID,
 		CustomerName:      order.CustomerName,
 		TotalAmount:       SplitByPercent(dpp, percents)[index],
+		Currency:          curr,
+		SaleType:          order.SaleType,
 		ApplyVAT:          vat.Apply,
 		VATRate:           vat.Rate,
 		VATOtherValueBase: &vat.OtherValueBase,

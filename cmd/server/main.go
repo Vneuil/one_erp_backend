@@ -325,7 +325,7 @@ func main() {
 	project.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	projectcost.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	hrm.NewModule(server.V1, cfg.JWT.Secret, tenantManager, db, objectStore)
-	hrops.NewModule(server.V1, cfg.JWT.Secret, tenantManager, objectStore)
+	hrops.NewModule(server.V1, cfg.JWT.Secret, tenantManager, db, objectStore)
 	leave.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	hrletters.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	fingerprint.NewModule(server.V1, server.App, cfg.JWT.Secret, tenantManager, db)
@@ -383,7 +383,7 @@ func main() {
 		}
 	})
 	inventory.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
-	procurement.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
+	procurement.NewModule(server.V1, cfg.JWT.Secret, tenantManager, objectStore)
 	banking.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	manufacturing.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	qc.NewModule(server.V1, cfg.JWT.Secret, tenantManager)

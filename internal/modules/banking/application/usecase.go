@@ -474,32 +474,69 @@ func (uc *bankingUseCase) UpdateBankAccount(ctx context.Context, id uuid.UUID, d
 		a.IsActive = dto.Status == "active"
 	}
 
-	// Saldo awal hanya bisa diisi selama rekening belum punya transaksi. Jurnal
-	// diposting sebelum menyimpan, supaya periode tertutup membatalkan semuanya.
-	sentOpening := dto.OpeningDate != "" || firstNonZero(dto.OpeningBalance, dto.OpeningBalanceFC, dto.InitialBalance) != 0
-	if !hasTx && sentOpening {
-		currency := a.Currency
-		if currency == "" {
-			currency = "IDR"
-		}
-		openDate, openFC, openIDR, openRate, err := uc.resolveOpeningBalance(ctx, currency, dto)
-		if err != nil {
-			return nil, err
-		}
-		a.OpeningDate, a.OpeningBalanceFC, a.OpeningBalance, a.OpeningRate = openDate, openFC, openIDR, openRate
-		a.CurrentBalance = openIDR
-		if openIDR != 0 && a.LinkedGLAccountID != nil && uc.glProvisioner != nil {
-			infos, err := uc.repo.GetGLAccountsByIDs(ctx, []uuid.UUID{*a.LinkedGLAccountID})
+	// Saldo awal diposting sekali saat rekening belum punya transaksi. Jika rekening
+	// sudah punya transaksi, perubahan saldo awal hanya diizinkan bila glProvisioner
+	// mendukung sinkronisasi jurnal Saldo Awal (UpdateOpeningBalance, S3-10);
+	// jika tidak, saldo awal tetap terkunci agar konsisten dengan Buku Besar.
+	sentOpening := strings.TrimSpace(dto.OpeningDate) != "" || firstNonZero(dto.OpeningBalance, dto.OpeningBalanceFC, dto.InitialBalance) != 0
+	if sentOpening {
+		if !hasTx {
+			currency := a.Currency
+			if currency == "" {
+				currency = "IDR"
+			}
+			openDate, openFC, openIDR, openRate, err := uc.resolveOpeningBalance(ctx, currency, dto)
 			if err != nil {
-				return nil, apperrors.NewInternal(err, "Gagal memuat akun GL rekening")
-			}
-			info, ok := infos[*a.LinkedGLAccountID]
-			if !ok {
-				return nil, apperrors.NewBadRequest("Rekening belum terhubung ke akun GL")
-			}
-			if err := uc.glProvisioner.PostOpeningBalance(ctx, info.Code, currency, openFC, openRate, openIDR, openDate, "opening-cashbank:"+a.ID.String(), "Saldo awal rekening "+a.Name); err != nil {
 				return nil, err
 			}
+			a.OpeningDate, a.OpeningBalanceFC, a.OpeningBalance, a.OpeningRate = openDate, openFC, openIDR, openRate
+			a.CurrentBalance = openIDR
+			if openIDR != 0 && a.LinkedGLAccountID != nil && uc.glProvisioner != nil {
+				infos, err := uc.repo.GetGLAccountsByIDs(ctx, []uuid.UUID{*a.LinkedGLAccountID})
+				if err != nil {
+					return nil, apperrors.NewInternal(err, "Gagal memuat akun GL rekening")
+				}
+				info, ok := infos[*a.LinkedGLAccountID]
+				if !ok {
+					return nil, apperrors.NewBadRequest("Rekening belum terhubung ke akun GL")
+				}
+				if err := uc.glProvisioner.PostOpeningBalance(ctx, info.Code, currency, openFC, openRate, openIDR, openDate, "opening-cashbank:"+a.ID.String(), "Saldo awal rekening "+a.Name); err != nil {
+					return nil, err
+				}
+			}
+		} else if updater, ok := uc.glProvisioner.(interface {
+			UpdateOpeningBalance(ctx context.Context, glAccountID uuid.UUID, currency string, openingFC, openingRate, openingIDR float64, date, sourceDoc, memo string) error
+		}); ok && a.LinkedGLAccountID != nil {
+			oldIDR := a.OpeningBalance
+			newFC := firstNonZero(dto.OpeningBalanceFC, dto.OpeningBalance, dto.InitialBalance)
+			newRate := dto.OpeningRate
+			if newRate <= 0 {
+				newRate = a.OpeningRate
+			}
+			if newRate <= 0 || strings.EqualFold(a.Currency, "IDR") {
+				newRate = 1
+			}
+			newIDR := round2(newFC * newRate)
+			if strings.EqualFold(a.Currency, "IDR") && dto.OpeningBalance != 0 {
+				newIDR = round2(dto.OpeningBalance)
+				newFC = newIDR
+			}
+			newDate := strings.TrimSpace(dto.OpeningDate)
+			if newDate == "" {
+				newDate = a.OpeningDate
+			}
+			if newDate == "" {
+				newDate = "2027-01-01"
+			}
+			if err := updater.UpdateOpeningBalance(ctx, *a.LinkedGLAccountID, a.Currency, round2(newFC), newRate, newIDR, newDate, "opening-cashbank:"+a.ID.String(), "Saldo awal rekening "+a.Name); err != nil {
+				return nil, apperrors.NewInternal(err, "Gagal memperbarui jurnal saldo awal rekening")
+			}
+			delta := round2(newIDR - oldIDR)
+			a.OpeningBalance = newIDR
+			a.OpeningBalanceFC = round2(newFC)
+			a.OpeningRate = newRate
+			a.OpeningDate = newDate
+			a.CurrentBalance = round2(a.CurrentBalance + delta)
 		}
 	}
 

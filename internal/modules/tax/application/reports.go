@@ -28,6 +28,9 @@ type SalesBookRow struct {
 	InvoiceID      uuid.UUID  `json:"invoiceId"`
 	Date           string     `json:"date"`
 	InvoiceNumber  string     `json:"invoiceNumber"`
+	SaleType       string     `json:"saleType"`
+	Currency       string     `json:"currency"`
+	ExchangeRate   float64    `json:"exchangeRate"`
 	CustomerName   string     `json:"customerName"`
 	CustomerNPWP   string     `json:"customerNpwp"`
 	CustomerNIK    string     `json:"customerNik"`
@@ -63,9 +66,16 @@ func monthStart(now time.Time) string {
 
 // SalesBook (Laporan Buku Penjualan) lists every sales invoice in the range
 // with its DPP, PPN and Faktur Pajak. Defaults to the current month.
-func (uc *taxUseCase) SalesBook(ctx context.Context, from, to string) (*SalesBookDTO, error) {
+func (uc *taxUseCase) SalesBook(ctx context.Context, from, to string, saleTypeOpt ...string) (*SalesBookDTO, error) {
 	if err := checkRange(from, to); err != nil {
 		return nil, err
+	}
+	saleTypeFilter := ""
+	if len(saleTypeOpt) > 0 {
+		st := strings.ToLower(strings.TrimSpace(saleTypeOpt[0]))
+		if st == "local" || st == "export" {
+			saleTypeFilter = st
+		}
 	}
 	if from == "" && to == "" {
 		from, to = monthStart(uc.now()), uc.today()
@@ -119,9 +129,42 @@ func (uc *taxUseCase) SalesBook(ctx context.Context, from, to string) (*SalesBoo
 
 	out := &SalesBookDTO{From: from, To: to, Rows: []SalesBookRow{}}
 	for _, inv := range invoices {
+		st := strings.ToLower(strings.TrimSpace(inv.SaleType))
+		if st == "" {
+			if inv.Currency != "" && !strings.EqualFold(inv.Currency, "IDR") {
+				st = "export"
+			} else {
+				st = "local"
+			}
+		}
+		if saleTypeFilter != "" && st != saleTypeFilter {
+			continue
+		}
+		curr := strings.ToUpper(strings.TrimSpace(inv.Currency))
+		if curr == "" {
+			curr = "IDR"
+		}
+		rate := inv.ExchangeRate
+		if rate <= 0 {
+			rate = 1
+		}
+		conv := func(v float64) float64 {
+			if curr == "IDR" || rate == 1 {
+				return round2(v)
+			}
+			return round2(v * rate)
+		}
 		base := invoiceTaxBase(inv)
-		row := SalesBookRow{InvoiceID: inv.ID, Date: inv.Date, InvoiceNumber: inv.Number, CustomerName: inv.CustomerName,
-			Gross: round2(base + inv.Discount - inv.AdditionalCost), Discount: inv.Discount, TaxBase: base, VATAmount: inv.VATAmt, Total: inv.Total}
+		row := SalesBookRow{
+			InvoiceID: inv.ID, Date: inv.Date, InvoiceNumber: inv.Number,
+			SaleType: st, Currency: curr, ExchangeRate: rate,
+			CustomerName: inv.CustomerName,
+			Gross:        conv(base + inv.Discount - inv.AdditionalCost),
+			Discount:     conv(inv.Discount),
+			TaxBase:      conv(base),
+			VATAmount:    conv(inv.VATAmt),
+			Total:        conv(inv.Total),
+		}
 		if inv.CustomerID != nil {
 			if c, err := uc.src.CustomerByID(ctx, *inv.CustomerID); err == nil && c != nil {
 				row.CustomerNPWP, row.CustomerNIK = c.NPWP, c.NIK
@@ -149,18 +192,20 @@ func (uc *taxUseCase) SalesBook(ctx context.Context, from, to string) (*SalesBoo
 		out.Gross, out.Discount, out.TaxBase, out.VATAmount, out.Total = out.Gross+row.Gross, out.Discount+row.Discount, out.TaxBase+row.TaxBase, out.VATAmount+row.VATAmount, out.Total+row.Total
 	}
 	// POS sales with PPN follow the invoices; most have no Faktur Pajak, which is normal for retail.
-	for i := range posSales {
-		s := &posSales[i]
-		base := posTaxBase(s)
-		row := SalesBookRow{InvoiceID: s.ID, Date: s.Date, InvoiceNumber: s.Number + " (POS)", CustomerName: s.Customer,
-			Gross: round2(base + s.Discount), Discount: s.Discount, TaxBase: base, VATAmount: s.Tax, Total: s.Total}
-		if f, ok := posBySource[s.ID]; ok {
-			id := f.ID
-			row.TaxInvoiceID, row.TaxInvoiceNo, row.TaxNumber, row.TaxInvoiceStat = &id, f.Number, f.TaxNumber, f.Status
-			row.CustomerNPWP, row.CustomerNIK = f.CounterpartyNPWP, f.CounterpartyNIK
+	if saleTypeFilter == "" || saleTypeFilter == "local" {
+		for i := range posSales {
+			s := &posSales[i]
+			base := posTaxBase(s)
+			row := SalesBookRow{InvoiceID: s.ID, Date: s.Date, InvoiceNumber: s.Number + " (POS)", SaleType: "local", Currency: "IDR", ExchangeRate: 1, CustomerName: s.Customer,
+				Gross: round2(base + s.Discount), Discount: s.Discount, TaxBase: base, VATAmount: s.Tax, Total: s.Total}
+			if f, ok := posBySource[s.ID]; ok {
+				id := f.ID
+				row.TaxInvoiceID, row.TaxInvoiceNo, row.TaxNumber, row.TaxInvoiceStat = &id, f.Number, f.TaxNumber, f.Status
+				row.CustomerNPWP, row.CustomerNIK = f.CounterpartyNPWP, f.CounterpartyNIK
+			}
+			out.Rows = append(out.Rows, row)
+			out.Gross, out.Discount, out.TaxBase, out.VATAmount, out.Total = out.Gross+row.Gross, out.Discount+row.Discount, out.TaxBase+row.TaxBase, out.VATAmount+row.VATAmount, out.Total+row.Total
 		}
-		out.Rows = append(out.Rows, row)
-		out.Gross, out.Discount, out.TaxBase, out.VATAmount, out.Total = out.Gross+row.Gross, out.Discount+row.Discount, out.TaxBase+row.TaxBase, out.VATAmount+row.VATAmount, out.Total+row.Total
 	}
 	sort.SliceStable(out.Rows, func(i, j int) bool { return out.Rows[i].Date < out.Rows[j].Date })
 	out.Count = len(out.Rows)

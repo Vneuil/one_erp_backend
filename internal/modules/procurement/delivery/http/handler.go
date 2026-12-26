@@ -7,6 +7,7 @@ import (
 
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
+	"github.com/divinecoid/one-backend/internal/foundation/storage"
 	"github.com/divinecoid/one-backend/internal/foundation/tenantctx"
 	approvalApp "github.com/divinecoid/one-backend/internal/modules/approval/application"
 	approvalInfra "github.com/divinecoid/one-backend/internal/modules/approval/infrastructure"
@@ -27,10 +28,16 @@ import (
 	"github.com/google/uuid"
 )
 
-type Handler struct{}
+type Handler struct {
+	store storage.Storage
+}
 
-func NewHandler() *Handler {
-	return &Handler{}
+func NewHandler(store ...storage.Storage) *Handler {
+	var s storage.Storage
+	if len(store) > 0 {
+		s = store[0]
+	}
+	return &Handler{store: s}
 }
 
 func parseID(c *fiber.Ctx, param string) (uuid.UUID, error) {

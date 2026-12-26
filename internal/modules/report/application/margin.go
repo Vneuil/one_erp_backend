@@ -80,12 +80,12 @@ func marginByCategory(lines []salesLine) ([]CategoryMargin, CategoryMargin) {
 	return out, total
 }
 
-func (q *ReportQuery) GrossMargin(ctx context.Context, from, to string) (*GrossMarginDTO, error) {
+func (q *ReportQuery) GrossMargin(ctx context.Context, from, to string, stOpt ...string) (*GrossMarginDTO, error) {
 	from, to, err := resolveRange(from, to)
 	if err != nil {
 		return nil, err
 	}
-	lines, err := q.salesLines(ctx, from, to)
+	lines, err := q.salesLines(ctx, from, to, stOpt...)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to load sales lines")
 	}

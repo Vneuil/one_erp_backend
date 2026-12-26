@@ -241,6 +241,38 @@ func TestWorkflowDocumentFromPathAndCrossModuleRules(t *testing.T) {
 		t.Fatalf("expected delivery-terms, trade-invoices, payment-terms in %v", dtMods)
 	}
 
+	// payment-terms, customer-types, tax-rates map directly to canonical module keys
+	if got := moduleFromPath("/api/v1/payment-terms"); got != "payment-terms" {
+		t.Fatalf("moduleFromPath(/api/v1/payment-terms) = %q, want payment-terms", got)
+	}
+	if got := moduleFromPath("/api/v1/customer-types"); got != "customer-types" {
+		t.Fatalf("moduleFromPath(/api/v1/customer-types) = %q, want customer-types", got)
+	}
+	if got := moduleFromPath("/api/v1/tax-rates"); got != "tax-rates" {
+		t.Fatalf("moduleFromPath(/api/v1/tax-rates) = %q, want tax-rates", got)
+	}
+	ptReadMods := candidateModulesFor(http.MethodGet, "/api/v1/payment-terms", "payment-terms")
+	ptReadSet := map[string]bool{}
+	for _, m := range ptReadMods {
+		ptReadSet[m] = true
+	}
+	for _, want := range []string{"payment-terms", "sales", "procurement", "customers", "suppliers", "finance"} {
+		if !ptReadSet[want] {
+			t.Fatalf("expected %q in GET payment-terms candidate modules %v", want, ptReadMods)
+		}
+	}
+	ptWriteMods := candidateModulesFor(http.MethodPost, "/api/v1/payment-terms", "payment-terms")
+	ptWriteSet := map[string]bool{}
+	for _, m := range ptWriteMods {
+		ptWriteSet[m] = true
+	}
+	if !ptWriteSet["payment-terms"] || !ptWriteSet["pricing"] {
+		t.Fatalf("expected payment-terms and pricing in POST payment-terms candidate modules %v", ptWriteMods)
+	}
+	if ptWriteSet["sales"] || ptWriteSet["procurement"] {
+		t.Fatalf("POST payment-terms must not allow sales/procurement, got %v", ptWriteMods)
+	}
+
 	// Pure approver role (CanView=true, CanApprove=true, CanCreate=false, CanEdit=false)
 	pureApprover := actor.ModulePermission{CanView: true, CanApprove: true}
 	if ok, msg := permissionAllowsMethod(http.MethodPut, "/api/v1/payroll/entries/"+idStr+"/status", pureApprover); !ok {

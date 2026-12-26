@@ -37,7 +37,18 @@ func (l salesLine) unitCost() float64 {
 
 func (l salesLine) cost() float64 { return l.Quantity * l.unitCost() }
 
-func (q *ReportQuery) salesLines(ctx context.Context, from, to string) ([]salesLine, error) {
+func saleTypeFilter(opt ...string) string {
+	if len(opt) == 0 {
+		return ""
+	}
+	s := strings.ToLower(strings.TrimSpace(opt[0]))
+	if s == "local" || s == "export" {
+		return s
+	}
+	return ""
+}
+
+func (q *ReportQuery) salesLines(ctx context.Context, from, to string, stOpt ...string) ([]salesLine, error) {
 	var rows []salesLine
 	db := scope(ctx, q.db.WithContext(ctx).Table("sales_order_lines l").
 		Joins("JOIN sales_orders o ON o.id = l.sales_order_id AND o.deleted_at IS NULL").
@@ -45,9 +56,15 @@ func (q *ReportQuery) salesLines(ctx context.Context, from, to string) ([]salesL
 		Where("l.deleted_at IS NULL").
 		Where("LOWER(o.status) NOT IN ?", notCountedOrder).
 		Where("o.order_date >= ? AND o.order_date <= ?", from, to), "o")
+	if st := saleTypeFilter(stOpt...); st != "" {
+		db = db.Where("COALESCE(NULLIF(LOWER(o.sale_type),''), CASE WHEN COALESCE(o.currency,'IDR') <> 'IDR' THEN 'export' ELSE 'local' END) = ?", st)
+	}
+	// S3-09 fix: convert line subtotals to base IDR currency using order exchange rate / base_amount ratio.
 	err := db.Select(`o.id AS order_id, o.order_date, o.customer_name, o.channel, l.product_id,
 		COALESCE(p.sku,'') AS sku, COALESCE(p.name,'(produk dihapus)') AS name, COALESCE(p.category,'') AS category,
-		l.quantity, l.subtotal, COALESCE(p.cost_price,0) AS cost_price,
+		l.quantity,
+		ROUND((l.subtotal * COALESCE(NULLIF(o.exchange_rate, 0), CASE WHEN o.total_amount > 0 AND o.base_amount > 0 THEN o.base_amount / o.total_amount ELSE 1 END))::numeric, 2) AS subtotal,
+		COALESCE(p.cost_price,0) AS cost_price,
 		(SELECT NULLIF(MAX(pl.unit_cost),0) FROM pos_transaction_lines pl JOIN pos_transactions t ON t.id = pl.transaction_id
 		  WHERE t.sales_order_id = o.id AND pl.product_id = l.product_id AND pl.deleted_at IS NULL) AS pos_unit_cost`).
 		Order("o.order_date asc, o.created_at asc").Scan(&rows).Error
@@ -119,12 +136,12 @@ func aggregateByProduct(lines []salesLine) []ProductSalesRow {
 	return rows
 }
 
-func (q *ReportQuery) SalesByProduct(ctx context.Context, from, to string) (*SalesByProductDTO, error) {
+func (q *ReportQuery) SalesByProduct(ctx context.Context, from, to string, stOpt ...string) (*SalesByProductDTO, error) {
 	from, to, err := resolveRange(from, to)
 	if err != nil {
 		return nil, err
 	}
-	lines, err := q.salesLines(ctx, from, to)
+	lines, err := q.salesLines(ctx, from, to, stOpt...)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to load sales lines")
 	}
@@ -185,12 +202,12 @@ func aggregateDailyProduct(lines []salesLine) []DailyProductRow {
 	return rows
 }
 
-func (q *ReportQuery) DailyProductSales(ctx context.Context, from, to string) (*DailyProductSalesDTO, error) {
+func (q *ReportQuery) DailyProductSales(ctx context.Context, from, to string, stOpt ...string) (*DailyProductSalesDTO, error) {
 	from, to, err := resolveRange(from, to)
 	if err != nil {
 		return nil, err
 	}
-	lines, err := q.salesLines(ctx, from, to)
+	lines, err := q.salesLines(ctx, from, to, stOpt...)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to load sales lines")
 	}
@@ -279,26 +296,29 @@ func aggregateByCustomer(orders []orderRow, lines []salesLine) []CustomerSalesRo
 	return rows
 }
 
-func (q *ReportQuery) salesOrders(ctx context.Context, from, to string) ([]orderRow, error) {
+func (q *ReportQuery) salesOrders(ctx context.Context, from, to string, stOpt ...string) ([]orderRow, error) {
 	var rows []orderRow
-	err := scope(ctx, q.db.WithContext(ctx).Table("sales_orders o").
+	db := scope(ctx, q.db.WithContext(ctx).Table("sales_orders o").
 		Where("o.deleted_at IS NULL").
 		Where("LOWER(o.status) NOT IN ?", notCountedOrder).
-		Where("o.order_date >= ? AND o.order_date <= ?", from, to), "o").
-		Select("o.order_date, o.customer_name, o.total_amount").Order("o.order_date asc").Scan(&rows).Error
+		Where("o.order_date >= ? AND o.order_date <= ?", from, to), "o")
+	if st := saleTypeFilter(stOpt...); st != "" {
+		db = db.Where("COALESCE(NULLIF(LOWER(o.sale_type),''), CASE WHEN COALESCE(o.currency,'IDR') <> 'IDR' THEN 'export' ELSE 'local' END) = ?", st)
+	}
+	err := db.Select("o.order_date, o.customer_name, CASE WHEN o.base_amount > 0 THEN o.base_amount ELSE o.total_amount END AS total_amount").Order("o.order_date asc").Scan(&rows).Error
 	return rows, err
 }
 
-func (q *ReportQuery) SalesByCustomer(ctx context.Context, from, to string) (*SalesByCustomerDTO, error) {
+func (q *ReportQuery) SalesByCustomer(ctx context.Context, from, to string, stOpt ...string) (*SalesByCustomerDTO, error) {
 	from, to, err := resolveRange(from, to)
 	if err != nil {
 		return nil, err
 	}
-	orders, err := q.salesOrders(ctx, from, to)
+	orders, err := q.salesOrders(ctx, from, to, stOpt...)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to load sales orders")
 	}
-	lines, err := q.salesLines(ctx, from, to)
+	lines, err := q.salesLines(ctx, from, to, stOpt...)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to load sales lines")
 	}
@@ -396,12 +416,12 @@ func summarizeSales(from, to string, orders []orderRow) *SalesSummaryDTO {
 	return out
 }
 
-func (q *ReportQuery) SalesSummary(ctx context.Context, from, to string) (*SalesSummaryDTO, error) {
+func (q *ReportQuery) SalesSummary(ctx context.Context, from, to string, stOpt ...string) (*SalesSummaryDTO, error) {
 	from, to, err := resolveRange(from, to)
 	if err != nil {
 		return nil, err
 	}
-	orders, err := q.salesOrders(ctx, from, to)
+	orders, err := q.salesOrders(ctx, from, to, stOpt...)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to load sales orders")
 	}

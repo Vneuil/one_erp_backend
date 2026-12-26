@@ -40,7 +40,7 @@ func (h *Handler) SalesPerformance(c *fiber.Ctx) error {
 	}
 	from := c.Query("from")
 	to := c.Query("to")
-	data, err := query.SalesPerformance(h.ctx(c), from, to)
+	data, err := query.SalesPerformance(h.ctx(c), from, to, c.Query("saleType"))
 	if err != nil {
 		return err
 	}
@@ -112,31 +112,31 @@ func report[T any](h *Handler, c *fiber.Ctx, message string, fn func(*applicatio
 
 func (h *Handler) SalesSummary(c *fiber.Ctx) error {
 	return report(h, c, "Sales summary retrieved successfully", func(q *application.ReportQuery, ctx context.Context) (*application.SalesSummaryDTO, error) {
-		return q.SalesSummary(ctx, c.Query("from"), c.Query("to"))
+		return q.SalesSummary(ctx, c.Query("from"), c.Query("to"), c.Query("saleType"))
 	})
 }
 
 func (h *Handler) SalesByProduct(c *fiber.Ctx) error {
 	return report(h, c, "Sales by product retrieved successfully", func(q *application.ReportQuery, ctx context.Context) (*application.SalesByProductDTO, error) {
-		return q.SalesByProduct(ctx, c.Query("from"), c.Query("to"))
+		return q.SalesByProduct(ctx, c.Query("from"), c.Query("to"), c.Query("saleType"))
 	})
 }
 
 func (h *Handler) DailyProductSales(c *fiber.Ctx) error {
 	return report(h, c, "Daily product sales retrieved successfully", func(q *application.ReportQuery, ctx context.Context) (*application.DailyProductSalesDTO, error) {
-		return q.DailyProductSales(ctx, c.Query("from"), c.Query("to"))
+		return q.DailyProductSales(ctx, c.Query("from"), c.Query("to"), c.Query("saleType"))
 	})
 }
 
 func (h *Handler) SalesByCustomer(c *fiber.Ctx) error {
 	return report(h, c, "Sales by customer retrieved successfully", func(q *application.ReportQuery, ctx context.Context) (*application.SalesByCustomerDTO, error) {
-		return q.SalesByCustomer(ctx, c.Query("from"), c.Query("to"))
+		return q.SalesByCustomer(ctx, c.Query("from"), c.Query("to"), c.Query("saleType"))
 	})
 }
 
 func (h *Handler) GrossMargin(c *fiber.Ctx) error {
 	return report(h, c, "Gross margin analysis retrieved successfully", func(q *application.ReportQuery, ctx context.Context) (*application.GrossMarginDTO, error) {
-		return q.GrossMargin(ctx, c.Query("from"), c.Query("to"))
+		return q.GrossMargin(ctx, c.Query("from"), c.Query("to"), c.Query("saleType"))
 	})
 }
 

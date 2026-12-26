@@ -127,11 +127,13 @@ type CreatePurchaseOrderDTO struct {
 	TaxRateID          *uuid.UUID `json:"taxRateId,omitempty"`
 	VATRate            float64    `json:"vatRate,omitempty"`
 	VATAmount          float64    `json:"vatAmount,omitempty"`
-	PurchaseRequestID  *uuid.UUID `json:"purchaseRequestId,omitempty"`
-	SalesOrderID       *uuid.UUID `json:"salesOrderId,omitempty"`
-	SalesOrderNo       string     `json:"salesOrderNo,omitempty"`
-	SupplierRefNo      string     `json:"supplierRefNo,omitempty"`
-	OrderDate          string     `json:"orderDate"`
+	PurchaseRequestID     *uuid.UUID `json:"purchaseRequestId,omitempty"`
+	SalesOrderID          *uuid.UUID `json:"salesOrderId,omitempty"`
+	SalesOrderNo          string     `json:"salesOrderNo,omitempty"`
+	SupplierSONumber      string     `json:"supplierSoNumber,omitempty"`
+	SupplierInvoiceNumber string     `json:"supplierInvoiceNumber,omitempty"`
+	SupplierRefNo         string     `json:"supplierRefNo,omitempty"`
+	OrderDate             string     `json:"orderDate"`
 	ExpectedDate       string     `json:"expectedDate"`
 	RequestedBy        string     `json:"requestedBy"`
 	FreightScheme      string     `json:"freightScheme"` // franco | loco
@@ -155,11 +157,13 @@ type UpdatePurchaseOrderDTO struct {
 	TaxRateID         *uuid.UUID             `json:"taxRateId,omitempty"`
 	VATRate           *float64               `json:"vatRate,omitempty"`
 	VATAmount         *float64               `json:"vatAmount,omitempty"`
-	PurchaseRequestID *uuid.UUID             `json:"purchaseRequestId,omitempty"`
-	SalesOrderID      *uuid.UUID             `json:"salesOrderId,omitempty"`
-	SalesOrderNo      string                 `json:"salesOrderNo,omitempty"`
-	SupplierRefNo     *string                `json:"supplierRefNo,omitempty"`
-	ExpectedDate      string                 `json:"expectedDate"`
+	PurchaseRequestID     *uuid.UUID `json:"purchaseRequestId,omitempty"`
+	SalesOrderID          *uuid.UUID `json:"salesOrderId,omitempty"`
+	SalesOrderNo          string     `json:"salesOrderNo,omitempty"`
+	SupplierSONumber      string     `json:"supplierSoNumber,omitempty"`
+	SupplierInvoiceNumber string     `json:"supplierInvoiceNumber,omitempty"`
+	SupplierRefNo         *string    `json:"supplierRefNo,omitempty"`
+	ExpectedDate          string     `json:"expectedDate"`
 	FreightScheme     string                 `json:"freightScheme"`
 	FreightCost       float64                `json:"freightCost"`
 	AdditionalCost    float64                `json:"additionalCost"`
@@ -193,11 +197,13 @@ type PurchaseOrderResponseDTO struct {
 	OrderNo           string                         `json:"orderNo"`
 	SupplierID        uuid.UUID                      `json:"supplierId"`
 	SupplierName      string                         `json:"supplierName"`
-	PurchaseRequestID *uuid.UUID                     `json:"purchaseRequestId,omitempty"`
-	SalesOrderID      *uuid.UUID                     `json:"salesOrderId,omitempty"`
-	SalesOrderNo      string                         `json:"salesOrderNo,omitempty"`
-	SupplierRefNo     string                         `json:"supplierRefNo"`
-	OrderDate         string                         `json:"orderDate"`
+	PurchaseRequestID     *uuid.UUID `json:"purchaseRequestId,omitempty"`
+	SalesOrderID          *uuid.UUID `json:"salesOrderId,omitempty"`
+	SalesOrderNo          string     `json:"salesOrderNo,omitempty"`
+	SupplierSONumber      string     `json:"supplierSoNumber,omitempty"`
+	SupplierInvoiceNumber string     `json:"supplierInvoiceNumber,omitempty"`
+	SupplierRefNo         string     `json:"supplierRefNo"`
+	OrderDate             string     `json:"orderDate"`
 	ExpectedDate      string                         `json:"expectedDate"`
 	PaymentTermID     *uuid.UUID                     `json:"paymentTermId,omitempty"`
 	PaymentTerm       string                         `json:"paymentTerm,omitempty"`
@@ -234,7 +240,8 @@ func ToPurchaseOrderResponse(po *domain.PurchaseOrder) *PurchaseOrderResponseDTO
 	}
 	return &PurchaseOrderResponseDTO{
 		ID: po.ID, OrderNo: po.OrderNo, SupplierID: po.SupplierID, SupplierName: po.SupplierName, PurchaseRequestID: po.PurchaseRequestID,
-		SalesOrderID: po.SalesOrderID, SalesOrderNo: po.SalesOrderNo, SupplierRefNo: po.SupplierRefNo,
+		SalesOrderID: po.SalesOrderID, SalesOrderNo: po.SalesOrderNo,
+		SupplierSONumber: po.SupplierSONumber, SupplierInvoiceNumber: po.SupplierInvoiceNumber, SupplierRefNo: po.SupplierRefNo,
 		OrderDate: po.OrderDate, ExpectedDate: po.ExpectedDate, Status: po.Status, TotalAmount: po.TotalAmount,
 		PaymentTermID: po.PaymentTermID, PaymentTerm: po.PaymentTerm, TaxRateID: po.TaxRateID, VATRate: po.VATRate, VATAmount: po.VATAmount,
 		Currency: po.Currency, BaseAmount: po.BaseAmount, CreatedByEmail: po.CreatedByEmail,
@@ -496,9 +503,11 @@ type CreatePurchaseInvoiceDTO struct {
 	PaymentTermID   *uuid.UUID `json:"paymentTermId,omitempty"`
 	PaymentTerm     string     `json:"paymentTerm,omitempty"`
 	TaxRateID       *uuid.UUID `json:"taxRateId,omitempty"`
-	PurchaseOrderID *uuid.UUID `json:"purchaseOrderId,omitempty"`
-	InvoiceNumber   string     `json:"invoiceNumber"`
-	InvoiceDate     string     `json:"invoiceDate"`
+	PurchaseOrderID       *uuid.UUID `json:"purchaseOrderId,omitempty"`
+	InvoiceNumber         string     `json:"invoiceNumber"`
+	SupplierInvoiceNumber string     `json:"supplierInvoiceNumber,omitempty"`
+	SupplierSONumber      string     `json:"supplierSoNumber,omitempty"`
+	InvoiceDate           string     `json:"invoiceDate"`
 	DueDate         string     `json:"dueDate"`
 	// TotalAmount is the amount before adjustments; with none of the fields
 	// below it is also the final total (the original behaviour).
@@ -514,6 +523,8 @@ type CreatePurchaseInvoiceDTO struct {
 	VATRate           float64 `json:"vatRate"`
 	VATOtherValueBase *bool   `json:"vatOtherValueBase,omitempty"`
 	VATCreditable     *bool   `json:"vatCreditable,omitempty"`
+	PPhType           string  `json:"pphType,omitempty"`
+	PPhRate           float64 `json:"pphRate,omitempty"`
 	Currency          string  `json:"currency,omitempty"`
 	ExchangeRate      float64 `json:"exchangeRate,omitempty"`
 }
@@ -558,9 +569,11 @@ type PurchaseInvoiceResponseDTO struct {
 	SupplierID          uuid.UUID  `json:"supplierId"`
 	SupplierName        string     `json:"supplierName"`
 	PurchaseOrderID     *uuid.UUID `json:"purchaseOrderId,omitempty"`
-	PurchaseOrderNumber string     `json:"purchaseOrderNumber,omitempty"`
-	InvoiceNumber       string     `json:"invoiceNumber"`
-	PaymentTermID       *uuid.UUID `json:"paymentTermId,omitempty"`
+	PurchaseOrderNumber   string     `json:"purchaseOrderNumber,omitempty"`
+	InvoiceNumber         string     `json:"invoiceNumber"`
+	SupplierInvoiceNumber string     `json:"supplierInvoiceNumber,omitempty"`
+	SupplierSONumber      string     `json:"supplierSoNumber,omitempty"`
+	PaymentTermID         *uuid.UUID `json:"paymentTermId,omitempty"`
 	PaymentTerm         string     `json:"paymentTerm,omitempty"`
 	TaxRateID           *uuid.UUID `json:"taxRateId,omitempty"`
 	InvoiceDate         string     `json:"invoiceDate"`
@@ -579,6 +592,11 @@ type PurchaseInvoiceResponseDTO struct {
 	VATOtherValueBase   bool       `json:"vatOtherValueBase"`
 	VATAmount           float64    `json:"vatAmount"`
 	VATCreditable       bool       `json:"vatCreditable"`
+	PPhType             string     `json:"pphType,omitempty"`
+	PPhRate             float64    `json:"pphRate"`
+	PPhBase             float64    `json:"pphBase"`
+	PPhAmount           float64    `json:"pphAmount"`
+	NetPayable          float64    `json:"netPayable"`
 	PaidAmount          float64    `json:"paidAmount"`
 	CreditedAmount      float64    `json:"creditedAmount"`
 	Outstanding         float64    `json:"outstanding"`
@@ -610,9 +628,15 @@ func ToPurchaseInvoiceResponse(inv *domain.PurchaseInvoice, poNumber string) *Pu
 		PaymentTermID:       inv.PaymentTermID,
 		PaymentTerm:         inv.PaymentTerm,
 		TaxRateID:           inv.TaxRateID,
-		InvoiceNumber:       inv.InvoiceNumber, InvoiceDate: inv.InvoiceDate, DueDate: inv.DueDate,
+		InvoiceNumber:         inv.InvoiceNumber,
+		SupplierInvoiceNumber: inv.SupplierInvoiceNumber,
+		SupplierSONumber:      inv.SupplierSONumber,
+		InvoiceDate:           inv.InvoiceDate, DueDate: inv.DueDate,
 		Currency: curr, ExchangeRate: rate, BaseTotal: baseTotal,
-		TotalAmount: inv.TotalAmount, PaidAmount: inv.PaidAmount, CreditedAmount: inv.CreditedAmount, Outstanding: inv.TotalAmount - inv.CreditedAmount - inv.PaidAmount,
+		TotalAmount: inv.TotalAmount, PaidAmount: inv.PaidAmount, CreditedAmount: inv.CreditedAmount,
+		PPhType: inv.PPhType, PPhRate: inv.PPhRate, PPhBase: inv.PPhBase, PPhAmount: inv.PPhAmount,
+		NetPayable:  inv.TotalAmount - inv.PPhAmount,
+		Outstanding: inv.TotalAmount - inv.PPhAmount - inv.CreditedAmount - inv.PaidAmount,
 		Subtotal: inv.Subtotal, DiscountAmount: inv.DiscountAmount, AdditionalCost: inv.AdditionalCost, RoundingAmount: inv.RoundingAmount,
 		TaxBase: inv.TaxBase, DPPOtherValue: inv.DPPOtherValue, VATRate: inv.VATRate, VATOtherValueBase: inv.VATOtherValueBase,
 		VATAmount: inv.VATAmount, VATCreditable: inv.VATCreditable,
@@ -714,6 +738,10 @@ type CreatePurchaseReturnDTO struct {
 	GoodsReceiptID uuid.UUID               `json:"goodsReceiptId"`
 	ReturnDate     string                  `json:"returnDate"`
 	Reason         string                  `json:"reason"`
+	ApplyPPh       bool                    `json:"applyPph,omitempty"`
+	PPhType        string                  `json:"pphType,omitempty"`
+	PPhRate        float64                 `json:"pphRate,omitempty"`
+	PPhAmount      float64                 `json:"pphAmount,omitempty"`
 	Lines          []PurchaseReturnLineDTO `json:"lines"`
 }
 
@@ -737,6 +765,10 @@ type PurchaseReturnResponseDTO struct {
 	TotalAmount    float64                         `json:"totalAmount"`
 	CreditedAmount float64                         `json:"creditedAmount"`
 	VATAmount      float64                         `json:"vatAmount"`
+	PPhType        string                          `json:"pphType,omitempty"`
+	PPhRate        float64                         `json:"pphRate"`
+	PPhBase        float64                         `json:"pphBase"`
+	PPhAmount      float64                         `json:"pphAmount"`
 	Lines          []PurchaseReturnLineResponseDTO `json:"lines,omitempty"`
 	CreatedAt      time.Time                       `json:"createdAt"`
 }
@@ -754,7 +786,9 @@ func ToPurchaseReturnResponse(r *domain.PurchaseReturn) *PurchaseReturnResponseD
 	return &PurchaseReturnResponseDTO{
 		ID: r.ID, ReturnNo: r.ReturnNo, GoodsReceiptID: r.GoodsReceiptID, SupplierID: r.SupplierID,
 		SupplierName: r.SupplierName, ReturnDate: r.ReturnDate, Reason: r.Reason, Status: r.Status,
-		TotalAmount: r.TotalAmount, CreditedAmount: r.CreditedAmount, VATAmount: r.VATAmount, Lines: lines, CreatedAt: r.CreatedAt,
+		TotalAmount: r.TotalAmount, CreditedAmount: r.CreditedAmount, VATAmount: r.VATAmount,
+		PPhType: r.PPhType, PPhRate: r.PPhRate, PPhBase: r.PPhBase, PPhAmount: r.PPhAmount,
+		Lines: lines, CreatedAt: r.CreatedAt,
 	}
 }
 

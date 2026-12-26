@@ -110,6 +110,26 @@ func candidateModulesFor(method, path, primary string) []string {
 		return []string{"delivery-terms", "trade-invoices", "payment-terms", "sales", "pricing"}
 	}
 
+	isRead := method == fiber.MethodGet || method == fiber.MethodHead || method == fiber.MethodOptions
+	if primary == "payment-terms" {
+		if isRead {
+			return []string{"payment-terms", "sales", "trade-invoices", "procurement", "customers", "suppliers", "finance", "contracts", "pos", "pricing"}
+		}
+		return []string{"payment-terms", "pricing"}
+	}
+	if primary == "customer-types" {
+		if isRead {
+			return []string{"customer-types", "customers", "sales", "crm", "pos", "pricing"}
+		}
+		return []string{"customer-types", "pricing"}
+	}
+	if primary == "tax-rates" {
+		if isRead {
+			return []string{"tax-rates", "sales", "trade-invoices", "procurement", "finance", "pos", "pricing"}
+		}
+		return []string{"tax-rates", "pricing"}
+	}
+
 	// Activity log reads fall back to report module view permission
 	if primary == "activity-logs" && (method == fiber.MethodGet || method == fiber.MethodHead) {
 		return []string{"activity-logs", "report"}
@@ -441,13 +461,9 @@ var moduleAliases = map[string]string{
 	"exchange-rates":         "finance",
 	"commission":             "commission",
 	"warehouse":              "warehouse",
-	// Master Data TOP & Pricing
-	"payment-terms":  "pricing",
-	"customer-types": "pricing",
 	// Country/city master is managed from the customer form.
 	"customer-countries": "customers",
 	"customer-cities":    "customers",
-	"tax-rates":          "pricing",
 	// Vendor codes & certificates are managed alongside the vendor master.
 	"supplier-codes":        "suppliers",
 	"supplier-certificates": "suppliers",

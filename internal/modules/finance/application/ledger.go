@@ -26,17 +26,26 @@ const (
 	AccountSalaryExpense        = "5100"
 	AccountSalaryPayable        = "2100"
 	AccountTaxPayable           = "2200"
+	AccountPPh21Payable         = "2210"
+	AccountPPh22Payable         = "2220"
+	AccountPPh23Payable         = "2230"
 	AccountCoopPayable          = "2300"
 	AccountReimbursementPayable = "2400"
 	AccountOwnerCapital         = "3000"
 	AccountOwnerDrawings        = "3100"
 	AccountSalesDiscount        = "4100"
 	AccountAdditionalCharges    = "4200"
+	AccountEMKLIncome           = "4210"
+	AccountFreightIncome        = "4220"
+	AccountTransportIncome      = "4230"
 	AccountOtherIncome          = "4300"
 	AccountRounding             = "5900"
 	AccountSalesTaxPayable      = "2500"
 	AccountCOGS                 = "5200"
 	AccountDeliveryExpense      = "5300"
+	AccountEMKLExpense          = "5310"
+	AccountFreightExpense       = "5320"
+	AccountTransportExpense     = "5330"
 	AccountEmployeeAdvance      = "1400"
 	AccountInputVAT             = "1600"
 	AccountWIP                  = "1250"
@@ -73,17 +82,26 @@ var defaultAccounts = map[string]struct{ Name, Type string }{
 	AccountSalaryExpense:        {"Salary Expense", "expense"},
 	AccountSalaryPayable:        {"Salaries Payable", "liability"},
 	AccountTaxPayable:           {"Income Tax Payable", "liability"},
+	AccountPPh21Payable:         {"Hutang PPh 21", "liability"},
+	AccountPPh22Payable:         {"Hutang PPh 22", "liability"},
+	AccountPPh23Payable:         {"Hutang PPh 23", "liability"},
 	AccountCoopPayable:          {"Cooperative Payable", "liability"},
 	AccountReimbursementPayable: {"Reimbursements Payable", "liability"},
 	AccountOwnerCapital:         {"Owner's Equity", "equity"},
 	AccountOwnerDrawings:        {"Owner Drawings", "equity"},
 	AccountSalesDiscount:        {"Sales Discounts", "revenue"},
 	AccountAdditionalCharges:    {"Additional Charges Income", "revenue"},
+	AccountEMKLIncome:           {"Pendapatan Biaya EMKL", "revenue"},
+	AccountFreightIncome:        {"Pendapatan Biaya Freight Ekspor", "revenue"},
+	AccountTransportIncome:      {"Pendapatan Biaya Transport / Trucking", "revenue"},
 	AccountOtherIncome:          {"Other Income", "revenue"},
 	AccountRounding:             {"Rounding Adjustment", "expense"},
 	AccountSalesTaxPayable:      {"Sales Tax Payable", "liability"},
 	AccountCOGS:                 {"Cost of Goods Sold", "expense"},
 	AccountDeliveryExpense:      {"Delivery Expense", "expense"},
+	AccountEMKLExpense:          {"Biaya EMKL & Kepabeanan", "expense"},
+	AccountFreightExpense:       {"Biaya Freight Ekspor", "expense"},
+	AccountTransportExpense:     {"Biaya Transport / Trucking", "expense"},
 	AccountEmployeeAdvance:      {"Employee Advances", "asset"},
 	AccountInputVAT:             {InputVATAccountName, "asset"},
 	AccountWIP:                  {"Work in Process", "asset"},

@@ -141,6 +141,24 @@ func (h *Handler) ListOrders(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	if st := strings.ToLower(strings.TrimSpace(c.Query("saleType"))); st == "local" || st == "export" {
+		filtered := make([]application.SalesOrderResponseDTO, 0, len(orders))
+		for _, o := range orders {
+			ost := strings.ToLower(strings.TrimSpace(o.SaleType))
+			if ost == "" {
+				if o.Currency != "" && !strings.EqualFold(o.Currency, "IDR") {
+					ost = "export"
+				} else {
+					ost = "local"
+				}
+			}
+			if ost == st {
+				filtered = append(filtered, o)
+			}
+		}
+		orders = filtered
+		meta.TotalItems = int64(len(filtered))
+	}
 
 	return response.SuccessWithMeta(c, fiber.StatusOK, "Sales orders retrieved successfully", orders, meta)
 }
@@ -395,8 +413,42 @@ func (h *Handler) ListInvoices(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	if st := strings.ToLower(strings.TrimSpace(c.Query("saleType"))); st == "local" || st == "export" {
+		filtered := make([]application.InvoiceResponseDTO, 0, len(invoices))
+		for _, inv := range invoices {
+			ist := strings.ToLower(strings.TrimSpace(inv.SaleType))
+			if ist == "" {
+				if inv.Currency != "" && !strings.EqualFold(inv.Currency, "IDR") {
+					ist = "export"
+				} else {
+					ist = "local"
+				}
+			}
+			if ist == st {
+				filtered = append(filtered, inv)
+			}
+		}
+		invoices = filtered
+		meta.TotalItems = int64(len(filtered))
+	}
 
 	return response.SuccessWithMeta(c, fiber.StatusOK, "Invoices retrieved successfully", invoices, meta)
+}
+
+func (h *Handler) GetInvoicePrintPackage(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid invoice ID format")
+	}
+	pkg, err := uc.GetInvoicePrintPackage(h.ctx(c), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Invoice print package retrieved successfully", pkg)
 }
 
 func (h *Handler) GetInvoiceByID(c *fiber.Ctx) error {
@@ -589,6 +641,18 @@ func (h *Handler) ListDeliveries(c *fiber.Ctx) error {
 	deliveries, meta, err := uc.ListDeliveries(h.ctx(c), query)
 	if err != nil {
 		return err
+	}
+	if rawSO := strings.TrimSpace(c.Query("salesOrderId")); rawSO != "" {
+		if soID, err := uuid.Parse(rawSO); err == nil {
+			filtered := make([]application.DeliveryResponseDTO, 0, len(deliveries))
+			for _, d := range deliveries {
+				if d.SalesOrderID != nil && *d.SalesOrderID == soID {
+					filtered = append(filtered, d)
+				}
+			}
+			deliveries = filtered
+			meta.TotalItems = int64(len(filtered))
+		}
 	}
 
 	return response.SuccessWithMeta(c, fiber.StatusOK, "Deliveries retrieved successfully", deliveries, meta)

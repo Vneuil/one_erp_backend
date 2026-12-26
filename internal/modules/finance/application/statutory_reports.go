@@ -77,6 +77,7 @@ type LedgerLineDTO struct {
 	JournalEntryID uuid.UUID  `json:"journalEntryId,omitempty"`
 	Date           string     `json:"date"`
 	EntryNumber    string     `json:"entryNumber"`
+	VoucherNumber  string     `json:"voucherNumber,omitempty"`
 	JournalType    string     `json:"journalType,omitempty"`
 	Memo           string     `json:"memo"`
 	Description    string     `json:"description"`
@@ -303,6 +304,7 @@ func (uc *financeUseCase) buildLedgerFiltered(ctx context.Context, accounts []do
 			JournalEntryID: ln.JournalEntryID,
 			Date:           ln.Date,
 			EntryNumber:    ln.EntryNumber,
+			VoucherNumber:  ln.VoucherNumber,
 			JournalType:    ln.JournalType,
 			Memo:           ln.Memo,
 			Description:    ln.Description,

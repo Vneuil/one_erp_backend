@@ -70,11 +70,13 @@ type PurchaseOrder struct {
 	SupplierID        uuid.UUID  `gorm:"type:uuid;not null;index" json:"supplierId"`
 	SupplierName      string     `gorm:"type:varchar(255)" json:"supplierName"`
 	PurchaseRequestID *uuid.UUID `gorm:"type:uuid;index" json:"purchaseRequestId,omitempty"`
-	SalesOrderID      *uuid.UUID `gorm:"type:uuid;index" json:"salesOrderId,omitempty"`
-	SalesOrderNo      string     `gorm:"type:varchar(50)" json:"salesOrderNo,omitempty"`
+	SalesOrderID          *uuid.UUID `gorm:"type:uuid;index" json:"salesOrderId,omitempty"`
+	SalesOrderNo          string     `gorm:"type:varchar(50)" json:"salesOrderNo,omitempty"`
+	SupplierSONumber      string     `gorm:"type:varchar(100);index" json:"supplierSoNumber,omitempty"`
+	SupplierInvoiceNumber string     `gorm:"type:varchar(100);index" json:"supplierInvoiceNumber,omitempty"`
 	// SupplierRefNo is the supplier's own invoice / sales order number (free text).
-	SupplierRefNo     string     `gorm:"type:varchar(100)" json:"supplierRefNo"`
-	OrderDate         string     `gorm:"type:varchar(50)" json:"orderDate"`
+	SupplierRefNo string `gorm:"type:varchar(100)" json:"supplierRefNo"`
+	OrderDate     string `gorm:"type:varchar(50)" json:"orderDate"`
 	ExpectedDate      string     `gorm:"type:varchar(50)" json:"expectedDate"`
 	Status            string     `gorm:"type:varchar(50);default:'draft'" json:"status"`
 	PaymentTermID     *uuid.UUID `gorm:"type:uuid;index" json:"paymentTermId,omitempty"`
@@ -223,9 +225,11 @@ type PurchaseInvoice struct {
 	TenantID        *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	SupplierID      uuid.UUID  `gorm:"type:uuid;not null;index" json:"supplierId"`
 	SupplierName    string     `gorm:"type:varchar(255)" json:"supplierName"`
-	PurchaseOrderID *uuid.UUID `gorm:"type:uuid;index" json:"purchaseOrderId,omitempty"`
-	InvoiceNumber   string     `gorm:"type:varchar(50);not null;index" json:"invoiceNumber"`
-	PaymentTermID   *uuid.UUID `gorm:"type:uuid;index" json:"paymentTermId,omitempty"`
+	PurchaseOrderID       *uuid.UUID `gorm:"type:uuid;index" json:"purchaseOrderId,omitempty"`
+	InvoiceNumber         string     `gorm:"type:varchar(50);not null;index" json:"invoiceNumber"`
+	SupplierInvoiceNumber string     `gorm:"type:varchar(100);index" json:"supplierInvoiceNumber,omitempty"`
+	SupplierSONumber      string     `gorm:"type:varchar(100);index" json:"supplierSoNumber,omitempty"`
+	PaymentTermID         *uuid.UUID `gorm:"type:uuid;index" json:"paymentTermId,omitempty"`
 	PaymentTerm     string     `gorm:"type:varchar(100)" json:"paymentTerm,omitempty"`
 	TaxRateID       *uuid.UUID `gorm:"type:uuid;index" json:"taxRateId,omitempty"`
 	InvoiceDate     string     `gorm:"type:varchar(50)" json:"invoiceDate"`
@@ -247,6 +251,10 @@ type PurchaseInvoice struct {
 	VATOtherValueBase bool    `gorm:"default:false" json:"vatOtherValueBase"`
 	VATAmount         float64 `gorm:"type:decimal(15,2);default:0" json:"vatAmount"`
 	VATCreditable     bool    `gorm:"default:false" json:"vatCreditable"`
+	PPhType           string  `gorm:"type:varchar(30);index" json:"pphType,omitempty"`
+	PPhRate           float64 `gorm:"type:decimal(6,3);default:0" json:"pphRate"`
+	PPhBase           float64 `gorm:"type:decimal(15,2);default:0" json:"pphBase"`
+	PPhAmount         float64 `gorm:"type:decimal(15,2);default:0" json:"pphAmount"`
 	PaidAmount        float64 `gorm:"type:decimal(15,2);default:0" json:"paidAmount"`
 	// CreditedAmount is the value of goods returned to the supplier against
 	// this invoice (purchase returns / nota retur); the amount still owed is
@@ -313,6 +321,10 @@ type PurchaseReturn struct {
 	VATAmount      float64 `gorm:"type:decimal(15,2);default:0" json:"vatAmount"`
 	// CreditableVATAmount is the part of VATAmount that was booked as PPN Masukan.
 	CreditableVATAmount float64              `gorm:"type:decimal(15,2);default:0" json:"creditableVatAmount"`
+	PPhType             string               `gorm:"type:varchar(30);index" json:"pphType,omitempty"`
+	PPhRate             float64              `gorm:"type:decimal(6,3);default:0" json:"pphRate"`
+	PPhBase             float64              `gorm:"type:decimal(15,2);default:0" json:"pphBase"`
+	PPhAmount           float64              `gorm:"type:decimal(15,2);default:0" json:"pphAmount"`
 	Lines               []PurchaseReturnLine `gorm:"foreignKey:PurchaseReturnID" json:"lines,omitempty"`
 }
 
@@ -331,6 +343,33 @@ type PurchaseReturnLine struct {
 
 func (PurchaseReturnLine) TableName() string {
 	return "procurement_purchase_return_lines"
+}
+
+// ProcurementDocument stores scanned purchase document sets (invoice,
+// surat jalan, faktur pajak, etc.) with automatic compression metadata and a
+// 5-year archival retention lock (S3-05).
+type ProcurementDocument struct {
+	types.BaseEntity
+	CompanyID      *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
+	TenantID       *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	EntityType     string     `gorm:"type:varchar(40);not null;index:idx_proc_doc_entity" json:"entityType"` // purchase_order | purchase_invoice | goods_receipt
+	EntityID       uuid.UUID  `gorm:"type:uuid;not null;index:idx_proc_doc_entity" json:"entityId"`
+	DocType        string     `gorm:"type:varchar(40);not null;default:'other'" json:"docType"` // invoice | surat_jalan | faktur_pajak | other
+	FileName       string     `gorm:"type:varchar(255);not null" json:"fileName"`
+	ContentType    string     `gorm:"type:varchar(120)" json:"contentType"`
+	OriginalSize   int64      `gorm:"default:0" json:"originalSize"`
+	StoredSize     int64      `gorm:"default:0" json:"storedSize"`
+	Compressed     bool       `gorm:"default:false" json:"compressed"`
+	StorageKey     string     `gorm:"type:varchar(500);not null" json:"storageKey"`
+	UploadedByID   *uuid.UUID `gorm:"type:uuid;index" json:"uploadedById,omitempty"`
+	UploadedByName string     `gorm:"type:varchar(150)" json:"uploadedByName,omitempty"`
+	RetentionYears int        `gorm:"default:5" json:"retentionYears"`
+	RetainUntil    time.Time  `gorm:"index" json:"retainUntil"`
+	Notes          string     `gorm:"type:varchar(500)" json:"notes,omitempty"`
+}
+
+func (ProcurementDocument) TableName() string {
+	return "procurement_documents"
 }
 
 // InvoiceReceipt records the receipt of supplier invoices (Tanda Terima Nota/Faktur)

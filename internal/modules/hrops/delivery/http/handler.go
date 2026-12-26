@@ -15,16 +15,23 @@ import (
 	hrminfra "github.com/divinecoid/one-backend/internal/modules/hrm/infrastructure"
 	"github.com/divinecoid/one-backend/internal/modules/hrops/application"
 	"github.com/divinecoid/one-backend/internal/modules/hrops/infrastructure"
+	"github.com/divinecoid/one-backend/internal/modules/rbac"
 	reimbursementinfra "github.com/divinecoid/one-backend/internal/modules/reimbursement/infrastructure"
 	"github.com/divinecoid/one-backend/internal/shared/actor"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
-type Handler struct{ store storage.Storage }
+type Handler struct {
+	store     storage.Storage
+	controlDB *gorm.DB
+}
 
-func NewHandler(store storage.Storage) *Handler { return &Handler{store: store} }
+func NewHandler(store storage.Storage, controlDB *gorm.DB) *Handler {
+	return &Handler{store: store, controlDB: controlDB}
+}
 
 func (h *Handler) resolve(c *fiber.Ctx) (*application.Service, application.Caller, error) {
 	db := middleware.TenantDB(c)
@@ -549,6 +556,31 @@ func (h *Handler) DeleteAnnouncement(c *fiber.Ctx) error {
 	return response.OK(c, "Announcement deleted", nil)
 }
 
+func (h *Handler) resolveTOPReminderScope(c *fiber.Ctx) infrastructure.TOPReminderScope {
+	claims := middleware.CurrentUser(c)
+	if claims == nil {
+		return infrastructure.TOPReminderScope{}
+	}
+	if strings.EqualFold(claims.Role, "admin") {
+		return infrastructure.TOPReminderScope{CanViewSales: true, CanViewFinance: true}
+	}
+	if h.controlDB == nil || claims.UserID == uuid.Nil {
+		return infrastructure.TOPReminderScope{}
+	}
+	actorCtx, err := rbac.ResolveActor(h.ctx(c), h.controlDB, claims.UserID)
+	if err != nil {
+		slog.Warn("hrops: resolve actor for TOP reminders failed", "userId", claims.UserID, "error", err)
+		return infrastructure.TOPReminderScope{}
+	}
+	if !actor.IsRBACActive(actorCtx) {
+		return infrastructure.TOPReminderScope{CanViewSales: true, CanViewFinance: true}
+	}
+	return infrastructure.TOPReminderScope{
+		CanViewSales:   actor.CanViewModule(actorCtx, "sales"),
+		CanViewFinance: actor.CanViewModule(actorCtx, "finance"),
+	}
+}
+
 func (h *Handler) ListNotifications(c *fiber.Ctx) error {
 	svc, caller, err := h.resolve(c)
 	if err != nil {
@@ -557,6 +589,10 @@ func (h *Handler) ListNotifications(c *fiber.Ctx) error {
 	if db := middleware.TenantDB(c); db != nil {
 		if syncErr := infrastructure.SyncCertificationReminders(h.ctx(c), db, caller.Email, time.Now()); syncErr != nil {
 			slog.Warn("hrops: sync certification reminders failed", "error", syncErr)
+		}
+		topScope := h.resolveTOPReminderScope(c)
+		if syncErr := infrastructure.SyncTOPReminders(h.ctx(c), db, caller.Email, topScope, time.Now()); syncErr != nil {
+			slog.Warn("hrops: sync TOP reminders failed", "error", syncErr)
 		}
 	}
 	items, unread, err := svc.ListNotifications(h.ctx(c), caller.Email, c.Query("unread") == "true")

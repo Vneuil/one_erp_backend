@@ -6,6 +6,7 @@ import (
 
 	financeApp "github.com/divinecoid/one-backend/internal/modules/finance/application"
 	"github.com/divinecoid/one-backend/internal/modules/procurement/domain"
+	"github.com/divinecoid/one-backend/internal/shared/withholding"
 )
 
 // Source-document key prefixes for procurement postings.
@@ -40,13 +41,30 @@ func PurchaseInvoiceLedgerEntry(inv *domain.PurchaseInvoice) financeApp.LedgerEn
 	totalIDR := conv(inv.TotalAmount)
 	roundIDR := conv(inv.RoundingAmount)
 	inputVATIDR := conv(inputVATFC)
+	pphFC := math.Round(inv.PPhAmount*100) / 100
+	pphIDR := conv(pphFC)
+	apFC := math.Round((inv.TotalAmount-pphFC)*100) / 100
+	apIDR := math.Round((totalIDR-pphIDR)*100) / 100
 	invCostFC := math.Round((inv.TotalAmount-inv.RoundingAmount-inputVATFC)*100) / 100
 	invCostIDR := math.Round((totalIDR-roundIDR-inputVATIDR)*100) / 100
 	supID := inv.SupplierID
 
 	lines := []financeApp.LedgerLine{
 		{AccountCode: financeApp.AccountInventory, Debit: invCostIDR, Currency: curr, ExchangeRate: rate, DebitFC: invCostFC, Description: inv.SupplierName},
-		{AccountCode: financeApp.AccountPayable, Credit: totalIDR, Currency: curr, ExchangeRate: rate, CreditFC: inv.TotalAmount, PartyType: "supplier", PartyID: &supID, PartyName: inv.SupplierName, Description: inv.InvoiceNumber},
+		{AccountCode: financeApp.AccountPayable, Credit: apIDR, Currency: curr, ExchangeRate: rate, CreditFC: apFC, PartyType: "supplier", PartyID: &supID, PartyName: inv.SupplierName, Description: inv.InvoiceNumber},
+	}
+	if pphIDR > 0 {
+		lines = append(lines, financeApp.LedgerLine{
+			AccountCode:  withholding.AccountCode(inv.PPhType),
+			Credit:       pphIDR,
+			Currency:     curr,
+			ExchangeRate: rate,
+			CreditFC:     pphFC,
+			PartyType:    "supplier",
+			PartyID:      &supID,
+			PartyName:    inv.SupplierName,
+			Description:  withholding.Label(inv.PPhType) + " " + inv.InvoiceNumber,
+		})
 	}
 	if roundIDR > 0 {
 		lines = append(lines, financeApp.LedgerLine{AccountCode: financeApp.AccountRounding, Debit: roundIDR, Currency: curr, ExchangeRate: rate, DebitFC: inv.RoundingAmount, Description: inv.InvoiceNumber})
@@ -101,7 +119,7 @@ func PurchaseInvoiceSubledgerDoc(inv *domain.PurchaseInvoice) financeApp.Subledg
 	if rate <= 0 {
 		rate = 1
 	}
-	totalIDR := math.Round((inv.TotalAmount-inv.CreditedAmount)*rate*100) / 100
+	totalIDR := math.Round((inv.TotalAmount-inv.PPhAmount-inv.CreditedAmount)*rate*100) / 100
 	paidIDR := math.Round(inv.PaidAmount*rate*100) / 100
 	return financeApp.SubledgerDoc{
 		SourceDoc:    PurchaseInvoiceSourcePrefix + inv.ID.String(),

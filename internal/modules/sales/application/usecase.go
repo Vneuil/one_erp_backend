@@ -99,6 +99,7 @@ type SalesUseCase interface {
 	FinalizeInvoiceApproved(ctx context.Context, id uuid.UUID) error
 	FinalizeInvoiceRejected(ctx context.Context, id uuid.UUID, reason string) error
 	GetInvoiceByID(ctx context.Context, id uuid.UUID) (*InvoiceResponseDTO, error)
+	GetInvoicePrintPackage(ctx context.Context, id uuid.UUID) (*InvoicePrintPackageDTO, error)
 	SetBillingSchedule(ctx context.Context, orderID uuid.UUID, terms []BillingTermInput) ([]domain.BillingTerm, error)
 	ListBillingSchedule(ctx context.Context, orderID uuid.UUID) ([]domain.BillingTerm, error)
 	InvoiceBillingTerm(ctx context.Context, termID uuid.UUID) (*InvoiceResponseDTO, error)
@@ -311,6 +312,7 @@ func (uc *salesUseCase) CreateOrder(ctx context.Context, dto CreateSalesOrderDTO
 	}
 
 	currency := dto.Currency
+	exchRate := dto.ExchangeRate
 	baseAmount := dto.TotalAmount
 	if uc.currencyUC != nil {
 		result, err := uc.currencyUC.Convert(ctx, dto.TotalAmount, dto.Currency, orderDate)
@@ -319,6 +321,16 @@ func (uc *salesUseCase) CreateOrder(ctx context.Context, dto CreateSalesOrderDTO
 		}
 		currency = result.OriginalCurrency
 		baseAmount = result.BaseAmount
+		if result.RateToBase > 0 {
+			exchRate = result.RateToBase
+		}
+	}
+	if strings.EqualFold(currency, "IDR") || exchRate <= 0 {
+		exchRate = 1
+	}
+	saleType := normalizeSaleType(dto.SaleType, currency)
+	if dto.SaleType != "" && saleType == "export" {
+		dto.VATExempt = true
 	}
 
 	// Sales Orders capture customer demand, which triggers PR/PO procurement
@@ -360,7 +372,12 @@ func (uc *salesUseCase) CreateOrder(ctx context.Context, dto CreateSalesOrderDTO
 		VATAmount:            dto.VATAmount,
 		TotalAmount:          dto.TotalAmount,
 		Currency:             currency,
+		ExchangeRate:         exchRate,
 		BaseAmount:           baseAmount,
+		SaleType:             saleType,
+		EMKLCost:             round2(dto.EMKLCost),
+		FreightCost:          round2(dto.FreightCost),
+		TransportCost:        round2(dto.TransportCost),
 		Status:               status,
 		CreatedByEmail:       actor.EmailFrom(ctx),
 		PaymentStatus:        paymentStatus,
@@ -822,6 +839,24 @@ func (uc *salesUseCase) UpdateOrder(ctx context.Context, id uuid.UUID, dto Updat
 	}
 	order.TotalAmount = total
 	order.BaseAmount = baseAmount
+	if dto.EMKLCost != nil {
+		order.EMKLCost = round2(*dto.EMKLCost)
+	}
+	if dto.FreightCost != nil {
+		order.FreightCost = round2(*dto.FreightCost)
+	}
+	if dto.TransportCost != nil {
+		order.TransportCost = round2(*dto.TransportCost)
+	}
+	if dto.SaleType != nil {
+		order.SaleType = normalizeSaleType(*dto.SaleType, order.Currency)
+	}
+	if dto.ExchangeRate != nil && *dto.ExchangeRate > 0 {
+		order.ExchangeRate = *dto.ExchangeRate
+		if !strings.EqualFold(order.Currency, "IDR") {
+			order.BaseAmount = round2(total * *dto.ExchangeRate)
+		}
+	}
 	order.Lines = lines
 	if dto.PackagingAvailability != nil {
 		v, err := normalizeState("packagingAvailability", *dto.PackagingAvailability, "pending", packagingStates)
@@ -1311,6 +1346,17 @@ func (uc *salesUseCase) ConvertQuotationToOrder(ctx context.Context, id uuid.UUI
 	return order, nil
 }
 
+func normalizeSaleType(explicit, curr string) string {
+	st := strings.ToLower(strings.TrimSpace(explicit))
+	if st == "local" || st == "export" {
+		return st
+	}
+	if curr != "" && !strings.EqualFold(strings.TrimSpace(curr), "IDR") {
+		return "export"
+	}
+	return "local"
+}
+
 func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO) (*InvoiceResponseDTO, error) {
 	if dto.CustomerName == "" {
 		return nil, apperrors.NewBadRequest("Customer name is required")
@@ -1342,6 +1388,8 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 	customerID := dto.CustomerID
 	shippingCourier := strings.TrimSpace(dto.ShippingCourier)
 	curr := strings.ToUpper(strings.TrimSpace(dto.Currency))
+	saleType := strings.ToLower(strings.TrimSpace(dto.SaleType))
+	var linkedOrderVATExempt bool
 
 	if dto.SalesOrderID != nil {
 		order, err := uc.repo.GetOrderByID(ctx, *dto.SalesOrderID)
@@ -1357,6 +1405,10 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 		// PPN switched off on the order (e.g. export): never add VAT to its invoices.
 		if order.VATExempt {
 			dto.ApplyVAT = false
+			linkedOrderVATExempt = true
+		}
+		if saleType == "" {
+			saleType = strings.ToLower(strings.TrimSpace(order.SaleType))
 		}
 		if customerID == nil {
 			customerID = order.CustomerID
@@ -1382,6 +1434,10 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 	}
 	if curr == "" {
 		curr = "IDR"
+	}
+	saleType = normalizeSaleType(saleType, curr)
+	if saleType == "export" && linkedOrderVATExempt {
+		dto.ApplyVAT = false
 	}
 
 	rate := dto.ExchangeRate
@@ -1414,9 +1470,10 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 		}
 	}
 
+	totalAdditional := round2(dto.AdditionalCost + dto.EMKLCost + dto.FreightCost + dto.TransportCost)
 	amounts, err := financeApp.ComputeInvoiceAmounts(financeApp.InvoiceAdjustmentInput{
 		Subtotal: dto.TotalAmount, DiscountPercent: dto.DiscountPercent, DiscountAmount: dto.DiscountAmount,
-		AdditionalCost: dto.AdditionalCost, RoundTo: dto.RoundTo,
+		AdditionalCost: totalAdditional, RoundTo: dto.RoundTo,
 		VAT: financeApp.VATInput{Apply: dto.ApplyVAT, Rate: dto.VATRate, OtherValueBase: dto.VATOtherValueBase == nil || *dto.VATOtherValueBase},
 	})
 	if err != nil {
@@ -1443,10 +1500,14 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 		Currency:          curr,
 		ExchangeRate:      rate,
 		BaseTotal:         baseTotal,
+		SaleType:          saleType,
 		TotalAmount:       amounts.Total,
 		Subtotal:          amounts.Subtotal,
 		DiscountAmount:    amounts.Discount,
-		AdditionalCost:    amounts.AdditionalCost,
+		AdditionalCost:    round2(dto.AdditionalCost),
+		EMKLCost:          round2(dto.EMKLCost),
+		FreightCost:       round2(dto.FreightCost),
+		TransportCost:     round2(dto.TransportCost),
 		RoundingAmount:    amounts.Rounding,
 		InvoiceDate:       invDate,
 		DueDate:           dueDate,
@@ -1551,9 +1612,10 @@ func (uc *salesUseCase) UpdateInvoice(ctx context.Context, id uuid.UUID, dto Upd
 		dueDate = inv.DueDate
 	}
 
+	totalAdditionalUpd := round2(dto.AdditionalCost + dto.EMKLCost + dto.FreightCost + dto.TransportCost)
 	amounts, err := financeApp.ComputeInvoiceAmounts(financeApp.InvoiceAdjustmentInput{
 		Subtotal: dto.TotalAmount, DiscountPercent: dto.DiscountPercent, DiscountAmount: dto.DiscountAmount,
-		AdditionalCost: dto.AdditionalCost, RoundTo: dto.RoundTo,
+		AdditionalCost: totalAdditionalUpd, RoundTo: dto.RoundTo,
 		VAT: financeApp.VATInput{Apply: dto.ApplyVAT, Rate: dto.VATRate, OtherValueBase: dto.VATOtherValueBase == nil || *dto.VATOtherValueBase},
 	})
 	if err != nil {
@@ -1570,10 +1632,14 @@ func (uc *salesUseCase) UpdateInvoice(ctx context.Context, id uuid.UUID, dto Upd
 	inv.Currency = curr
 	inv.ExchangeRate = rate
 	inv.BaseTotal = math.Round(amounts.Total*rate*100) / 100
+	inv.SaleType = normalizeSaleType(dto.SaleType, curr)
 	inv.TotalAmount = amounts.Total
 	inv.Subtotal = amounts.Subtotal
 	inv.DiscountAmount = amounts.Discount
-	inv.AdditionalCost = amounts.AdditionalCost
+	inv.AdditionalCost = round2(dto.AdditionalCost)
+	inv.EMKLCost = round2(dto.EMKLCost)
+	inv.FreightCost = round2(dto.FreightCost)
+	inv.TransportCost = round2(dto.TransportCost)
 	inv.RoundingAmount = amounts.Rounding
 	inv.TaxBase = amounts.VAT.TaxBase
 	inv.DPPOtherValue = amounts.VAT.DPPOtherValue
@@ -1790,6 +1856,37 @@ func (uc *salesUseCase) FinalizeInvoiceRejected(ctx context.Context, id uuid.UUI
 		return apperrors.NewInternal(err, "Failed to reject sales invoice")
 	}
 	return nil
+}
+
+type InvoicePrintPackageDTO struct {
+	Invoice    *InvoiceResponseDTO     `json:"invoice"`
+	SalesOrder *SalesOrderResponseDTO  `json:"salesOrder,omitempty"`
+	Deliveries []DeliveryResponseDTO   `json:"deliveries"`
+	Payments   []InvoicePaymentItemDTO `json:"payments"`
+}
+
+func (uc *salesUseCase) GetInvoicePrintPackage(ctx context.Context, id uuid.UUID) (*InvoicePrintPackageDTO, error) {
+	inv, err := uc.GetInvoiceByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	pkg := &InvoicePrintPackageDTO{
+		Invoice:    inv,
+		Deliveries: []DeliveryResponseDTO{},
+		Payments:   []InvoicePaymentItemDTO{},
+	}
+	if inv.SalesOrderID != nil && *inv.SalesOrderID != uuid.Nil {
+		if so, err := uc.GetOrderByID(ctx, *inv.SalesOrderID); err == nil && so != nil {
+			pkg.SalesOrder = so
+		}
+		if dels, err := uc.repo.ListDeliveriesByOrderID(ctx, *inv.SalesOrderID); err == nil {
+			pkg.Deliveries = ToDeliveryResponseList(dels)
+		}
+	}
+	if pays, err := uc.ListInvoicePayments(ctx, id); err == nil && pays != nil {
+		pkg.Payments = pays
+	}
+	return pkg, nil
 }
 
 func (uc *salesUseCase) GetInvoiceByID(ctx context.Context, id uuid.UUID) (*InvoiceResponseDTO, error) {

@@ -71,6 +71,9 @@ type TradeInvoice struct {
 	BillingAddr         string     `gorm:"type:text" json:"billingAddress,omitempty"`
 	ShippingAddr        string     `gorm:"type:text" json:"shippingAddress,omitempty"`
 	Currency            string     `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
+	ExchangeRate        float64    `gorm:"type:decimal(18,6);default:1" json:"exchangeRate"`
+	BaseTotal           float64    `gorm:"type:decimal(18,2);default:0" json:"baseTotal"`
+	SaleType            string     `gorm:"type:varchar(16);default:'local';index" json:"saleType"`
 	IssueDate           string     `gorm:"type:varchar(10)" json:"issueDate"`
 	PaymentTermID       *uuid.UUID `gorm:"type:uuid;index" json:"paymentTermId,omitempty"`
 	PaymentTerm         string     `gorm:"type:varchar(100)" json:"paymentTerm,omitempty"`
@@ -82,6 +85,9 @@ type TradeInvoice struct {
 	Destination         string     `gorm:"type:varchar(150)" json:"destination,omitempty"`
 	AdditionalCostLabel string     `gorm:"type:varchar(100)" json:"additionalCostLabel,omitempty"`
 	AdditionalCost      float64    `gorm:"type:decimal(15,2);default:0" json:"additionalCost"`
+	EMKLCost            float64    `gorm:"type:decimal(15,2);default:0" json:"emklCost"`
+	FreightCost         float64    `gorm:"type:decimal(15,2);default:0" json:"freightCost"`
+	TransportCost       float64    `gorm:"type:decimal(15,2);default:0" json:"transportCost"`
 	GrossWeightKg       float64    `gorm:"type:decimal(15,2);default:0" json:"grossWeightKg"`
 	Notes               string     `gorm:"type:text" json:"notes,omitempty"`
 	// VATExempt turns PPN off (export). When false, VATRate (default 11) applies.

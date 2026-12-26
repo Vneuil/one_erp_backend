@@ -73,6 +73,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	sales.Post("/invoices", h.CreateInvoice)
 	sales.Get("/invoices", h.ListInvoices)
 	sales.Get("/invoices/:id", h.GetInvoiceByID)
+	sales.Get("/invoices/:id/print-package", h.GetInvoicePrintPackage)
 	sales.Put("/invoices/:id", h.UpdateInvoice)
 	sales.Post("/invoices/:id/submit", h.SubmitInvoice)
 	sales.Post("/invoices/:id/approve", h.ApproveInvoice)

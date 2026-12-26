@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	tenantMgr "github.com/divinecoid/one-backend/internal/foundation/tenant"
+	"github.com/divinecoid/one-backend/internal/foundation/storage"
 
 	approvalApp "github.com/divinecoid/one-backend/internal/modules/approval/application"
 	approvalInfra "github.com/divinecoid/one-backend/internal/modules/approval/infrastructure"
@@ -28,7 +29,11 @@ type Module struct {
 	Handler *http.Handler
 }
 
-func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager) *Module {
+func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager, store ...storage.Storage) *Module {
+	var objectStore storage.Storage
+	if len(store) > 0 {
+		objectStore = store[0]
+	}
 	tenantMgr.RegisterSchema(tenantMgr.SchemaMigrator{
 		Name: "procurement",
 		Migrate: func(tenantDB *gorm.DB) error {
@@ -47,6 +52,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 				&domain.PurchaseReturnLine{},
 				&domain.InvoiceReceipt{},
 				&domain.InvoiceReceiptLine{},
+				&domain.ProcurementDocument{},
 			)
 		},
 		Seed: func(tenantDB *gorm.DB) error {
@@ -125,7 +131,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 		return application.NewPurchaseInvoiceApprovalCallback(uc)
 	})
 
-	handler := http.NewHandler()
+	handler := http.NewHandler(objectStore)
 	handler.RegisterRoutes(router, jwtSecret, manager)
 
 	slog.Info("procurement module initialized (tenant-scoped)")
