@@ -121,7 +121,7 @@ func TestInvoicePlanRefusals(t *testing.T) {
 	}{
 		{"PPN not asked", fakeSales{status: "approved"}, map[string]any{"salesOrderId": testSO}, "applyVat"},
 		{"unapproved order", fakeSales{status: "draft"}, base, "belum disetujui"},
-		{"billing schedule", fakeSales{status: "approved", terms: []fiber.Map{{"seq": 1}}}, base, "termin"},
+		{"billing schedule", fakeSales{status: "approved", terms: []fiber.Map{{"seq": 1}}}, base, "propose_invoice_term"},
 		{"already invoiced", fakeSales{status: "approved", invoices: billed}, base, "INV-9"},
 		{"prices hidden", fakeSales{status: "approved", hidden: true}, base, "harga"},
 		{"VAT exempt", fakeSales{status: "approved", exempt: true}, with("applyVat", true), "bebas PPN"},
@@ -143,12 +143,61 @@ func TestInvoicePlanRefusals(t *testing.T) {
 	}
 }
 
+func TestTermPlanBillsNextInstalment(t *testing.T) {
+	const deposit, rest = "33333333-3333-3333-3333-333333333333", "44444444-4444-4444-4444-444444444444"
+	schedule := func(firstStatus string) []fiber.Map {
+		first := fiber.Map{"id": deposit, "seq": 1, "label": "Deposit", "percent": 50, "currency": "IDR", "dueDate": "2026-12-26", "status": firstStatus}
+		if firstStatus == "invoiced" {
+			first["invoiceId"] = "inv-1"
+		}
+		// returned out of order on purpose
+		return []fiber.Map{{"id": rest, "seq": 2, "label": "Pelunasan", "percent": 50, "currency": "IDR", "dueDate": "2027-01-02", "status": "scheduled"}, first}
+	}
+	args := map[string]any{"salesOrderId": testSO}
+	f := fakeSales{status: "approved", total: 20125000, vat: 2213750, terms: schedule("scheduled")}
+
+	p, err := buildTermPlan(context.Background(), f.env(t), args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Method != "POST" || p.Path != "/sales/billing-terms/"+deposit+"/invoice" || p.Body != nil {
+		t.Fatalf("unexpected target: %+v", p)
+	}
+	for _, want := range []string{"1 dari 2: Deposit (50%)", "Nilai: IDR 10.062.500", "PPN: 1.106.875", "Total: IDR 11.169.375"} {
+		if text := linesToText(p.Lines); !strings.Contains(text, want) {
+			t.Errorf("preview missing %q:\n%s", want, text)
+		}
+	}
+
+	// The deposit's own invoice must not count as a duplicate.
+	f.terms = schedule("invoiced")
+	f.invoices = []fiber.Map{{"id": "inv-1", "invoiceNumber": "INV-001-T1", "salesOrderId": testSO, "status": "draft"}}
+	p, err = buildTermPlan(context.Background(), f.env(t), args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Path != "/sales/billing-terms/"+rest+"/invoice" {
+		t.Errorf("should bill the second term, got %s", p.Path)
+	}
+
+	f.invoices = append(f.invoices, fiber.Map{"id": "inv-9", "invoiceNumber": "INV-9", "salesOrderId": testSO, "status": "draft"})
+	if _, err := buildTermPlan(context.Background(), f.env(t), args); err == nil || !strings.Contains(err.Error(), "INV-9") {
+		t.Errorf("invoice outside the schedule should be reported, got %v", err)
+	}
+	if _, err := buildTermPlan(context.Background(), fakeSales{status: "approved"}.env(t), args); err == nil || !strings.Contains(err.Error(), "propose_create_invoice") {
+		t.Errorf("order without schedule: got %v", err)
+	}
+}
+
 func TestInvoiceToolPermissions(t *testing.T) {
 	ai := actor.ModulePermission{CanView: true, CanCreate: true}
 	full := rbacCtx(map[string]actor.ModulePermission{"ai-assistant": ai, "sales": {CanView: true, CanCreate: true}})
 	viewOnly := rbacCtx(map[string]actor.ModulePermission{"ai-assistant": ai, "sales": canView()})
 	if !canUseTool(full, "propose_create_invoice") || !canUseTool(full, "find_sales_orders") {
 		t.Error("sales create role should get the invoice tools")
+	}
+	if !canUseTool(full, "propose_invoice_term") || canUseTool(viewOnly, "propose_invoice_term") {
+		t.Error("term invoices need the sales create right")
 	}
 	if canUseTool(viewOnly, "propose_create_invoice") {
 		t.Error("view-only sales role must not propose invoices")

@@ -72,6 +72,7 @@ var writeNeeds = map[string]writeNeed{
 	"propose_update_customer": {"customers", "edit"},
 	"propose_delete_customer": {"customers", "delete"},
 	"propose_create_invoice":  {"sales", "create"},
+	"propose_invoice_term":    {"sales", "create"},
 }
 
 func roleCan(ctx context.Context, module, action string) bool {

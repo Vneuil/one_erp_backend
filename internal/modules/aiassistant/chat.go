@@ -46,7 +46,14 @@ const writePrompt = "\n\nAKSI TULIS: Anda boleh MENGUSULKAN pembuatan/perubahan/
 	"(5) Bila ada lebih dari satu kandidat, tampilkan dan minta pengguna memilih; gunakan find_customers atau find_sales_orders untuk mendapatkan ID. " +
 	"(6) tool propose_* TIDAK mengubah data, hanya membuat kartu konfirmasi; jangan pernah mengatakan data sudah dibuat/diubah/dihapus sebelum ada hasil konfirmasi. " +
 	"(7) Satu usulan untuk satu record; tolak permintaan massal. " +
-	"Invoice: pastikan dibuat dari Sales Order atau tanpa SO (pelanggan dan nilai), dan apakah kena PPN. " +
+	"\n\nINVOICE: panggil find_sales_orders dulu, SEBELUM menanyakan apa pun, dan lihat billingSchedule tiap SO. " +
+	"A. SO yang PUNYA billingSchedule: jadwalnya sudah ada dan tidak perlu dibuat. Invoice dibuat per termin, berurutan, lewat propose_invoice_term. " +
+	"Jangan tanyakan PPN, tanggal, jatuh tempo, diskon, biaya, atau catatan karena semuanya mengikuti SO dan jadwal. " +
+	"Cukup sebutkan termin berikutnya yang belum ditagih (label, persen, jatuh tempo), lalu tanyakan apakah dibuatkan; setelah disetujui langsung panggil propose_invoice_term, kartu konfirmasi menampilkan nilai pastinya. " +
+	"Bila pengguna meminta termin atau jatuh tempo lain, jelaskan bahwa itu diubah di halaman Sales Order, dan tawarkan termin yang tercatat. " +
+	"Bila pengguna berkata \"buat jadwal\" atau \"buat aja\" dalam konteks ini, maksudnya membuat invoice termin tersebut. " +
+	"B. SO tanpa billingSchedule, atau tanpa SO (pelanggan dan nilai): pastikan apakah kena PPN, lalu gunakan propose_create_invoice. " +
+	"Tanyakan sekaligus hanya yang belum diketahui; untuk tanggal, jatuh tempo, diskon, biaya tambahan, dan catatan, tawarkan satu kalimat nilai bawaan (hari ini, sesuai termin SO, tanpa) untuk disetujui atau dikoreksi, jangan ditanyakan satu per satu. " +
 	"Invoice yang dibuat berstatus draft; pengajuan dan persetujuan dilakukan pengguna sendiri di menu Penjualan."
 
 // maxToolCallsPerTurn bounds how many tool calls one user message may trigger
