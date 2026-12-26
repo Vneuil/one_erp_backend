@@ -1423,6 +1423,10 @@ func (uc *salesUseCase) CreateInvoice(ctx context.Context, dto CreateInvoiceDTO)
 		return nil, err
 	}
 
+	if diff := round2(dto.TargetTotal - amounts.Total); dto.TargetTotal > 0 && math.Abs(diff) <= 1 {
+		amounts.Rounding, amounts.Total = round2(amounts.Rounding+diff), dto.TargetTotal
+	}
+
 	baseTotal := math.Round(amounts.Total*rate*100) / 100
 	inv := &domain.Invoice{
 		TaxBase:           amounts.VAT.TaxBase,

@@ -65,12 +65,19 @@ func (r *countryRepository) Count(ctx context.Context) (int64, error) {
 
 func (r *countryRepository) CustomersUsing(ctx context.Context, id uuid.UUID) (int64, error) {
 	var n int64
-	err := r.db.WithContext(ctx).Model(&domain.Customer{}).Where("country_id = ?", id).Count(&n).Error
-	return n, err
+	if err := r.db.WithContext(ctx).Model(&domain.Customer{}).Where("country_id = ?", id).Count(&n).Error; err != nil {
+		return 0, err
+	}
+	var addrs int64
+	err := r.db.WithContext(ctx).Model(&domain.CustomerAddress{}).Where("country_id = ?", id).Count(&addrs).Error
+	return n + addrs, err
 }
 
 func (r *countryRepository) RenameInCustomers(ctx context.Context, id uuid.UUID, name string) error {
-	return r.db.WithContext(ctx).Model(&domain.Customer{}).Where("country_id = ?", id).Update("country_name", name).Error
+	if err := r.db.WithContext(ctx).Model(&domain.Customer{}).Where("country_id = ?", id).Update("country_name", name).Error; err != nil {
+		return err
+	}
+	return r.db.WithContext(ctx).Model(&domain.CustomerAddress{}).Where("country_id = ?", id).Update("country_name", name).Error
 }
 
 func (r *countryRepository) CitiesIn(ctx context.Context, id uuid.UUID) (int64, error) {

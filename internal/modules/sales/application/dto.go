@@ -489,6 +489,9 @@ type CreateInvoiceDTO struct {
 	BankAccountID   *uuid.UUID `json:"bankAccountId,omitempty"`
 	ShippingCourier string     `json:"shippingCourier,omitempty"`
 	Notes           string     `json:"notes,omitempty"`
+	// TargetTotal absorbs a sub-unit PPN rounding difference so billing terms
+	// add up to the order exactly. Set internally, never by API clients.
+	TargetTotal float64 `json:"-"`
 }
 
 type UpdateInvoiceDTO = CreateInvoiceDTO

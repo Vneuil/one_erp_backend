@@ -478,11 +478,37 @@ func TestUpdateTypeAndCurrencyOnlyWithoutTransactions(t *testing.T) {
 		t.Fatalf("expected bank/USD, got %s/%s", got.Type, got.Currency)
 	}
 
-	used, err := uc.CreateBankAccount(ctx, CreateBankAccountDTO{Type: "cash", Name: "Kas Isi", VoucherPrefix: "ISI", OpeningBalance: 1000})
+	used, err := uc.CreateBankAccount(ctx, CreateBankAccountDTO{Type: "credit_card", BankName: "BCA", AccountNumber: "9999", Name: "Kartu Isi", VoucherPrefix: "ISI", OpeningBalance: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := uc.UpdateBankAccount(ctx, used.ID, CreateBankAccountDTO{Currency: "USD"}); err == nil {
 		t.Fatal("expected currency change to be rejected once the account has transactions")
+	}
+}
+
+func TestUpdatePostsOpeningBalanceOnce(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemBankingRepo()
+	uc := NewBankingUseCase(repo, WithGLProvisioner(&fakeGLProvisioner{repo: repo}), WithCurrencyValidator(fakeCurrVal{}))
+
+	acc, err := uc.CreateBankAccount(ctx, CreateBankAccountDTO{Type: "cash", Name: "Kas Baru", VoucherPrefix: "BARU"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := uc.UpdateBankAccount(ctx, acc.ID, CreateBankAccountDTO{Currency: "USD", OpeningBalanceFC: 100, OpeningRate: 16000, OpeningDate: "2026-12-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.OpeningBalance != 1_600_000 || got.CurrentBalance != 1_600_000 || got.CurrentBalanceFC != 100 || !got.HasTransactions {
+		t.Fatalf("opening balance not saved and posted: %+v", got)
+	}
+
+	again, err := uc.UpdateBankAccount(ctx, acc.ID, CreateBankAccountDTO{OpeningBalanceFC: 999, OpeningRate: 16000, OpeningDate: "2026-12-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.OpeningBalanceFC != 100 || len(repo.glMutations) != 1 {
+		t.Fatalf("opening balance must be locked after posting: %+v (%d entries)", again, len(repo.glMutations))
 	}
 }

@@ -11,12 +11,15 @@ import (
 type AddressDTO struct {
 	ID            *uuid.UUID `json:"id,omitempty"`
 	Label         string     `json:"label"`
+	ShipToParty   string     `json:"shipToParty,omitempty"`
 	RecipientName string     `json:"recipientName,omitempty"`
 	Phone         string     `json:"phone,omitempty"`
 	Address       string     `json:"address"`
 	City          string     `json:"city,omitempty"`
 	Province      string     `json:"province,omitempty"`
 	PostalCode    string     `json:"postalCode,omitempty"`
+	CountryID     *uuid.UUID `json:"countryId,omitempty"`
+	CountryName   string     `json:"countryName,omitempty"`
 	IsDefault     bool       `json:"isDefault"`
 }
 
@@ -51,35 +54,35 @@ type CreateCustomerDTO struct {
 }
 
 type UpdateCustomerDTO struct {
-	Code            *string `json:"code,omitempty"`
-	Name            *string `json:"name,omitempty"`
-	CustomerType    *string `json:"customerType,omitempty"`
-	CustomerTypeID  *uuid.UUID `json:"customerTypeId,omitempty"`
-	CustomerTypeName *string `json:"customerTypeName,omitempty"`
-	PaymentTermID   *uuid.UUID `json:"paymentTermId,omitempty"`
-	PaymentTermName *string `json:"paymentTermName,omitempty"`
-	Email           *string `json:"email,omitempty"`
-	Phone           *string `json:"phone,omitempty"`
-	Address         *string `json:"address,omitempty"`
-	City            *string `json:"city,omitempty"`
+	Code             *string    `json:"code,omitempty"`
+	Name             *string    `json:"name,omitempty"`
+	CustomerType     *string    `json:"customerType,omitempty"`
+	CustomerTypeID   *uuid.UUID `json:"customerTypeId,omitempty"`
+	CustomerTypeName *string    `json:"customerTypeName,omitempty"`
+	PaymentTermID    *uuid.UUID `json:"paymentTermId,omitempty"`
+	PaymentTermName  *string    `json:"paymentTermName,omitempty"`
+	Email            *string    `json:"email,omitempty"`
+	Phone            *string    `json:"phone,omitempty"`
+	Address          *string    `json:"address,omitempty"`
+	City             *string    `json:"city,omitempty"`
 	// CountryID null/absent = unchanged; send countryName "" with a zero UUID to clear.
-	CountryID       *uuid.UUID `json:"countryId,omitempty"`
-	CountryName     *string `json:"countryName,omitempty"`
+	CountryID   *uuid.UUID `json:"countryId,omitempty"`
+	CountryName *string    `json:"countryName,omitempty"`
 	// CurrencyID: zero UUID clears the currency link.
-	CurrencyID      *uuid.UUID `json:"currencyId,omitempty"`
-	CurrencyCode    *string `json:"currencyCode,omitempty"`
+	CurrencyID   *uuid.UUID `json:"currencyId,omitempty"`
+	CurrencyCode *string    `json:"currencyCode,omitempty"`
 	// CityID: zero UUID clears the link (city text is set via City).
 	CityID          *uuid.UUID `json:"cityId,omitempty"`
-	Province        *string `json:"province,omitempty"`
-	PostalCode      *string `json:"postalCode,omitempty"`
-	NPWP            *string `json:"npwp,omitempty"`
-	NIK             *string `json:"nik,omitempty"`
-	Segment         *string `json:"segment,omitempty"`
-	Status          *string `json:"status,omitempty"`
-	ContactPerson   *string `json:"contactPerson,omitempty"`
-	ContactPhone    *string `json:"contactPhone,omitempty"`
-	ContactMobile   *string `json:"contactMobile,omitempty"`
-	ContactWhatsapp *string `json:"contactWhatsapp,omitempty"`
+	Province        *string    `json:"province,omitempty"`
+	PostalCode      *string    `json:"postalCode,omitempty"`
+	NPWP            *string    `json:"npwp,omitempty"`
+	NIK             *string    `json:"nik,omitempty"`
+	Segment         *string    `json:"segment,omitempty"`
+	Status          *string    `json:"status,omitempty"`
+	ContactPerson   *string    `json:"contactPerson,omitempty"`
+	ContactPhone    *string    `json:"contactPhone,omitempty"`
+	ContactMobile   *string    `json:"contactMobile,omitempty"`
+	ContactWhatsapp *string    `json:"contactWhatsapp,omitempty"`
 	// ShippingAddresses, when present (even empty), replaces the whole list.
 	ShippingAddresses *[]AddressDTO `json:"shippingAddresses,omitempty"`
 }
@@ -130,7 +133,8 @@ func ToCustomerResponse(c *domain.Customer) *CustomerResponseDTO {
 		id := a.ID
 		addrs = append(addrs, AddressDTO{
 			ID: &id, Label: a.Label, RecipientName: a.RecipientName, Phone: a.Phone,
-			Address: a.Address, City: a.City, Province: a.Province, PostalCode: a.PostalCode, IsDefault: a.IsDefault,
+			ShipToParty: a.ShipToParty, Address: a.Address, City: a.City, Province: a.Province, PostalCode: a.PostalCode,
+			CountryID: a.CountryID, CountryName: a.CountryName, IsDefault: a.IsDefault,
 		})
 	}
 	// Legacy rows predate customerType; the old default segment was a B2B one.

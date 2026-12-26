@@ -20,6 +20,7 @@ var toolNeeds = map[string][]string{
 	"receivable_balances": {"report", "finance"},
 	"payable_balances":    {"report", "finance"},
 	"find_customers":      {"customers"},
+	"find_sales_orders":   {"sales"},
 }
 
 // canUseTool reports whether the caller in ctx may run the tool. It follows the
@@ -70,6 +71,7 @@ var writeNeeds = map[string]writeNeed{
 	"propose_create_customer": {"customers", "create"},
 	"propose_update_customer": {"customers", "edit"},
 	"propose_delete_customer": {"customers", "delete"},
+	"propose_create_invoice":  {"sales", "create"},
 }
 
 func roleCan(ctx context.Context, module, action string) bool {

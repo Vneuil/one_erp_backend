@@ -112,3 +112,18 @@ func TestShippingAddressesGetExactlyOneDefault(t *testing.T) {
 		t.Fatalf("expected the first flagged address to be the single default: %+v", out)
 	}
 }
+
+func TestShippingAddressRequiresCountry(t *testing.T) {
+	uc := &customerUseCase{}
+	if err := uc.prepareShippingAddresses(context.Background(), []AddressDTO{{Address: "Jl. A"}}); err == nil {
+		t.Fatal("address without country must be rejected")
+	}
+	addrs := []AddressDTO{{Address: "Jl. A\nBlok B", ShipToParty: " PT Penerima ", CountryName: "Indonesia"}, {Address: "  "}}
+	if err := uc.prepareShippingAddresses(context.Background(), addrs); err != nil {
+		t.Fatal(err)
+	}
+	got := toAddressEntities(addrs)
+	if len(got) != 1 || got[0].ShipToParty != "PT Penerima" || got[0].CountryName != "Indonesia" || got[0].Address != "Jl. A\nBlok B" {
+		t.Fatalf("unexpected entities: %+v", got)
+	}
+}

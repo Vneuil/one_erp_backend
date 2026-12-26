@@ -297,31 +297,9 @@ func (uc *bankingUseCase) CreateBankAccount(ctx context.Context, dto CreateBankA
 		code = prefix
 	}
 
-	openDate := strings.TrimSpace(dto.OpeningDate)
-	if openDate == "" {
-		openDate = "2026-12-01"
-	}
-	var openFC, openIDR, openRate float64
-	if currency == "IDR" {
-		openRate = 1
-		openFC = round2(firstNonZero(dto.OpeningBalance, dto.OpeningBalanceFC, dto.InitialBalance))
-		openIDR = openFC
-	} else {
-		openFC = round2(firstNonZero(dto.OpeningBalanceFC, dto.OpeningBalance, dto.InitialBalance))
-		openRate = dto.OpeningRate
-		if openFC != 0 && openRate <= 0 && uc.currencyVal != nil {
-			r, err := uc.currencyVal.GetLatestRate(ctx, currency, openDate)
-			if err == nil && r > 0 {
-				openRate = r
-			}
-		}
-		if openFC != 0 && openRate <= 0 {
-			return nil, apperrors.NewBadRequest("Kurs saldo awal wajib diisi untuk rekening " + currency)
-		}
-		if openRate <= 0 {
-			openRate = 1
-		}
-		openIDR = round2(openFC * openRate)
+	openDate, openFC, openIDR, openRate, err := uc.resolveOpeningBalance(ctx, currency, dto)
+	if err != nil {
+		return nil, err
 	}
 
 	isActive := true
@@ -384,6 +362,33 @@ func (uc *bankingUseCase) CreateBankAccount(ctx context.Context, dto CreateBankA
 	}
 
 	return uc.enrichBankAccount(ctx, a)
+}
+
+// resolveOpeningBalance menghitung saldo awal (valas, kurs, dan nilai IDR) dari input form.
+func (uc *bankingUseCase) resolveOpeningBalance(ctx context.Context, currency string, dto CreateBankAccountDTO) (openDate string, openFC, openIDR, openRate float64, err error) {
+	openDate = strings.TrimSpace(dto.OpeningDate)
+	if openDate == "" {
+		openDate = "2026-12-01"
+	}
+	if currency == "IDR" {
+		openFC = round2(firstNonZero(dto.OpeningBalance, dto.OpeningBalanceFC, dto.InitialBalance))
+		return openDate, openFC, openFC, 1, nil
+	}
+	openFC = round2(firstNonZero(dto.OpeningBalanceFC, dto.OpeningBalance, dto.InitialBalance))
+	openRate = dto.OpeningRate
+	if openFC != 0 && openRate <= 0 && uc.currencyVal != nil {
+		r, rateErr := uc.currencyVal.GetLatestRate(ctx, currency, openDate)
+		if rateErr == nil && r > 0 {
+			openRate = r
+		}
+	}
+	if openFC != 0 && openRate <= 0 {
+		return "", 0, 0, 0, apperrors.NewBadRequest("Kurs saldo awal wajib diisi untuk rekening " + currency)
+	}
+	if openRate <= 0 {
+		openRate = 1
+	}
+	return openDate, openFC, round2(openFC * openRate), openRate, nil
 }
 
 func (uc *bankingUseCase) UpdateBankAccount(ctx context.Context, id uuid.UUID, dto CreateBankAccountDTO) (*BankAccountResponseDTO, error) {
@@ -475,6 +480,35 @@ func (uc *bankingUseCase) UpdateBankAccount(ctx context.Context, id uuid.UUID, d
 	} else if dto.Status != "" {
 		a.Status = dto.Status
 		a.IsActive = dto.Status == "active"
+	}
+
+	// Saldo awal hanya bisa diisi selama rekening belum punya transaksi. Jurnal
+	// diposting sebelum menyimpan, supaya periode tertutup membatalkan semuanya.
+	sentOpening := dto.OpeningDate != "" || firstNonZero(dto.OpeningBalance, dto.OpeningBalanceFC, dto.InitialBalance) != 0
+	if !hasTx && sentOpening {
+		currency := a.Currency
+		if currency == "" {
+			currency = "IDR"
+		}
+		openDate, openFC, openIDR, openRate, err := uc.resolveOpeningBalance(ctx, currency, dto)
+		if err != nil {
+			return nil, err
+		}
+		a.OpeningDate, a.OpeningBalanceFC, a.OpeningBalance, a.OpeningRate = openDate, openFC, openIDR, openRate
+		a.CurrentBalance = openIDR
+		if openIDR != 0 && a.LinkedGLAccountID != nil && uc.glProvisioner != nil {
+			infos, err := uc.repo.GetGLAccountsByIDs(ctx, []uuid.UUID{*a.LinkedGLAccountID})
+			if err != nil {
+				return nil, apperrors.NewInternal(err, "Gagal memuat akun GL rekening")
+			}
+			info, ok := infos[*a.LinkedGLAccountID]
+			if !ok {
+				return nil, apperrors.NewBadRequest("Rekening belum terhubung ke akun GL")
+			}
+			if err := uc.glProvisioner.PostOpeningBalance(ctx, info.Code, currency, openFC, openRate, openIDR, openDate, "opening-cashbank:"+a.ID.String(), "Saldo awal rekening "+a.Name); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	if err := uc.repo.UpdateBankAccount(ctx, a); err != nil {

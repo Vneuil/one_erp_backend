@@ -96,9 +96,9 @@ func (uc *productUseCase) categoryCodes(ctx context.Context, category, subCatego
 
 	switch {
 	case subCategory == "" && hasChildren:
-		return "", "", apperrors.NewBadRequest("Kategori 2 wajib dipilih")
+		return "", "", apperrors.NewBadRequest("Sub-kategori wajib dipilih")
 	case subCategory != "" && subCode == "":
-		return "", "", apperrors.NewBadRequest("Kategori 2 bukan sub kategori dari " + category)
+		return "", "", apperrors.NewBadRequest("Sub-kategori tidak termasuk dalam kategori " + category)
 	}
 	return code, subCode, nil
 }
@@ -992,7 +992,7 @@ func requireDensityAccess(ctx context.Context) error {
 // requireClassificationAccess guards the Kategori / Kategori 2 of a product: they
 // define the generated product code, so not everyone may change them.
 func requireClassificationAccess(ctx context.Context) error {
-	return requireProductApprover(ctx, "mengubah Kategori / Kategori 2 produk", "change a product's category or Kategori 2")
+	return requireProductApprover(ctx, "mengubah Kategori / Sub-kategori produk", "change a product's category or sub-category")
 }
 
 func requireProductApprover(ctx context.Context, whatID, whatEN string) error {
