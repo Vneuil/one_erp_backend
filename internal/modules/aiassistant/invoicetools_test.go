@@ -154,3 +154,11 @@ func TestInvoiceToolPermissions(t *testing.T) {
 		t.Error("view-only sales role must not propose invoices")
 	}
 }
+
+func TestMemoryNeverBelowMinimum(t *testing.T) {
+	for in, want := range map[int]int{0: 8, 5: 8, 8: 8, 20: 20, 99: 30} {
+		if got := clampMemory(in); got != want {
+			t.Errorf("clampMemory(%d) = %d, want %d", in, got, want)
+		}
+	}
+}

@@ -69,11 +69,11 @@ func load(db *gorm.DB) (*Settings, error) {
 }
 
 func view(s *Settings) settingsView {
-	v := settingsView{Providers: Providers}
+	v := settingsView{Providers: Providers, MemoryMessages: minHistory}
 	if s == nil {
 		return v
 	}
-	v.Provider, v.Model, v.WriteEnabled, v.DailyTokenBudget, v.MemoryMessages = s.Provider, s.Model, s.WriteEnabled, s.DailyTokenBudget, s.MemoryMessages
+	v.Provider, v.Model, v.WriteEnabled, v.DailyTokenBudget, v.MemoryMessages = s.Provider, s.Model, s.WriteEnabled, s.DailyTokenBudget, clampMemory(s.MemoryMessages)
 	if key, err := crypto.Decrypt(s.APIKey); err == nil && key != "" {
 		v.HasAPIKey = true
 		if len(key) > 4 {
@@ -140,8 +140,8 @@ func (h *Handler) Save(c *fiber.Ctx) error {
 		s.WriteEnabled = *in.WriteEnabled
 	}
 	if in.MemoryMessages != nil {
-		if *in.MemoryMessages < 0 || *in.MemoryMessages > historyLimit {
-			return apperrors.NewBadRequest(fmt.Sprintf("Memori percakapan harus antara 0 dan %d pesan", historyLimit))
+		if *in.MemoryMessages < minHistory || *in.MemoryMessages > historyLimit {
+			return apperrors.NewBadRequest(fmt.Sprintf("Memori percakapan harus antara %d dan %d pesan", minHistory, historyLimit))
 		}
 		s.MemoryMessages = *in.MemoryMessages
 	}

@@ -19,7 +19,10 @@ import (
 )
 
 const (
-	historyLimit   = 30
+	historyLimit = 30
+	// minHistory is the fewest previous messages sent back to the model, so it
+	// does not forget what was settled while clarifying a document.
+	minHistory     = 8
 	maxMessageLen  = 4000
 	maxTitleLength = 60
 )
@@ -209,6 +212,11 @@ func (h *Handler) Chat(c *fiber.Ctx) error {
 // openConversation returns the caller's conversation (creating one when no id is
 // given) and its recent history. A conversation owned by someone else is
 // reported as not found so ids cannot be probed.
+// clampMemory also covers settings saved before the minimum existed.
+func clampMemory(n int) int {
+	return min(max(n, minHistory), historyLimit)
+}
+
 func (h *Handler) openConversation(ctx context.Context, db *gorm.DB, cl Caller, idStr, firstText string, memory int) (*Conversation, []ChatMessage, error) {
 	ctx = audit.WithSkip(ctx)
 	if strings.TrimSpace(idStr) == "" {
@@ -230,12 +238,7 @@ func (h *Handler) openConversation(ctx context.Context, db *gorm.DB, cl Caller, 
 	if err := db.WithContext(ctx).Where("id = ? AND user_id = ?", id, cl.UserID).First(&conv).Error; err != nil {
 		return nil, nil, apperrors.NewNotFound("Percakapan tidak ditemukan")
 	}
-	if memory <= 0 {
-		return &conv, nil, nil
-	}
-	if memory > historyLimit {
-		memory = historyLimit
-	}
+	memory = clampMemory(memory)
 	var rows []Message
 	if err := db.WithContext(ctx).Where("conversation_id = ?", conv.ID).Order("created_at desc").Limit(memory).Find(&rows).Error; err != nil {
 		return nil, nil, err

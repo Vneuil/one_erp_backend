@@ -15,8 +15,8 @@ type Settings struct {
 	// DailyTokenBudget caps the company's total LLM tokens per day (WIB). 0 = no cap.
 	DailyTokenBudget int `gorm:"not null;default:0" json:"dailyTokenBudget"`
 	// MemoryMessages is how many of the latest messages (user + assistant) of the
-	// conversation are sent back to the model as context. 0 = no memory.
-	MemoryMessages int `gorm:"not null;default:5" json:"memoryMessages"`
+	// conversation are sent back to the model as context. At least minHistory.
+	MemoryMessages int `gorm:"not null;default:8" json:"memoryMessages"`
 
 	// Telegram channel: one bot per company (its token is the company's own).
 	TelegramEnabled     bool   `gorm:"not null;default:false" json:"telegramEnabled"`
