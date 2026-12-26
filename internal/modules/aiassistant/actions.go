@@ -33,6 +33,16 @@ func toView(a PendingAction) actionView {
 	return v
 }
 
+// toViews is the shape the confirmation card reads; a raw PendingAction has no
+// preview lines and crashes the web page.
+func toViews(items []*PendingAction) []actionView {
+	views := make([]actionView, 0, len(items))
+	for _, a := range items {
+		views = append(views, toView(*a))
+	}
+	return views
+}
+
 func (h *Handler) ownAction(c *fiber.Ctx, db *gorm.DB) (*PendingAction, error) {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {

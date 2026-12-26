@@ -2,6 +2,7 @@ package aiassistant
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -225,6 +226,19 @@ func TestEveryDeclaredChatToolIsRegistered(t *testing.T) {
 	for name := range writeNeeds {
 		if !registered[name] {
 			t.Errorf("%s is declared in writeNeeds but not registered", name)
+		}
+	}
+}
+
+// The card maps over "lines" as soon as the chat replies, so it must be present.
+func TestChatActionsCarryTheCardFields(t *testing.T) {
+	b, err := json.Marshal(toViews([]*PendingAction{{PreviewJSON: `[{"label":"Total","after":"IDR 1"}]`, ConfirmPhrase: "B2B-0001"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"lines":[{"label":"Total","after":"IDR 1"}]`, `"needsPhrase":true`, `"phraseHint":"B2B-0001"`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("missing %s in %s", want, b)
 		}
 	}
 }

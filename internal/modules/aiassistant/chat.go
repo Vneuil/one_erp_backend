@@ -213,7 +213,7 @@ func (h *Handler) Chat(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	return response.OK(c, "OK", fiber.Map{"reply": res.Reply, "conversationId": res.Conv.ID, "title": res.Conv.Title, "actions": res.Actions})
+	return response.OK(c, "OK", fiber.Map{"reply": res.Reply, "conversationId": res.Conv.ID, "title": res.Conv.Title, "actions": toViews(res.Actions)})
 }
 
 // openConversation returns the caller's conversation (creating one when no id is
