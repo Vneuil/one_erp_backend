@@ -72,6 +72,7 @@ func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUI
 	financeReadModules := map[string]bool{
 		"sales": true, "procurement": true, "customers": true, "suppliers": true,
 		"report": true, "hrm": true, "payroll": true, "assets": true,
+		"payment-terms": true, "tax-rates": true,
 	}
 	hrGeneralModules := map[string]bool{
 		"hrm": true, "lms": true, "recruitment": true, "goals": true,

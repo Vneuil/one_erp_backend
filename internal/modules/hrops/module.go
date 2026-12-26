@@ -16,7 +16,9 @@ type Module struct {
 }
 
 // NewModule is tenant-scoped: its tables live in each company's own database.
-func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager, store storage.Storage) *Module {
+// controlDB is used to resolve RBAC permissions for exempt self-service routes
+// (such as notification reminder scoping).
+func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager, controlDB *gorm.DB, store storage.Storage) *Module {
 	tenantMgr.RegisterSchema(tenantMgr.SchemaMigrator{
 		Name: "hrops",
 		Migrate: func(tenantDB *gorm.DB) error {
@@ -29,7 +31,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 		},
 	})
 
-	handler := http.NewHandler(store)
+	handler := http.NewHandler(store, controlDB)
 	handler.RegisterRoutes(router, jwtSecret, manager)
 	slog.Info("hrops module initialized (tenant-scoped)")
 	return &Module{Handler: handler}
