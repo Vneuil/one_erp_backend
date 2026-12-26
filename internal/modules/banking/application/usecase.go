@@ -57,6 +57,12 @@ type BankingUseCase interface {
 	ListBankAccounts(ctx context.Context, query types.PaginationQuery) ([]BankAccountResponseDTO, types.PaginationMeta, error)
 	ListAccountOptions(ctx context.Context) ([]BankAccountOptionDTO, error)
 
+	// Currency change warning & revision (Option 2: closed-period immutability)
+	GetCurrencyChangeImpact(ctx context.Context, accountID uuid.UUID, targetCurrency string) (*CurrencyChangeImpactDTO, error)
+	ValidateCurrencyRevision(ctx context.Context, accountID uuid.UUID, dto ApplyCurrencyRevisionDTO) (*CurrencyRevisionValidationDTO, error)
+	ApplyCurrencyRevision(ctx context.Context, accountID uuid.UUID, dto ApplyCurrencyRevisionDTO) (*CurrencyRevisionResultDTO, error)
+	ReplaceAccountWithNewCurrency(ctx context.Context, oldAccountID uuid.UUID, dto ReplaceCurrencyAccountDTO) (*ReplaceCurrencyAccountResultDTO, error)
+
 	// Statement lines & Reconciliation
 	ImportStatementLines(ctx context.Context, bankAccountID uuid.UUID, dto ImportStatementLinesDTO) ([]StatementLineResponseDTO, error)
 	ListStatementLines(ctx context.Context, bankAccountID uuid.UUID, query types.PaginationQuery) ([]StatementLineResponseDTO, types.PaginationMeta, error)
@@ -74,6 +80,7 @@ type BankingUseCase interface {
 
 type bankingUseCase struct {
 	repo          domain.BankingRepository
+	revRepo       domain.CurrencyRevisionRepository
 	glProvisioner GLAccountProvisioner
 	currencyVal   CurrencyValidator
 }
@@ -410,7 +417,28 @@ func (uc *bankingUseCase) UpdateBankAccount(ctx context.Context, id uuid.UUID, d
 
 	currencyChanged := false
 	if newCurr := strings.ToUpper(strings.TrimSpace(dto.Currency)); newCurr != "" && newCurr != a.Currency {
-		if hasTx {
+		if uc.revRepo != nil {
+			scan, scanErr := uc.revRepo.ScanImpact(ctx, a, newCurr)
+			if scanErr != nil {
+				return nil, apperrors.NewInternal(scanErr, "Gagal memindai dampak perubahan mata uang")
+			}
+			if scan.ClosedPeriodTxCount > 0 {
+				return nil, apperrors.New(409, "CLOSED_PERIOD_LOCKED",
+					"Mata uang tidak dapat diubah karena terdapat transaksi pada periode Tutup Buku. Nonaktifkan rekening ini dan buat rekening baru.",
+					map[string]any{
+						"totalCount":          scan.TotalCount,
+						"closedPeriodTxCount": scan.ClosedPeriodTxCount,
+						"closedPeriods":       scan.ClosedPeriods,
+					}, nil)
+			}
+			if scan.TotalCount > 0 {
+				return nil, apperrors.New(409, "CURRENCY_IN_USE",
+					"Data rekening ini dipakai di beberapa data lain. Gunakan halaman revisi perubahan mata uang.",
+					map[string]any{
+						"totalCount": scan.TotalCount,
+					}, nil)
+			}
+		} else if hasTx {
 			return nil, apperrors.NewConflict("Mata uang tidak dapat diubah karena rekening sudah memiliki transaksi")
 		}
 		if uc.currencyVal != nil && newCurr != "IDR" {

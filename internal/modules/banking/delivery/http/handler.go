@@ -255,10 +255,14 @@ func (h *Handler) resolve(c *fiber.Ctx) (application.BankingUseCase, error) {
 		return nil, apperrors.NewBadRequest("No active company. Please select or provision a company first.")
 	}
 	repo := infrastructure.NewBankingRepository(tenantDB)
+	revRepo := infrastructure.NewCurrencyRevisionRepository(tenantDB)
 	finRepo := financeInfra.NewFinanceRepository(tenantDB)
 	prov := &glProvisionerAdapter{finRepo: finRepo, poster: financeApp.NewLedgerPoster(finRepo)}
 	cv := &currencyValidatorAdapter{db: tenantDB}
-	return application.NewBankingUseCase(repo, application.WithGLProvisioner(prov), application.WithCurrencyValidator(cv)), nil
+	return application.NewBankingUseCase(repo,
+		application.WithCurrencyRevisionRepo(revRepo),
+		application.WithGLProvisioner(prov),
+		application.WithCurrencyValidator(cv)), nil
 }
 
 func (h *Handler) ctx(c *fiber.Ctx) context.Context {
@@ -559,4 +563,86 @@ func (h *Handler) ManualMatch(c *fiber.Ctx) error {
 		return err
 	}
 	return response.OK(c, "Statement line matched successfully", line)
+}
+
+// Currency change impact, revision & Option 2 replacement
+
+func (h *Handler) GetCurrencyChangeImpact(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	targetCurrency := c.Query("targetCurrency")
+	if targetCurrency == "" {
+		targetCurrency = c.Query("to")
+	}
+	impact, err := uc.GetCurrencyChangeImpact(h.ctx(c), id, targetCurrency)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Dampak perubahan mata uang berhasil dimuat", impact)
+}
+
+func (h *Handler) ValidateCurrencyRevision(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.ApplyCurrencyRevisionDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	res, err := uc.ValidateCurrencyRevision(h.ctx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Validasi revisi mata uang selesai", res)
+}
+
+func (h *Handler) ApplyCurrencyRevision(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.ApplyCurrencyRevisionDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	res, err := uc.ApplyCurrencyRevision(h.ctx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Seluruh revisi berhasil diterapkan dan mata uang rekening diperbarui", res)
+}
+
+func (h *Handler) ReplaceAccountWithNewCurrency(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto application.ReplaceCurrencyAccountDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	res, err := uc.ReplaceAccountWithNewCurrency(h.ctx(c), id, dto)
+	if err != nil {
+		return err
+	}
+	return response.Created(c, "Rekening lama dinonaktifkan dan rekening baru berhasil dibuat", res)
 }
