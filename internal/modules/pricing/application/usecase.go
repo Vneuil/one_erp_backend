@@ -69,9 +69,11 @@ var defaultPaymentTerms = []CreatePaymentTermDTO{
 
 // defaultTaxRates are seeded when a tenant has none, so the Tarif Pajak
 // dropdown on PO/Invoice is never empty. PPN is 12% (client request); "Non-PPN"
-// covers export and exempt transactions.
+// covers export and exempt transactions. "PPN 11%" is what Pesanan Pembelian
+// preselects (client request).
 var defaultTaxRates = []CreateTaxRateDTO{
 	{Name: "PPN 12%", Rate: 12, IsDefault: true},
+	{Name: "PPN 11%", Rate: 11},
 	{Name: "Non-PPN (0%)", Rate: 0},
 }
 
@@ -294,6 +296,13 @@ func (uc *pricingUseCase) ListTaxRates(ctx context.Context) ([]TaxRateResponseDT
 			}
 		}
 		if _, err := uc.CreateTaxRate(ctx, CreateTaxRateDTO{Name: "PPN 12%", Rate: 12, IsDefault: makeDefault}); err == nil {
+			if refreshed, err := uc.repo.ListTaxRates(ctx); err == nil {
+				items = refreshed
+			}
+		}
+	}
+	if len(items) > 0 && !hasTaxRate(items, 11) {
+		if _, err := uc.CreateTaxRate(ctx, CreateTaxRateDTO{Name: "PPN 11%", Rate: 11}); err == nil {
 			if refreshed, err := uc.repo.ListTaxRates(ctx); err == nil {
 				items = refreshed
 			}

@@ -56,6 +56,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	trade.Get("/", h.ListTradeInvoices)
 	trade.Get("/:id", h.GetTradeInvoice)
 	trade.Put("/:id", h.UpdateTradeInvoice)
+	trade.Delete("/:id", h.DeleteTradeInvoice)
 	trade.Post("/:id/issue", h.IssueTradeInvoice)
 	trade.Post("/:id/cancel", h.CancelTradeInvoice)
 	trade.Post("/:id/create-order", h.CreateOrderFromTradeInvoice)

@@ -29,6 +29,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	orders.Get("/last-price", h.GetLastPOPrice)
 	orders.Get("/:id", h.GetPurchaseOrderByID)
 	orders.Put("/:id", h.UpdatePurchaseOrder)
+	orders.Delete("/:id", h.DeletePurchaseOrder)
 	orders.Put("/:id/supplier-ref", h.SetPurchaseOrderSupplierRef)
 	orders.Post("/:id/submit", h.SubmitPurchaseOrder)
 	orders.Post("/:id/approve", h.ApprovePurchaseOrder)

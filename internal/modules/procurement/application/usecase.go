@@ -58,6 +58,7 @@ type ProcurementUseCase interface {
 	SubmitPurchaseOrder(ctx context.Context, id uuid.UUID) (*PurchaseOrderResponseDTO, error)
 	ApprovePurchaseOrder(ctx context.Context, id uuid.UUID, dto ApprovalActionDTO) (*PurchaseOrderResponseDTO, error)
 	RejectPurchaseOrder(ctx context.Context, id uuid.UUID, dto ApprovalActionDTO) (*PurchaseOrderResponseDTO, error)
+	DeletePurchaseOrder(ctx context.Context, id uuid.UUID) error
 	CancelPurchaseOrder(ctx context.Context, id uuid.UUID) (*PurchaseOrderResponseDTO, error)
 	GetLastPOPrice(ctx context.Context, supplierID, productID uuid.UUID) (float64, error)
 	ListSupplierUnitSizes(ctx context.Context, supplierID uuid.UUID) ([]domain.SupplierUnitSize, error)
@@ -1336,6 +1337,31 @@ func (uc *procurementUseCase) GetLastPOPrice(ctx context.Context, supplierID, pr
 		return 0, nil
 	}
 	return uc.repo.GetLastPOPrice(ctx, supplierID, productID)
+}
+
+// DeletePurchaseOrder removes a PO that never took effect (draft or rejected).
+func (uc *procurementUseCase) DeletePurchaseOrder(ctx context.Context, id uuid.UUID) error {
+	po, err := uc.repo.GetPurchaseOrderByID(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Gagal mengambil data Pesanan Pembelian")
+	}
+	if po == nil {
+		return apperrors.NewNotFound("Pesanan Pembelian tidak ditemukan")
+	}
+	if po.Status != "draft" && po.Status != "rejected" {
+		return apperrors.NewConflict("Pesanan Pembelian hanya dapat dihapus saat berstatus Draft atau Ditolak")
+	}
+	used, err := uc.repo.PurchaseOrderInUse(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Gagal memeriksa dokumen terkait")
+	}
+	if used {
+		return apperrors.NewConflict("Pesanan Pembelian sudah dipakai di penerimaan, tagihan, atau uang muka")
+	}
+	if err := uc.repo.DeletePurchaseOrder(ctx, po); err != nil {
+		return apperrors.NewInternal(err, "Gagal menghapus Pesanan Pembelian")
+	}
+	return nil
 }
 
 func (uc *procurementUseCase) CancelPurchaseOrder(ctx context.Context, id uuid.UUID) (*PurchaseOrderResponseDTO, error) {

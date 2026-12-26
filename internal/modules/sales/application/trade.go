@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -259,6 +260,8 @@ type TradeInvoiceUseCase interface {
 	List(ctx context.Context, kind string, q types.PaginationQuery) ([]domain.TradeInvoice, types.PaginationMeta, error)
 	Issue(ctx context.Context, id uuid.UUID) (*domain.TradeInvoice, error)
 	Cancel(ctx context.Context, id uuid.UUID) (*domain.TradeInvoice, error)
+	// Delete removes a draft that was never issued.
+	Delete(ctx context.Context, id uuid.UUID) error
 	// LinkOrder records the Sales Order that was created from this PI.
 	LinkOrder(ctx context.Context, id, orderID uuid.UUID) (*domain.TradeInvoice, error)
 }
@@ -940,6 +943,45 @@ func (uc *tradeInvoiceUseCase) Cancel(ctx context.Context, id uuid.UUID) (*domai
 		return nil, apperrors.NewInternal(err, "Failed to cancel invoice")
 	}
 	return t, nil
+}
+
+func (uc *tradeInvoiceUseCase) Delete(ctx context.Context, id uuid.UUID) error {
+	t, err := uc.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if t.Status != domain.TradeStatusDraft {
+		return apperrors.NewConflict("Hanya dokumen berstatus draft yang dapat dihapus")
+	}
+	if err := uc.repo.Delete(ctx, id); err != nil {
+		if errors.Is(err, domain.ErrTradeInvoiceInUse) {
+			return apperrors.NewConflict("Dokumen sudah dipakai Packing List; hapus Packing List-nya dulu")
+		}
+		return apperrors.NewInternal(err, "Gagal menghapus dokumen")
+	}
+
+	// Release the incoming PO this draft had claimed so it can get a new PI.
+	if t.CustomerPOID != nil || t.CustomerPONumber != "" {
+		var po *domain.CustomerPO
+		if t.CustomerPOID != nil {
+			po, _ = uc.sales.GetCustomerPOByID(ctx, *t.CustomerPOID)
+		} else if pos, _, err := uc.sales.ListCustomerPOs(ctx, types.PaginationQuery{Search: t.CustomerPONumber, Page: 1, PerPage: 10}); err == nil {
+			for i := range pos {
+				if pos[i].TradeInvoiceID != nil && *pos[i].TradeInvoiceID == id {
+					po = &pos[i]
+					break
+				}
+			}
+		}
+		if po != nil && po.TradeInvoiceID != nil && *po.TradeInvoiceID == id {
+			po.TradeInvoiceID, po.TradeInvoiceNumber = nil, ""
+			if po.Status == "Agreed" {
+				po.Status = customerPOStatusPending
+			}
+			_ = uc.sales.UpdateCustomerPO(ctx, po)
+		}
+	}
+	return nil
 }
 
 func (uc *tradeInvoiceUseCase) LinkOrder(ctx context.Context, id, orderID uuid.UUID) (*domain.TradeInvoice, error) {

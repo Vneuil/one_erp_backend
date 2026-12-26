@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"errors"
 	"context"
 	"time"
 
@@ -106,6 +107,9 @@ type TradeInvoice struct {
 	Lines         []TradeInvoiceLine `gorm:"foreignKey:TradeInvoiceID" json:"lines,omitempty"`
 }
 
+// ErrTradeInvoiceInUse means another document still points at the invoice.
+var ErrTradeInvoiceInUse = errors.New("trade invoice is referenced by another document")
+
 func (TradeInvoice) TableName() string { return "sales_trade_invoices" }
 
 type TradeInvoiceLine struct {
@@ -132,4 +136,5 @@ type TradeInvoiceRepository interface {
 	ReplaceLines(ctx context.Context, tradeInvoiceID uuid.UUID, lines []TradeInvoiceLine) error
 	List(ctx context.Context, kind string, query types.PaginationQuery) ([]TradeInvoice, int64, error)
 	CountByKind(ctx context.Context, kind string) (int64, error)
+	Delete(ctx context.Context, id uuid.UUID) error
 }

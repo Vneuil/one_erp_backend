@@ -39,6 +39,22 @@ func (r *tradeInvoiceRepository) Update(ctx context.Context, t *domain.TradeInvo
 	return r.db.WithContext(ctx).Omit("Lines").Save(t).Error
 }
 
+func (r *tradeInvoiceRepository) Delete(ctx context.Context, id uuid.UUID) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var packingLists int64
+		if err := tx.Model(&domain.PackingList{}).Where("trade_invoice_id = ?", id).Count(&packingLists).Error; err != nil {
+			return err
+		}
+		if packingLists > 0 {
+			return domain.ErrTradeInvoiceInUse
+		}
+		if err := tx.Where("trade_invoice_id = ?", id).Delete(&domain.TradeInvoiceLine{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&domain.TradeInvoice{}, id).Error
+	})
+}
+
 func (r *tradeInvoiceRepository) ReplaceLines(ctx context.Context, tradeInvoiceID uuid.UUID, lines []domain.TradeInvoiceLine) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("trade_invoice_id = ?", tradeInvoiceID).Delete(&domain.TradeInvoiceLine{}).Error; err != nil {

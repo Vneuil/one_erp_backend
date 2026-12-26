@@ -439,6 +439,10 @@ type ProcurementRepository interface {
 	GetPurchaseOrderByID(ctx context.Context, id uuid.UUID) (*PurchaseOrder, error)
 	ListPurchaseOrders(ctx context.Context, query types.PaginationQuery) ([]PurchaseOrder, int64, error)
 	UpdatePurchaseOrder(ctx context.Context, po *PurchaseOrder) error
+	// PurchaseOrderInUse reports whether a receipt, invoice or down payment points at the PO.
+	PurchaseOrderInUse(ctx context.Context, id uuid.UUID) (bool, error)
+	// DeletePurchaseOrder removes the PO; a PR it had converted becomes approved again.
+	DeletePurchaseOrder(ctx context.Context, po *PurchaseOrder) error
 	CountPurchaseOrders(ctx context.Context) (int64, error)
 	GetLastPOPrice(ctx context.Context, supplierID, productID uuid.UUID) (float64, error)
 

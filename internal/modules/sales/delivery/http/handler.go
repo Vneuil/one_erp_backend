@@ -971,6 +971,12 @@ func (h *Handler) CancelTradeInvoice(c *fiber.Ctx) error {
 	}, "Invoice cancelled successfully")
 }
 
+func (h *Handler) DeleteTradeInvoice(c *fiber.Ctx) error {
+	return h.tradeAction(c, func(uc application.TradeInvoiceUseCase, ctx context.Context, id uuid.UUID) (any, error) {
+		return nil, uc.Delete(ctx, id)
+	}, "Dokumen berhasil dihapus")
+}
+
 // CreateOrderFromTradeInvoice turns an issued PI into a Sales Order (PO Masuk -> PI ->
 // Sales Order). With dpPaid=false the order is created while the DP is still awaited
 // ("DP menyusul"), so PR/PO and production can start; the DP is ticked on the order later.

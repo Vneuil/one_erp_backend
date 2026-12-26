@@ -103,6 +103,7 @@ func (s *stubTradeRepo) Create(context.Context, *domain.TradeInvoice) error { re
 func (s *stubTradeRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.TradeInvoice, error) {
 	return s.items[id], nil
 }
+func (s *stubTradeRepo) Delete(context.Context, uuid.UUID) error            { return nil }
 func (s *stubTradeRepo) Update(context.Context, *domain.TradeInvoice) error { return nil }
 func (s *stubTradeRepo) ReplaceLines(context.Context, uuid.UUID, []domain.TradeInvoiceLine) error {
 	return nil

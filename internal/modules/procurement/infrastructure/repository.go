@@ -130,6 +130,43 @@ func (r *procurementRepository) ListPurchaseOrders(ctx context.Context, query ty
 	return items, total, err
 }
 
+func (r *procurementRepository) PurchaseOrderInUse(ctx context.Context, id uuid.UUID) (bool, error) {
+	for _, model := range []any{&domain.GoodsReceipt{}, &domain.PurchaseInvoice{}, &domain.PurchaseDownPayment{}} {
+		var n int64
+		if err := r.db.WithContext(ctx).Model(model).Where("purchase_order_id = ?", id).Count(&n).Error; err != nil {
+			return false, err
+		}
+		if n > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *procurementRepository) DeletePurchaseOrder(ctx context.Context, po *domain.PurchaseOrder) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("purchase_order_id = ?", po.ID).Delete(&domain.PurchaseOrderLine{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Delete(&domain.PurchaseOrder{}, po.ID).Error; err != nil {
+			return err
+		}
+		if po.PurchaseRequestID == nil {
+			return nil
+		}
+		var others int64
+		if err := tx.Model(&domain.PurchaseOrder{}).Where("purchase_request_id = ?", *po.PurchaseRequestID).Count(&others).Error; err != nil {
+			return err
+		}
+		if others > 0 {
+			return nil
+		}
+		return tx.Model(&domain.PurchaseRequest{}).
+			Where("id = ? AND status = ?", *po.PurchaseRequestID, "converted").
+			Update("status", "approved").Error
+	})
+}
+
 func (r *procurementRepository) UpdatePurchaseOrder(ctx context.Context, po *domain.PurchaseOrder) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if len(po.Lines) > 0 {
