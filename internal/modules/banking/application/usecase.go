@@ -23,6 +23,7 @@ type ProvisionGLInput struct {
 // opening balance journals without importing finance directly into banking/domain.
 type GLAccountProvisioner interface {
 	ProvisionCashBankGLAccount(ctx context.Context, req ProvisionGLInput) (accountID uuid.UUID, accountCode string, accountName string, err error)
+	SetCashBankGLCurrency(ctx context.Context, accountID uuid.UUID, currency string) error
 	PostOpeningBalance(ctx context.Context, glAccountCode, currency string, openingFC, openingRate, openingIDR float64, date, sourceDoc, memo string) error
 }
 
@@ -402,11 +403,22 @@ func (uc *bankingUseCase) UpdateBankAccount(ctx context.Context, id uuid.UUID, d
 		}
 	}
 
+	currencyChanged := false
 	if newCurr := strings.ToUpper(strings.TrimSpace(dto.Currency)); newCurr != "" && newCurr != a.Currency {
 		if hasTx {
 			return nil, apperrors.NewConflict("Mata uang tidak dapat diubah karena rekening sudah memiliki transaksi")
 		}
+		if uc.currencyVal != nil && newCurr != "IDR" {
+			ok, err := uc.currencyVal.IsCurrencyActive(ctx, newCurr)
+			if err != nil {
+				return nil, apperrors.NewInternal(err, "Gagal memvalidasi mata uang")
+			}
+			if !ok {
+				return nil, apperrors.NewBadRequest("Mata uang " + newCurr + " belum diaktifkan di modul Mata Uang")
+			}
+		}
 		a.Currency = newCurr
+		currencyChanged = true
 	}
 	if newTyp := strings.ToLower(strings.TrimSpace(dto.Type)); newTyp != "" && newTyp != a.Type {
 		if hasTx {
@@ -426,6 +438,9 @@ func (uc *bankingUseCase) UpdateBankAccount(ctx context.Context, id uuid.UUID, d
 		a.BankName = bank.Name
 	} else if strings.TrimSpace(dto.BankName) != "" {
 		a.BankName = strings.TrimSpace(dto.BankName)
+	}
+	if a.Type == "cash" {
+		a.BankID = nil
 	}
 	if strings.TrimSpace(dto.Name) != "" {
 		a.Name = strings.TrimSpace(dto.Name)
@@ -464,6 +479,12 @@ func (uc *bankingUseCase) UpdateBankAccount(ctx context.Context, id uuid.UUID, d
 
 	if err := uc.repo.UpdateBankAccount(ctx, a); err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal memperbarui rekening")
+	}
+	// Akun GL turunan harus ikut mata uang rekening.
+	if currencyChanged && a.LinkedGLAccountID != nil && uc.glProvisioner != nil {
+		if err := uc.glProvisioner.SetCashBankGLCurrency(ctx, *a.LinkedGLAccountID, a.Currency); err != nil {
+			return nil, apperrors.NewInternal(err, "Rekening tersimpan tetapi gagal memperbarui mata uang akun GL")
+		}
 	}
 	return uc.enrichBankAccount(ctx, a)
 }

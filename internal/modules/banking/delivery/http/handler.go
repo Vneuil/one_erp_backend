@@ -121,6 +121,15 @@ func (a *glProvisionerAdapter) ProvisionCashBankGLAccount(ctx context.Context, r
 	return acc.ID, acc.Code, acc.Name, nil
 }
 
+func (a *glProvisionerAdapter) SetCashBankGLCurrency(ctx context.Context, accountID uuid.UUID, currency string) error {
+	acc, err := a.finRepo.GetAccountByID(ctx, accountID)
+	if err != nil || acc == nil {
+		return err
+	}
+	acc.Currency = currency
+	return a.finRepo.UpdateAccount(ctx, acc)
+}
+
 func (a *glProvisionerAdapter) PostOpeningBalance(ctx context.Context, glAccountCode, currency string, openingFC, openingRate, openingIDR float64, date, sourceDoc, memo string) error {
 	if openingIDR == 0 {
 		return nil

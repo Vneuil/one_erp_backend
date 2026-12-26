@@ -297,6 +297,10 @@ func (f *fakeGLProvisioner) ProvisionCashBankGLAccount(_ context.Context, req Pr
 	return id, code, req.Name, nil
 }
 
+func (f *fakeGLProvisioner) SetCashBankGLCurrency(context.Context, uuid.UUID, string) error {
+	return nil
+}
+
 func (f *fakeGLProvisioner) PostOpeningBalance(_ context.Context, glAccountCode, currency string, openingFC, openingRate, openingIDR float64, date, sourceDoc, memo string) error {
 	var glID uuid.UUID
 	for id, info := range f.repo.glInfos {
@@ -451,5 +455,34 @@ func TestMasterBankAndThreeAccountTypesWithSummaries(t *testing.T) {
 	}
 	if ov.TotalClosingIDR != 29_100_000 || len(ov.ByAccount) != 3 {
 		t.Fatalf("unexpected overview summary: %+v", ov)
+	}
+}
+
+func TestUpdateTypeAndCurrencyOnlyWithoutTransactions(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemBankingRepo()
+	uc := NewBankingUseCase(repo, WithGLProvisioner(&fakeGLProvisioner{repo: repo}), WithCurrencyValidator(fakeCurrVal{}))
+
+	empty, err := uc.CreateBankAccount(ctx, CreateBankAccountDTO{Type: "cash", Name: "Kas Kosong", VoucherPrefix: "KSG"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := uc.UpdateBankAccount(ctx, empty.ID, CreateBankAccountDTO{Currency: "CNY"}); err == nil {
+		t.Fatal("expected inactive currency to be rejected")
+	}
+	got, err := uc.UpdateBankAccount(ctx, empty.ID, CreateBankAccountDTO{Type: "bank", BankName: "BCA", Currency: "USD"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Type != "bank" || got.Currency != "USD" {
+		t.Fatalf("expected bank/USD, got %s/%s", got.Type, got.Currency)
+	}
+
+	used, err := uc.CreateBankAccount(ctx, CreateBankAccountDTO{Type: "cash", Name: "Kas Isi", VoucherPrefix: "ISI", OpeningBalance: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := uc.UpdateBankAccount(ctx, used.ID, CreateBankAccountDTO{Currency: "USD"}); err == nil {
+		t.Fatal("expected currency change to be rejected once the account has transactions")
 	}
 }
