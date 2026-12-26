@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type contextKey struct{}
@@ -38,7 +39,9 @@ func FromContext(ctx context.Context) *uuid.UUID {
 // `tenant_id` column (every business entity does, via TenantID *uuid.UUID).
 func Scope(ctx context.Context, db *gorm.DB) *gorm.DB {
 	if tid := FromContext(ctx); tid != nil {
-		return db.Where("tenant_id = ?", *tid)
+		// Qualified with the query's main table (or its alias), so joining
+		// another table that also has tenant_id is not ambiguous.
+		return db.Where(clause.Eq{Column: clause.Column{Table: clause.CurrentTable, Name: "tenant_id"}, Value: *tid})
 	}
 	return db
 }
