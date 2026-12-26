@@ -59,7 +59,9 @@ const writePrompt = "\n\nAKSI TULIS: Anda boleh MENGUSULKAN pembuatan/perubahan/
 	"Cari pelanggan dengan find_customers dan produk dengan find_products. Cocokkan satuan produk dengan yang disebut pengguna; bila berbeda, tanyakan. " +
 	"Harga boleh dikosongkan bila pengguna ingin memakai harga terakhir pelanggan. Gudang, termin, tanggal kirim, alamat, dan nomor PO tidak perlu ditanyakan kecuali diminta tool atau disebut pengguna. " +
 	"Setelah jelas, ringkas singkat, minta persetujuan, lalu panggil propose_create_sales_order. " +
-	"Diskon, biaya tambahan, uang muka, lampiran, dan pesanan ekspor tidak bisa lewat asisten; arahkan ke menu Penjualan. " +
+	"Pelanggan ekspor (saleType export atau mata uang bukan IDR): jangan tanyakan PPN (tanpa PPN), harga memakai mata uang pelanggan dan harus disebut pengguna. " +
+	"Bila pelanggan berstatus nonaktif, langsung beri tahu sebelum menanyakan hal lain. " +
+	"Diskon, biaya tambahan, uang muka, dan lampiran tidak bisa lewat asisten; arahkan ke menu Penjualan. " +
 	"Sales Order yang dibuat berstatus draft."
 
 // maxToolCallsPerTurn bounds how many tool calls one user message may trigger

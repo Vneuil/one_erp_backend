@@ -12,9 +12,10 @@ import (
 	"github.com/google/uuid"
 )
 
-// The assistant prepares a DRAFT local (IDR) Sales Order, computing the totals
-// the same way the Sales Order form does. Submitting and approving it, discounts,
-// extra costs, down payments, attachments and export orders stay in the form.
+// The assistant prepares a DRAFT Sales Order, computing the totals the same way
+// the Sales Order form does (export orders carry no PPN and use the customer's
+// currency). Submitting and approving it, discounts, extra costs, down payments
+// and attachments stay in the form.
 
 const maxOrderLines = 20
 
@@ -25,15 +26,16 @@ func init() {
 			InputSchema: schema(map[string]any{"query": str("Nama atau SKU"), "limit": map[string]any{"type": "integer", "description": "Maks 20 (default 10)"}}),
 			Annotations: readOnly, exec: findProducts},
 		tool{Name: "propose_create_sales_order", write: true,
-			Description: "Usulkan pembuatan DRAFT Sales Order lokal (Rupiah). TIDAK langsung membuat data: pengguna harus menekan Konfirmasi pada kartu. " +
-				"Cari pelanggan dengan find_customers dan produk dengan find_products dulu.",
+			Description: "Usulkan pembuatan DRAFT Sales Order, lokal maupun ekspor. TIDAK langsung membuat data: pengguna harus menekan Konfirmasi pada kartu. " +
+				"Cari pelanggan dengan find_customers dan produk dengan find_products dulu. " +
+				"Pelanggan ekspor (saleType export atau mata uang bukan IDR): applyVat=false dan harga dalam mata uang pelanggan.",
 			InputSchema: map[string]any{"type": "object", "required": []string{"customerId", "lines", "applyVat"}, "properties": map[string]any{
 				"customerId": str("UUID pelanggan dari find_customers"),
 				"lines": map[string]any{"type": "array", "description": "Barang yang dipesan", "items": map[string]any{
 					"type": "object", "required": []string{"productId", "quantity"}, "properties": map[string]any{
 						"productId": str("UUID produk dari find_products"),
 						"quantity":  map[string]any{"type": "integer", "description": "Jumlah dalam satuan produk"},
-						"unitPrice": map[string]any{"type": "number", "description": "Harga per satuan sebelum PPN. Kosongkan untuk memakai harga terakhir pelanggan ini"},
+						"unitPrice": map[string]any{"type": "number", "description": "Harga per satuan sebelum PPN, dalam mata uang pelanggan. Kosongkan untuk memakai harga terakhir (tidak bisa untuk mata uang selain IDR)"},
 					}}},
 				"applyVat":         map[string]any{"type": "boolean", "description": "true bila ditambah PPN; tanyakan ke pengguna"},
 				"warehouseName":    str("Gudang pemenuhan (boleh kosong bila hanya ada satu)"),
@@ -75,6 +77,29 @@ func findProducts(ctx context.Context, env *toolEnv, args map[string]any) (any, 
 	var out []productView
 	err := getAPI(ctx, env, fmt.Sprintf("/products?search=%s&perPage=%d", url.QueryEscape(q), limit), "pencarian produk", &out)
 	return out, err
+}
+
+// latestRate is the rate the order will be converted with when it is created.
+func latestRate(ctx context.Context, env *toolEnv, currency string) (float64, string, error) {
+	var rates []struct {
+		RateDate   string  `json:"rateDate"`
+		RateToBase float64 `json:"rateToBase"`
+	}
+	if err := getAPI(ctx, env, "/exchange-rates?currencyCode="+url.QueryEscape(currency), "pembacaan kurs", &rates); err != nil {
+		return 0, "", err
+	}
+	today := time.Now().Format("2006-01-02")
+	var rate float64
+	var date string
+	for _, r := range rates {
+		if r.RateDate <= today && r.RateDate > date {
+			rate, date = r.RateToBase, r.RateDate
+		}
+	}
+	if date == "" {
+		return 0, "", fmt.Errorf("kurs %s belum diisi di master mata uang; minta pengguna mengisinya dulu", currency)
+	}
+	return rate, date, nil
 }
 
 // maySetPrices mirrors what POST /sales/orders will allow: the API stores zero
@@ -140,12 +165,25 @@ func buildOrderPlan(ctx context.Context, env *toolEnv, args map[string]any) (pla
 		ID           string `json:"id"`
 		Name         string `json:"name"`
 		CurrencyCode string `json:"currencyCode"`
+		SaleType     string `json:"saleType"`
+		Status       string `json:"status"`
 	}
 	if err := getAPI(ctx, env, "/customers/"+custID, "pembacaan pelanggan", &cust); err != nil {
 		return none, err
 	}
-	if c := strings.ToUpper(strings.TrimSpace(cust.CurrencyCode)); c != "" && c != "IDR" {
-		return none, fmt.Errorf("pelanggan ini bertransaksi dalam %s (ekspor); Sales Order-nya harus dibuat dari menu Penjualan", c)
+	if strings.EqualFold(cust.Status, "Inactive") {
+		return none, fmt.Errorf("pelanggan %s berstatus nonaktif sehingga tidak bisa dipakai untuk pesanan baru; aktifkan dulu di data pelanggan", cust.Name)
+	}
+	currency := strings.ToUpper(strings.TrimSpace(cust.CurrencyCode))
+	if currency == "" {
+		currency = "IDR"
+	}
+	saleType := "local"
+	if currency != "IDR" || strings.EqualFold(cust.SaleType, "export") {
+		saleType = "export"
+	}
+	if saleType == "export" && applyVAT {
+		return none, fmt.Errorf("pelanggan %s adalah ekspor sehingga tanpa PPN; beri tahu pengguna lalu ulangi dengan applyVat=false (PPN pada ekspor hanya bisa diatur dari menu Penjualan)", cust.Name)
 	}
 
 	items, _ := args["lines"].([]any)
@@ -179,6 +217,10 @@ func buildOrderPlan(ctx context.Context, env *toolEnv, args map[string]any) (pla
 			return none, fmt.Errorf("harga %s tidak boleh negatif", p.Name)
 		}
 		if price == 0 {
+			// The last price carries no currency, so it is only reused for rupiah.
+			if currency != "IDR" {
+				return none, fmt.Errorf("tanyakan harga %s dalam %s ke pengguna", p.Name, currency)
+			}
 			var last struct {
 				UnitPrice float64 `json:"unitPrice"`
 			}
@@ -207,10 +249,22 @@ func buildOrderPlan(ctx context.Context, env *toolEnv, args map[string]any) (pla
 		return none, err
 	}
 
-	body := map[string]any{"customerId": cust.ID, "customerName": cust.Name, "channel": "Direct B2B", "currency": "IDR",
-		"saleType": "local", "status": "draft", "warehouseId": wh.ID, "lines": lines, "vatExempt": !applyVAT}
+	rateLine := ""
+	if currency != "IDR" {
+		rate, date, err := latestRate(ctx, env, currency)
+		if err != nil {
+			return none, err
+		}
+		rateLine = fmt.Sprintf("1 %s = IDR %s (%s)", currency, money(rate), date)
+	}
+
+	body := map[string]any{"customerId": cust.ID, "customerName": cust.Name, "channel": "Direct B2B", "currency": currency,
+		"saleType": saleType, "status": "draft", "warehouseId": wh.ID, "lines": lines, "vatExempt": !applyVAT}
 	var ppn float64
 	ppnText := "Tidak dikenakan"
+	if saleType == "export" {
+		ppnText = "Tidak dikenakan (ekspor)"
+	}
 	if applyVAT {
 		var rates []taxRateView
 		if err := getAPI(ctx, env, "/tax-rates", "pembacaan tarif PPN", &rates); err != nil {
@@ -240,9 +294,9 @@ func buildOrderPlan(ctx context.Context, env *toolEnv, args map[string]any) (pla
 		body["paymentTermId"], body["paymentTerm"], term = t.ID, t.Name, t.Name
 	}
 	preview = append(preview,
-		previewLine{Label: "Subtotal", After: "IDR " + money(subtotal)},
+		previewLine{Label: "Subtotal", After: currency + " " + money(subtotal)},
 		previewLine{Label: "PPN", After: ppnText},
-		previewLine{Label: "Total", After: "IDR " + money(total)},
+		previewLine{Label: "Total", After: currency + " " + money(total)},
 		previewLine{Label: "Gudang", After: wh.Name},
 		previewLine{Label: "Termin", After: term})
 
@@ -264,11 +318,14 @@ func buildOrderPlan(ctx context.Context, env *toolEnv, args map[string]any) (pla
 		body[f.key] = v
 		preview = append(preview, previewLine{Label: f.label, After: v})
 	}
+	if rateLine != "" {
+		preview = append(preview, previewLine{Label: "Kurs", After: rateLine})
+	}
 	preview = append(preview, previewLine{Label: "Status", After: "Draft (belum diajukan/disetujui)"})
 
 	return plan{
 		Module: "sales", Action: "create", Risk: "normal",
-		Summary: fmt.Sprintf("Buat draft Sales Order untuk %s, total IDR %s", cust.Name, money(total)),
+		Summary: fmt.Sprintf("Buat draft Sales Order untuk %s, total %s %s", cust.Name, currency, money(total)),
 		Lines:   preview, Method: "POST", Path: "/sales/orders", Body: body,
 		EntityTable: "sales_orders", EntityLabel: cust.Name,
 	}, nil
