@@ -23,7 +23,7 @@ type ProvisionGLInput struct {
 // opening balance journals without importing finance directly into banking/domain.
 type GLAccountProvisioner interface {
 	ProvisionCashBankGLAccount(ctx context.Context, req ProvisionGLInput) (accountID uuid.UUID, accountCode string, accountName string, err error)
-	SetCashBankGLCurrency(ctx context.Context, accountID uuid.UUID, currency string) error
+	SyncCashBankGL(ctx context.Context, accountID uuid.UUID, name, currency string) error
 	PostOpeningBalance(ctx context.Context, glAccountCode, currency string, openingFC, openingRate, openingIDR float64, date, sourceDoc, memo string) error
 }
 
@@ -408,11 +408,7 @@ func (uc *bankingUseCase) UpdateBankAccount(ctx context.Context, id uuid.UUID, d
 		}
 	}
 
-	currencyChanged := false
 	if newCurr := strings.ToUpper(strings.TrimSpace(dto.Currency)); newCurr != "" && newCurr != a.Currency {
-		if hasTx {
-			return nil, apperrors.NewConflict("Mata uang tidak dapat diubah karena rekening sudah memiliki transaksi")
-		}
 		if uc.currencyVal != nil && newCurr != "IDR" {
 			ok, err := uc.currencyVal.IsCurrencyActive(ctx, newCurr)
 			if err != nil {
@@ -423,12 +419,8 @@ func (uc *bankingUseCase) UpdateBankAccount(ctx context.Context, id uuid.UUID, d
 			}
 		}
 		a.Currency = newCurr
-		currencyChanged = true
 	}
 	if newTyp := strings.ToLower(strings.TrimSpace(dto.Type)); newTyp != "" && newTyp != a.Type {
-		if hasTx {
-			return nil, apperrors.NewConflict("Tipe rekening tidak dapat diubah karena rekening sudah memiliki transaksi")
-		}
 		if newTyp != "cash" && newTyp != "bank" && newTyp != "credit_card" {
 			return nil, apperrors.NewBadRequest("Tipe rekening tidak valid")
 		}
@@ -514,13 +506,32 @@ func (uc *bankingUseCase) UpdateBankAccount(ctx context.Context, id uuid.UUID, d
 	if err := uc.repo.UpdateBankAccount(ctx, a); err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal memperbarui rekening")
 	}
-	// Akun GL turunan harus ikut mata uang rekening.
-	if currencyChanged && a.LinkedGLAccountID != nil && uc.glProvisioner != nil {
-		if err := uc.glProvisioner.SetCashBankGLCurrency(ctx, *a.LinkedGLAccountID, a.Currency); err != nil {
-			return nil, apperrors.NewInternal(err, "Rekening tersimpan tetapi gagal memperbarui mata uang akun GL")
-		}
+	if err := uc.syncLinkedGL(ctx, a); err != nil {
+		return nil, apperrors.NewInternal(err, "Rekening tersimpan tetapi gagal memperbarui akun GL")
 	}
 	return uc.enrichBankAccount(ctx, a)
+}
+
+// syncLinkedGL menyamakan nama dan mata uang akun GL dengan rekeningnya. Akun GL
+// yang dipakai lebih dari satu rekening dibiarkan apa adanya.
+func (uc *bankingUseCase) syncLinkedGL(ctx context.Context, a *domain.BankAccount) error {
+	if a.LinkedGLAccountID == nil || uc.glProvisioner == nil {
+		return nil
+	}
+	all, err := uc.repo.ListAllBankAccounts(ctx, false)
+	if err != nil {
+		return err
+	}
+	for _, other := range all {
+		if other.ID != a.ID && other.LinkedGLAccountID != nil && *other.LinkedGLAccountID == *a.LinkedGLAccountID {
+			return nil
+		}
+	}
+	currency := a.Currency
+	if currency == "" {
+		currency = "IDR"
+	}
+	return uc.glProvisioner.SyncCashBankGL(ctx, *a.LinkedGLAccountID, a.Name, currency)
 }
 
 func (uc *bankingUseCase) enrichBankAccount(ctx context.Context, a *domain.BankAccount) (*BankAccountResponseDTO, error) {

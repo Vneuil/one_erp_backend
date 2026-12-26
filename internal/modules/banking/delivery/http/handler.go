@@ -121,10 +121,17 @@ func (a *glProvisionerAdapter) ProvisionCashBankGLAccount(ctx context.Context, r
 	return acc.ID, acc.Code, acc.Name, nil
 }
 
-func (a *glProvisionerAdapter) SetCashBankGLCurrency(ctx context.Context, accountID uuid.UUID, currency string) error {
+func (a *glProvisionerAdapter) SyncCashBankGL(ctx context.Context, accountID uuid.UUID, name, currency string) error {
 	acc, err := a.finRepo.GetAccountByID(ctx, accountID)
 	if err != nil || acc == nil {
 		return err
+	}
+	// 1000 adalah akun induk kas, namanya tidak boleh ikut rekening.
+	if acc.Code == financeApp.AccountCash {
+		return nil
+	}
+	if name != "" {
+		acc.Name = name
 	}
 	acc.Currency = currency
 	return a.finRepo.UpdateAccount(ctx, acc)

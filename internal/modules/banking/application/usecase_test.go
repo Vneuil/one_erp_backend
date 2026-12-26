@@ -297,7 +297,10 @@ func (f *fakeGLProvisioner) ProvisionCashBankGLAccount(_ context.Context, req Pr
 	return id, code, req.Name, nil
 }
 
-func (f *fakeGLProvisioner) SetCashBankGLCurrency(context.Context, uuid.UUID, string) error {
+func (f *fakeGLProvisioner) SyncCashBankGL(_ context.Context, id uuid.UUID, name, _ string) error {
+	info := f.repo.glInfos[id]
+	info.Name = name
+	f.repo.glInfos[id] = info
 	return nil
 }
 
@@ -458,7 +461,7 @@ func TestMasterBankAndThreeAccountTypesWithSummaries(t *testing.T) {
 	}
 }
 
-func TestUpdateTypeAndCurrencyOnlyWithoutTransactions(t *testing.T) {
+func TestUpdateTypeAndCurrency(t *testing.T) {
 	ctx := context.Background()
 	repo := newMemBankingRepo()
 	uc := NewBankingUseCase(repo, WithGLProvisioner(&fakeGLProvisioner{repo: repo}), WithCurrencyValidator(fakeCurrVal{}))
@@ -482,8 +485,12 @@ func TestUpdateTypeAndCurrencyOnlyWithoutTransactions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := uc.UpdateBankAccount(ctx, used.ID, CreateBankAccountDTO{Currency: "USD"}); err == nil {
-		t.Fatal("expected currency change to be rejected once the account has transactions")
+	changed, err := uc.UpdateBankAccount(ctx, used.ID, CreateBankAccountDTO{Type: "bank", Currency: "USD"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed.Type != "bank" || changed.Currency != "USD" || changed.OpeningBalance != 1000 {
+		t.Fatalf("expected bank/USD with opening balance kept, got %s/%s/%v", changed.Type, changed.Currency, changed.OpeningBalance)
 	}
 }
 
@@ -510,5 +517,23 @@ func TestUpdatePostsOpeningBalanceOnce(t *testing.T) {
 	}
 	if again.OpeningBalanceFC != 100 || len(repo.glMutations) != 1 {
 		t.Fatalf("opening balance must be locked after posting: %+v (%d entries)", again, len(repo.glMutations))
+	}
+}
+
+func TestUpdateRenamesLinkedGLAccount(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemBankingRepo()
+	uc := NewBankingUseCase(repo, WithGLProvisioner(&fakeGLProvisioner{repo: repo}), WithCurrencyValidator(fakeCurrVal{}))
+
+	acc, err := uc.CreateBankAccount(ctx, CreateBankAccountDTO{Type: "cash", Name: "Kas Lama", VoucherPrefix: "LAMA"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := uc.UpdateBankAccount(ctx, acc.ID, CreateBankAccountDTO{Name: "Kas Baru"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.GLAccountName != "Kas Baru" {
+		t.Fatalf("nama akun GL = %q, ingin %q", updated.GLAccountName, "Kas Baru")
 	}
 }
