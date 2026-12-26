@@ -87,3 +87,19 @@ func (h *Handler) Switch(c *fiber.Ctx) error {
 	}
 	return response.OK(c, "Tenant switched successfully", result)
 }
+
+func (h *Handler) SetDefault(c *fiber.Ctx) error {
+	db, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid tenant ID")
+	}
+	t, err := h.useCaseForDB(db).SetDefaultTenant(c.UserContext(), id)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Default tenant updated", t)
+}

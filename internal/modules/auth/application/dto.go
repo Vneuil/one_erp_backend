@@ -74,6 +74,11 @@ type ResetPasswordDTO struct {
 	NewPassword string `json:"newPassword"`
 }
 
+type ChangePasswordDTO struct {
+	CurrentPassword string `json:"currentPassword"`
+	NewPassword     string `json:"newPassword"`
+}
+
 type UpdateThemePreferencesDTO struct {
 	ColorPreset      string `json:"colorPreset"`
 	Appearance       string `json:"appearance"`
@@ -83,4 +88,5 @@ type UpdateThemePreferencesDTO struct {
 	Density          string `json:"density"`
 	Radius           string `json:"radius"`
 	ShowDashboardHub *bool  `json:"showDashboardHub,omitempty"`
+	BackgroundDim    string `json:"backgroundDim"`
 }

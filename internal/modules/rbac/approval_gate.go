@@ -135,6 +135,8 @@ var approvalRules = []approvalRule{
 	rule(http.MethodPost, `/api/v1/qc/sieving/mnm/`+idSeg+`/(approve|reject)`, "qc", "qa"),
 	rule(http.MethodPost, `/api/v1/qc/inspections/`+idSeg+`/void`, "qa"),
 	rule(http.MethodPost, `/api/v1/qc/.+/verify-qa`, "qa"),
+	rule(http.MethodPost, `/api/v1/maintenance/requests/`+idSeg+`/verify`, "maintenance"),
+	rule(http.MethodPost, `/api/v1/maintenance/checklists/`+idSeg+`/check`, "maintenance"),
 	rule(http.MethodPost, `/api/v1/recruitment/candidates/`+idSeg+`/hire`, "recruitment"),
 }
 

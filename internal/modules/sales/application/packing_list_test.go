@@ -82,6 +82,9 @@ func (m *memPackingListRepo) List(_ context.Context, filter domain.PackingListFi
 		if filter.Status != "" && pl.Status != filter.Status {
 			continue
 		}
+		if filter.TradeInvoiceID != nil && (pl.TradeInvoiceID == nil || *pl.TradeInvoiceID != *filter.TradeInvoiceID) {
+			continue
+		}
 		out = append(out, *pl)
 	}
 	return out, int64(len(out)), nil
@@ -131,13 +134,13 @@ func TestBuildPackingListSayTotal(t *testing.T) {
 		{Quantity: 2, Unit: "Pcs", GrossWeightKg: 1.5, IsSample: true},
 	}
 	got := BuildPackingListSayTotal(lines, 20161.5)
-	want := "Say Total 800 Bags + 2 Pcs, G.W 20,161.5 kg"
+	want := "Say Total 800 Bags + 2 Pcs around G.W 20,161.50 kg"
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 
 	single := []domain.PackingListLine{{Quantity: 400, Unit: "Bags"}}
-	if g := BuildPackingListSayTotal(single, 10080); g != "Say Total 400 Bags, G.W 10,080 kg" {
+	if g := BuildPackingListSayTotal(single, 10080); g != "Say Total 400 Bags around G.W 10,080.00 kg" {
 		t.Fatalf("got %q", g)
 	}
 }
@@ -210,7 +213,7 @@ func TestPackingListLifecycle(t *testing.T) {
 	if updated.Number != newNum || updated.TotalNetWeightKg != 20000 || updated.TotalGrossWeightKg != 20160 {
 		t.Fatalf("unexpected updated PL: %+v", updated)
 	}
-	if updated.SayTotalText != "Say Total 800 Bags, G.W 20,160 kg" {
+	if updated.SayTotalText != "Say Total 800 Bags around G.W 20,160.00 kg" {
 		t.Fatalf("unexpected say total: %q", updated.SayTotalText)
 	}
 
@@ -239,5 +242,73 @@ func TestPackingListLifecycle(t *testing.T) {
 	}
 	if err := uc.Delete(ctx, standalone.ID); err != nil {
 		t.Fatalf("delete draft standalone PL: %v", err)
+	}
+}
+
+func TestPackingListCancelledNumberAndCIRules(t *testing.T) {
+	ctx := context.Background()
+	ciID := uuid.New()
+	ci := &domain.TradeInvoice{Kind: domain.TradeKindCI, Number: "CI-001-1226", Status: domain.TradeStatusDraft}
+	ci.ID = ciID
+	uc := NewPackingListUseCase(newMemPackingListRepo(), &stubTradeRepo{items: map[uuid.UUID]*domain.TradeInvoice{ciID: ci}})
+	dto := CreatePackingListDTO{
+		TradeInvoiceID: &ciID,
+		IssueDate:      "2026-12-23",
+		Lines:          []PackingListLineDTO{{Description: "Sugar", Quantity: 1, Unit: "Pcs"}},
+	}
+
+	first, err := uc.Create(ctx, dto)
+	if err != nil {
+		t.Fatalf("create first: %v", err)
+	}
+
+	// One active PL per CI, even under a different number.
+	other := dto
+	other.Number = "PL-OTHER"
+	if _, err := uc.Create(ctx, other); err == nil {
+		t.Fatal("expected second active PL for the same CI to be rejected")
+	}
+
+	// A cancelled PL frees the CI; the replacement gets a revision number.
+	for _, want := range []string{"PL-001-1226-R1", "PL-001-1226-R2"} {
+		if _, err := uc.Cancel(ctx, first.ID, "salah input"); err != nil {
+			t.Fatalf("cancel: %v", err)
+		}
+		next := dto
+		next.Number = first.Number // the form sends the previous number back
+		first, err = uc.Create(ctx, next)
+		if err != nil {
+			t.Fatalf("recreate: %v", err)
+		}
+		if first.Number != want {
+			t.Fatalf("expected %s, got %s", want, first.Number)
+		}
+	}
+
+	// A cancelled CI blocks both issuing and creating.
+	ci.Status = domain.TradeStatusCancelled
+	if _, err := uc.Issue(ctx, first.ID); err == nil {
+		t.Fatal("expected issue to be rejected for a cancelled CI")
+	}
+	if _, err := uc.Cancel(ctx, first.ID, "CI batal"); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+	if _, err := uc.Create(ctx, dto); err == nil {
+		t.Fatal("expected create to be rejected for a cancelled CI")
+	}
+}
+
+func TestPackingListPrintHelpers(t *testing.T) {
+	if got := withPartyName("Enjoy Lovely", "Nove Sady 988/2"); got != "Enjoy Lovely\nNove Sady 988/2" {
+		t.Fatalf("unexpected: %q", got)
+	}
+	if got := withPartyName("Enjoy Lovely", "ENJOY LOVELY, Brno"); got != "ENJOY LOVELY, Brno" {
+		t.Fatalf("name must not repeat: %q", got)
+	}
+	if got := withPartyName("Enjoy Lovely", ""); got != "" {
+		t.Fatalf("empty address stays empty: %q", got)
+	}
+	if normalizeRefLabel("PO. #") != "PO. #" || normalizeRefLabel("apa saja") != "Ref #" {
+		t.Fatal("unexpected ref label")
 	}
 }

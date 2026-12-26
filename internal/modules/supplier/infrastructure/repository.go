@@ -129,8 +129,15 @@ func (r *supplierRepository) Update(ctx context.Context, supplier *domain.Suppli
 	return r.db.WithContext(ctx).Save(supplier).Error
 }
 
+// Delete removes the vendor together with its vendor codes, so no code is left
+// pointing at a vendor that no longer exists.
 func (r *supplierRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	return r.db.WithContext(ctx).Delete(&domain.Supplier{}, id).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("supplier_id = ?", id).Delete(&domain.SupplierCode{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&domain.Supplier{}, id).Error
+	})
 }
 
 func (r *supplierRepository) Count(ctx context.Context) (int64, error) {
@@ -139,26 +146,33 @@ func (r *supplierRepository) Count(ctx context.Context) (int64, error) {
 	return total, err
 }
 
-// HasReferences checks, by supplier_id, whether any Purchase Order or
-// Purchase Invoice still references this supplier. Raw table queries are
-// used (rather than importing the procurement domain package) to avoid a
-// cross-module dependency - these table/column names are stable, GORM-
+// HasReferences checks, by supplier_id, whether any live document still
+// references this supplier (soft-deleted documents do not count). Raw table
+// queries are used (rather than importing other modules' domain packages) to
+// avoid cross-module dependencies - these table/column names are stable, GORM-
 // derived (see each entity's TableName()).
 func (r *supplierRepository) HasReferences(ctx context.Context, id uuid.UUID) (bool, error) {
 	db := r.db.WithContext(ctx)
 	tables := []string{
+		"procurement_purchase_requests",
+		"procurement_purchase_request_lines",
 		"procurement_purchase_orders",
 		"procurement_purchase_invoices",
 		"procurement_purchase_down_payments",
 		"procurement_purchase_returns",
 		"procurement_invoice_receipts",
-		"qc_certificates",
+		"inventory_raw_material_stock_entries",
+		"finance_payables",
+		"qc_packaging_quality_checks",
+		"qc_raw_material_incoming_checks",
+		"qc_brontol_reports",
+		"qc_reject_return_reports",
 		"certifications",
 	}
 	for _, t := range tables {
 		var count int64
-		if err := db.Table(t).Where("supplier_id = ?", id).Count(&count).Error; err != nil {
-			if strings.Contains(err.Error(), "does not exist") {
+		if err := db.Table(t).Where("supplier_id = ? AND deleted_at IS NULL", id).Count(&count).Error; err != nil {
+			if strings.Contains(err.Error(), "does not exist") && strings.Contains(err.Error(), "relation") {
 				continue
 			}
 			return false, err

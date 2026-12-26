@@ -20,6 +20,9 @@ func (r *editRepository) GetByID(context.Context, uuid.UUID) (*domain.Product, e
 func (r *editRepository) GetBySKU(context.Context, string) (*domain.Product, error) {
 	return r.duplicate, nil
 }
+func (r *editRepository) ListCategories(context.Context) ([]domain.ProductCategory, error) {
+	return nil, nil
+}
 func (r *editRepository) Update(context.Context, *domain.Product) error { r.saved = true; return nil }
 
 func TestUpdateProductIdentifiers(t *testing.T) {

@@ -132,6 +132,7 @@ type CreatePurchaseOrderDTO struct {
 	SalesOrderNo          string     `json:"salesOrderNo,omitempty"`
 	SupplierSONumber      string     `json:"supplierSoNumber,omitempty"`
 	SupplierInvoiceNumber string     `json:"supplierInvoiceNumber,omitempty"`
+	SupplierRefNo         string     `json:"supplierRefNo,omitempty"`
 	OrderDate             string     `json:"orderDate"`
 	ExpectedDate       string     `json:"expectedDate"`
 	RequestedBy        string     `json:"requestedBy"`
@@ -156,12 +157,13 @@ type UpdatePurchaseOrderDTO struct {
 	TaxRateID         *uuid.UUID             `json:"taxRateId,omitempty"`
 	VATRate           *float64               `json:"vatRate,omitempty"`
 	VATAmount         *float64               `json:"vatAmount,omitempty"`
-	PurchaseRequestID     *uuid.UUID             `json:"purchaseRequestId,omitempty"`
-	SalesOrderID          *uuid.UUID             `json:"salesOrderId,omitempty"`
-	SalesOrderNo          string                 `json:"salesOrderNo,omitempty"`
-	SupplierSONumber      string                 `json:"supplierSoNumber,omitempty"`
-	SupplierInvoiceNumber string                 `json:"supplierInvoiceNumber,omitempty"`
-	ExpectedDate          string                 `json:"expectedDate"`
+	PurchaseRequestID     *uuid.UUID `json:"purchaseRequestId,omitempty"`
+	SalesOrderID          *uuid.UUID `json:"salesOrderId,omitempty"`
+	SalesOrderNo          string     `json:"salesOrderNo,omitempty"`
+	SupplierSONumber      string     `json:"supplierSoNumber,omitempty"`
+	SupplierInvoiceNumber string     `json:"supplierInvoiceNumber,omitempty"`
+	SupplierRefNo         *string    `json:"supplierRefNo,omitempty"`
+	ExpectedDate          string     `json:"expectedDate"`
 	FreightScheme     string                 `json:"freightScheme"`
 	FreightCost       float64                `json:"freightCost"`
 	AdditionalCost    float64                `json:"additionalCost"`
@@ -195,12 +197,13 @@ type PurchaseOrderResponseDTO struct {
 	OrderNo           string                         `json:"orderNo"`
 	SupplierID        uuid.UUID                      `json:"supplierId"`
 	SupplierName      string                         `json:"supplierName"`
-	PurchaseRequestID     *uuid.UUID                     `json:"purchaseRequestId,omitempty"`
-	SalesOrderID          *uuid.UUID                     `json:"salesOrderId,omitempty"`
-	SalesOrderNo          string                         `json:"salesOrderNo,omitempty"`
-	SupplierSONumber      string                         `json:"supplierSoNumber,omitempty"`
-	SupplierInvoiceNumber string                         `json:"supplierInvoiceNumber,omitempty"`
-	OrderDate             string                         `json:"orderDate"`
+	PurchaseRequestID     *uuid.UUID `json:"purchaseRequestId,omitempty"`
+	SalesOrderID          *uuid.UUID `json:"salesOrderId,omitempty"`
+	SalesOrderNo          string     `json:"salesOrderNo,omitempty"`
+	SupplierSONumber      string     `json:"supplierSoNumber,omitempty"`
+	SupplierInvoiceNumber string     `json:"supplierInvoiceNumber,omitempty"`
+	SupplierRefNo         string     `json:"supplierRefNo"`
+	OrderDate             string     `json:"orderDate"`
 	ExpectedDate      string                         `json:"expectedDate"`
 	PaymentTermID     *uuid.UUID                     `json:"paymentTermId,omitempty"`
 	PaymentTerm       string                         `json:"paymentTerm,omitempty"`
@@ -238,7 +241,7 @@ func ToPurchaseOrderResponse(po *domain.PurchaseOrder) *PurchaseOrderResponseDTO
 	return &PurchaseOrderResponseDTO{
 		ID: po.ID, OrderNo: po.OrderNo, SupplierID: po.SupplierID, SupplierName: po.SupplierName, PurchaseRequestID: po.PurchaseRequestID,
 		SalesOrderID: po.SalesOrderID, SalesOrderNo: po.SalesOrderNo,
-		SupplierSONumber: po.SupplierSONumber, SupplierInvoiceNumber: po.SupplierInvoiceNumber,
+		SupplierSONumber: po.SupplierSONumber, SupplierInvoiceNumber: po.SupplierInvoiceNumber, SupplierRefNo: po.SupplierRefNo,
 		OrderDate: po.OrderDate, ExpectedDate: po.ExpectedDate, Status: po.Status, TotalAmount: po.TotalAmount,
 		PaymentTermID: po.PaymentTermID, PaymentTerm: po.PaymentTerm, TaxRateID: po.TaxRateID, VATRate: po.VATRate, VATAmount: po.VATAmount,
 		Currency: po.Currency, BaseAmount: po.BaseAmount, CreatedByEmail: po.CreatedByEmail,

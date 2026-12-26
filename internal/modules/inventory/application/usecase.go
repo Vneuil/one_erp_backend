@@ -102,12 +102,17 @@ func NewInventoryUseCase(repo domain.InventoryRepository, productRepo productDom
 	return uc
 }
 
-func (uc *inventoryUseCase) productDetails(ctx context.Context, id uuid.UUID) (sku, name, itemType, category string) {
+func (uc *inventoryUseCase) productDetails(ctx context.Context, id uuid.UUID) (sku, name, itemType, category, unit string) {
 	p, err := uc.productRepo.GetByID(ctx, id)
 	if err != nil || p == nil {
-		return "", "", "", ""
+		return "", "", "", "", ""
 	}
-	return p.SKU, p.Name, p.ItemType, p.Category
+	// Both category levels, so the opname scope can match either name.
+	category = p.Category
+	if p.SubCategory != "" {
+		category += " > " + p.SubCategory
+	}
+	return p.SKU, p.Name, p.ItemType, category, p.Unit
 }
 
 func matchesOpnameItemScope(scope, itemType, category string) bool {
@@ -132,7 +137,7 @@ func matchesOpnameItemScope(scope, itemType, category string) bool {
 }
 
 func (uc *inventoryUseCase) productInfo(ctx context.Context, id uuid.UUID) (sku, name string) {
-	sku, name, _, _ = uc.productDetails(ctx, id)
+	sku, name, _, _, _ = uc.productDetails(ctx, id)
 	return sku, name
 }
 
@@ -646,7 +651,7 @@ func (uc *inventoryUseCase) CreateOpname(ctx context.Context, dto CreateOpnameDT
 		}
 		for _, l := range levels {
 			if itemScope != "" {
-				_, _, itemType, category := uc.productDetails(ctx, l.ProductID)
+				_, _, itemType, category, _ := uc.productDetails(ctx, l.ProductID)
 				if !matchesOpnameItemScope(itemScope, itemType, category) {
 					continue
 				}
@@ -692,10 +697,10 @@ func (uc *inventoryUseCase) CreateOpname(ctx context.Context, dto CreateOpnameDT
 func (uc *inventoryUseCase) toOpnameResponse(ctx context.Context, o *domain.StockOpname) *OpnameResponseDTO {
 	lines := make([]OpnameLineResponseDTO, len(o.Lines))
 	for i, l := range o.Lines {
-		sku, name, itemType, category := uc.productDetails(ctx, l.ProductID)
+		sku, name, itemType, category, unit := uc.productDetails(ctx, l.ProductID)
 		lines[i] = OpnameLineResponseDTO{
 			ID: l.ID, ProductID: l.ProductID, ProductSKU: sku, ProductName: name,
-			ItemType: itemType, Category: category,
+			ItemType: itemType, Category: category, Unit: unit,
 			SystemQty: l.SystemQty, CountedQty: l.CountedQty, Variance: l.Variance(), Counted: l.Counted,
 		}
 	}

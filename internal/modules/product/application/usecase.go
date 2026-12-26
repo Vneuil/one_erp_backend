@@ -53,19 +53,64 @@ func jakartaNow() time.Time {
 	return time.Now()
 }
 
-// categoryCode returns the code of the named category: the master's code, or one
-// derived from the name when the category has none (or is not in the master).
-func (uc *productUseCase) categoryCode(ctx context.Context, name string) (string, error) {
+// categoryCodes checks Kategori 2 against the category master and returns the codes
+// that start the product code. A category with sub categories requires one of them
+// (any level below it); a category without sub categories takes none.
+func (uc *productUseCase) categoryCodes(ctx context.Context, category, subCategory string) (string, string, error) {
 	items, err := uc.repo.ListCategories(ctx)
 	if err != nil {
-		return "", err
+		return "", "", apperrors.NewInternal(err, "Failed to look up the category code")
 	}
+	code := ""
+	under := map[uuid.UUID]bool{}
 	for _, c := range items {
-		if strings.EqualFold(strings.TrimSpace(c.Name), name) && c.Code != "" {
-			return strings.ToUpper(c.Code), nil
+		if strings.EqualFold(strings.TrimSpace(c.Name), category) {
+			under[c.ID] = true
+			if c.Code != "" {
+				code = strings.ToUpper(c.Code)
+			}
 		}
 	}
-	return domain.DeriveCategoryCode(name), nil
+	if code == "" {
+		code = domain.DeriveCategoryCode(category)
+	}
+
+	hasChildren, subCode := false, ""
+	// Categories nest at most MaxCategoryDepth levels, so this many passes reach every descendant.
+	for level := 1; level < domain.MaxCategoryDepth; level++ {
+		next := map[uuid.UUID]bool{}
+		for _, c := range items {
+			if c.ParentID == nil || !under[*c.ParentID] {
+				continue
+			}
+			hasChildren = true
+			next[c.ID] = true
+			if subCategory != "" && subCode == "" && strings.EqualFold(strings.TrimSpace(c.Name), subCategory) {
+				if subCode = strings.ToUpper(c.Code); subCode == "" {
+					subCode = domain.DeriveCategoryCode(subCategory)
+				}
+			}
+		}
+		under = next
+	}
+
+	switch {
+	case subCategory == "" && hasChildren:
+		return "", "", apperrors.NewBadRequest("Kategori 2 wajib dipilih")
+	case subCategory != "" && subCode == "":
+		return "", "", apperrors.NewBadRequest("Kategori 2 bukan sub kategori dari " + category)
+	}
+	return code, subCode, nil
+}
+
+func normalizeProductType(v string) (string, error) {
+	switch v = strings.ToLower(strings.TrimSpace(v)); v {
+	case "":
+		return "barang", nil
+	case "barang", "jasa":
+		return v, nil
+	}
+	return "", apperrors.NewBadRequest("Jenis produk harus barang atau jasa")
 }
 
 func (uc *productUseCase) Create(ctx context.Context, dto CreateProductDTO) (*ProductResponseDTO, error) {
@@ -77,16 +122,17 @@ func (uc *productUseCase) Create(ctx context.Context, dto CreateProductDTO) (*Pr
 	if category == "" {
 		return nil, apperrors.NewBadRequest("Kategori wajib dipilih")
 	}
-	itemType, ok := domain.NormalizeItemType(dto.ItemType)
-	if !ok {
-		return nil, apperrors.NewBadRequest("Kategori 2 wajib dipilih: Bahan Mentah, Setengah Jadi, Barang Jadi, Bahan Penolong, atau Kemasan")
-	}
-	// The product code is generated, never typed: <Kategori>-<Kategori 2>-<yyyymmdd>-<5 digit>.
-	catCode, err := uc.categoryCode(ctx, category)
+	kind, err := normalizeProductType(dto.ProductType)
 	if err != nil {
-		return nil, apperrors.NewInternal(err, "Failed to look up the category code")
+		return nil, err
 	}
-	prefix := domain.SKUPrefix(catCode, itemType, uc.now())
+	subCategory := strings.TrimSpace(dto.SubCategory)
+	// The product code is generated, never typed: <Kategori>-<Kategori 2>-<yyyymmdd>-<5 digit>.
+	catCode, subCode, err := uc.categoryCodes(ctx, category, subCategory)
+	if err != nil {
+		return nil, err
+	}
+	prefix := domain.SKUPrefix(catCode, subCode, uc.now())
 
 	status := dto.Status
 	if status == "" {
@@ -135,7 +181,8 @@ func (uc *productUseCase) Create(ctx context.Context, dto CreateProductDTO) (*Pr
 		Barcode:          strings.TrimSpace(dto.Barcode),
 		Name:             name,
 		Category:         category,
-		ItemType:         itemType,
+		SubCategory:      subCategory,
+		ProductType:      kind,
 		Unit:             dto.Unit,
 		Stock:            dto.Stock,
 		CostPrice:        dto.CostPrice,
@@ -210,23 +257,28 @@ func (uc *productUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdatePr
 	}
 	// The classification (Kategori / Kategori 2) is what the product code was built from,
 	// so only a product approver may change it.
-	if dto.Category != nil && strings.TrimSpace(*dto.Category) != product.Category {
+	category, subCategory := product.Category, product.SubCategory
+	if dto.Category != nil {
+		category = strings.TrimSpace(*dto.Category)
+	}
+	if dto.SubCategory != nil {
+		subCategory = strings.TrimSpace(*dto.SubCategory)
+	}
+	if category != product.Category || subCategory != product.SubCategory {
 		if err := requireClassificationAccess(ctx); err != nil {
 			return nil, err
 		}
-		product.Category = strings.TrimSpace(*dto.Category)
+		if _, _, err := uc.categoryCodes(ctx, category, subCategory); err != nil {
+			return nil, err
+		}
+		product.Category, product.SubCategory = category, subCategory
 	}
-	if dto.ItemType != nil {
-		t, ok := domain.NormalizeItemType(*dto.ItemType)
-		if !ok {
-			return nil, apperrors.NewBadRequest("Kategori 2 harus Bahan Mentah, Setengah Jadi, Barang Jadi, Bahan Penolong, atau Kemasan")
+	if dto.ProductType != nil {
+		kind, err := normalizeProductType(*dto.ProductType)
+		if err != nil {
+			return nil, err
 		}
-		if t != product.ItemType {
-			if err := requireClassificationAccess(ctx); err != nil {
-				return nil, err
-			}
-			product.ItemType = t
-		}
+		product.ProductType = kind
 	}
 	if dto.Unit != nil {
 		product.Unit = *dto.Unit
@@ -367,12 +419,32 @@ func (uc *productUseCase) CreateCategory(ctx context.Context, dto CreateCategory
 	if name == "" {
 		return nil, apperrors.NewBadRequest("Category name is required")
 	}
-	code, err := uc.resolveCategoryCode(ctx, uuid.Nil, dto.Code, name)
+	parentID, err := uc.resolveCategoryParent(ctx, uuid.Nil, dto.ParentID)
 	if err != nil {
 		return nil, err
 	}
-	parentID, err := uc.resolveCategoryParent(ctx, uuid.Nil, dto.ParentID)
+	items, err := uc.repo.ListCategories(ctx)
 	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to check category codes")
+	}
+	// The same category may be listed under another parent (e.g. under both Raw
+	// Material and Finished Goods). Products refer to it by name, so reuse its
+	// spelling and, when none is typed, its code.
+	requested := dto.Code
+	for _, c := range items {
+		if strings.EqualFold(c.Name, name) {
+			name = c.Name
+			if strings.TrimSpace(requested) == "" {
+				requested = c.Code
+			}
+			break
+		}
+	}
+	code, explicit, err := categoryCodeFor(requested, name)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkCategoryClash(items, nil, name, code, parentID, explicit); err != nil {
 		return nil, err
 	}
 	c := &domain.ProductCategory{Name: name, Code: code, ParentID: parentID}
@@ -416,32 +488,48 @@ func (uc *productUseCase) resolveCategoryParent(ctx context.Context, self uuid.U
 	return &id, nil
 }
 
-// resolveCategoryCode validates an explicit category code, or derives one from the
-// name, and makes sure no other category already uses it.
-func (uc *productUseCase) resolveCategoryCode(ctx context.Context, self uuid.UUID, code, name string) (string, error) {
-	explicit := strings.TrimSpace(code) != ""
-	if explicit {
-		c, ok := domain.NormalizeCategoryCode(code)
-		if !ok {
-			return "", apperrors.NewBadRequest("Kode kategori harus 1-5 huruf/angka tanpa spasi, mis. GS")
-		}
-		code = c
-	} else {
-		code = domain.DeriveCategoryCode(name)
+// categoryCodeFor validates an explicit category code, or derives one from the name.
+func categoryCodeFor(code, name string) (string, bool, error) {
+	if strings.TrimSpace(code) == "" {
+		return domain.DeriveCategoryCode(name), false, nil
 	}
-	items, err := uc.repo.ListCategories(ctx)
-	if err != nil {
-		return "", apperrors.NewInternal(err, "Failed to check category codes")
+	c, ok := domain.NormalizeCategoryCode(code)
+	if !ok {
+		return "", true, apperrors.NewBadRequest("Kode kategori harus 1-5 huruf/angka tanpa spasi, mis. GS")
 	}
+	return c, true, nil
+}
+
+// checkCategoryClash allows a name and code to repeat only together and only under
+// different parents. A code shared by two names, or a name with two codes, would make
+// the product code ambiguous. skip holds the categories being saved.
+func checkCategoryClash(items []domain.ProductCategory, skip map[uuid.UUID]bool, name, code string, parent *uuid.UUID, explicit bool) error {
 	for _, c := range items {
-		if c.ID != self && strings.EqualFold(c.Code, code) {
+		if skip[c.ID] {
+			continue
+		}
+		sameName := strings.EqualFold(c.Name, name)
+		sameCode := strings.EqualFold(c.Code, code)
+		switch {
+		case sameName && sameParent(c.ParentID, parent):
+			return apperrors.NewConflict("Kategori " + c.Name + " sudah ada di induk yang sama")
+		case sameName && !sameCode:
+			return apperrors.NewConflict("Kategori " + c.Name + " sudah ada dengan kode " + c.Code + "; pakai kode yang sama")
+		case !sameName && sameCode:
 			if explicit {
-				return "", apperrors.NewConflict("Kode kategori " + code + " sudah dipakai kategori " + c.Name)
+				return apperrors.NewConflict("Kode kategori " + code + " sudah dipakai kategori " + c.Name)
 			}
-			return "", apperrors.NewConflict("Kode kategori otomatis " + code + " sudah dipakai kategori " + c.Name + "; isi kode kategori secara manual")
+			return apperrors.NewConflict("Kode kategori otomatis " + code + " sudah dipakai kategori " + c.Name + "; isi kode kategori secara manual")
 		}
 	}
-	return code, nil
+	return nil
+}
+
+func sameParent(a, b *uuid.UUID) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 var defaultCategories = []struct{ Name, Code string }{
@@ -482,7 +570,7 @@ func (uc *productUseCase) UpdateCategory(ctx context.Context, id uuid.UUID, dto 
 	if name == "" {
 		return nil, apperrors.NewBadRequest("Category name is required")
 	}
-	oldName := c.Name
+	oldName, oldCode, oldParent := c.Name, c.Code, c.ParentID
 	c.Name = name
 	if dto.ParentID != nil {
 		parentID, err := uc.resolveCategoryParent(ctx, c.ID, *dto.ParentID)
@@ -492,15 +580,51 @@ func (uc *productUseCase) UpdateCategory(ctx context.Context, id uuid.UUID, dto 
 		c.ParentID = parentID
 	}
 	// Keep the existing code unless a new one is given; categories that predate codes get one now.
+	explicit := false
 	if strings.TrimSpace(dto.Code) != "" || c.Code == "" {
-		code, err := uc.resolveCategoryCode(ctx, c.ID, dto.Code, name)
+		code, typed, err := categoryCodeFor(dto.Code, name)
 		if err != nil {
 			return nil, err
 		}
-		c.Code = code
+		c.Code, explicit = code, typed
 	}
+
+	var twins []domain.ProductCategory
+	if c.Name != oldName || c.Code != oldCode || !sameParent(c.ParentID, oldParent) {
+		items, err := uc.repo.ListCategories(ctx)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to check category codes")
+		}
+		// The same category under other parents is renamed and recoded along with
+		// this one, because products cannot tell the copies apart.
+		group := map[uuid.UUID]bool{c.ID: true}
+		for _, t := range items {
+			if t.ID != c.ID && strings.EqualFold(t.Name, oldName) && strings.EqualFold(t.Code, oldCode) {
+				group[t.ID] = true
+				twins = append(twins, t)
+			}
+		}
+		if err := checkCategoryClash(items, group, c.Name, c.Code, c.ParentID, explicit); err != nil {
+			return nil, err
+		}
+		for _, t := range twins {
+			if sameParent(t.ParentID, c.ParentID) {
+				return nil, apperrors.NewConflict("Kategori " + t.Name + " sudah ada di induk yang sama")
+			}
+			if err := checkCategoryClash(items, group, c.Name, c.Code, t.ParentID, explicit); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	if err := uc.repo.UpdateCategory(ctx, c); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to update category")
+	}
+	for i := range twins {
+		twins[i].Name, twins[i].Code = c.Name, c.Code
+		if err := uc.repo.UpdateCategory(ctx, &twins[i]); err != nil {
+			return nil, apperrors.NewInternal(err, "Failed to update category")
+		}
 	}
 	if oldName != "" && oldName != name {
 		_ = uc.repo.UpdateProductCategoryName(ctx, oldName, name)
@@ -607,7 +731,6 @@ func (uc *productUseCase) SeedInitialData(ctx context.Context) error {
 	initial := []CreateProductDTO{
 		{
 			Name:         "Aluminum Ingot 99.7% A7",
-			ItemType:     "BM",
 			Category:     "Raw Material",
 			Unit:         "KG",
 			Stock:        4500,
@@ -617,7 +740,6 @@ func (uc *productUseCase) SeedInitialData(ctx context.Context) error {
 		},
 		{
 			Name:         "Stainless Steel Coil 304 2mm",
-			ItemType:     "BM",
 			Category:     "Raw Material",
 			Unit:         "Roll",
 			Stock:        4,
@@ -627,7 +749,6 @@ func (uc *productUseCase) SeedInitialData(ctx context.Context) error {
 		},
 		{
 			Name:         "Servo Drive Controller 750W",
-			ItemType:     "BP",
 			Category:     "Electronics",
 			Unit:         "Unit",
 			Stock:        12,
@@ -637,7 +758,6 @@ func (uc *productUseCase) SeedInitialData(ctx context.Context) error {
 		},
 		{
 			Name:         "Automatic Hydraulic Press Machine 50T",
-			ItemType:     "BJ",
 			Category:     "Finished Goods",
 			Unit:         "Unit",
 			Stock:        8,
@@ -647,7 +767,6 @@ func (uc *productUseCase) SeedInitialData(ctx context.Context) error {
 		},
 		{
 			Name:         "Kertas Kraft Roll 125 GSM",
-			ItemType:     "KM",
 			Category:     "Packaging",
 			Unit:         "Roll",
 			Stock:        45,

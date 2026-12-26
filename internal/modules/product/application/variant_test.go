@@ -50,27 +50,27 @@ func TestVariantRules(t *testing.T) {
 	uc := NewProductUseCase(repo)
 	ctx := context.Background()
 
-	base, err := uc.Create(ctx, CreateProductDTO{Name: "Kaos Polos", Category: "Finished Goods", ItemType: "BJ", SellingPrice: 80_000})
+	base, err := uc.Create(ctx, CreateProductDTO{Name: "Kaos Polos", Category: "Finished Goods", SellingPrice: 80_000})
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := uc.Create(ctx, CreateProductDTO{Name: "Kaos Polos", Category: "Finished Goods", ItemType: "BJ", VariantOf: &base.ID, VariantLabel: " Merah / L "})
+	v, err := uc.Create(ctx, CreateProductDTO{Name: "Kaos Polos", Category: "Finished Goods", VariantOf: &base.ID, VariantLabel: " Merah / L "})
 	if err != nil || v.VariantOf == nil || *v.VariantOf != base.ID || v.VariantLabel != "Merah / L" {
 		t.Fatalf("variant: %+v %v", v, err)
 	}
 	// A variant needs a label, a real base, and the base cannot itself be a variant.
 	unknown := uuid.New()
 	for name, dto := range map[string]CreateProductDTO{
-		"no label":           {Name: "x", Category: "FG", ItemType: "BJ", VariantOf: &base.ID},
-		"unknown base":       {Name: "x", Category: "FG", ItemType: "BJ", VariantOf: &unknown, VariantLabel: "L"},
-		"variant of variant": {Name: "x", Category: "FG", ItemType: "BJ", VariantOf: &v.ID, VariantLabel: "L"},
+		"no label":           {Name: "x", Category: "FG", VariantOf: &base.ID},
+		"unknown base":       {Name: "x", Category: "FG", VariantOf: &unknown, VariantLabel: "L"},
+		"variant of variant": {Name: "x", Category: "FG", VariantOf: &v.ID, VariantLabel: "L"},
 	} {
 		if _, err := uc.Create(ctx, dto); err == nil {
 			t.Errorf("%s should be refused", name)
 		}
 	}
 	// A product with variants cannot become a variant; nothing may be a variant of itself.
-	other, _ := uc.Create(ctx, CreateProductDTO{Name: "Celana", Category: "Finished Goods", ItemType: "BJ"})
+	other, _ := uc.Create(ctx, CreateProductDTO{Name: "Celana", Category: "Finished Goods"})
 	label := "S"
 	if _, err := uc.Update(ctx, base.ID, UpdateProductDTO{VariantOf: &other.ID, VariantLabel: &label}); err == nil {
 		t.Fatal("a product that has variants must not become a variant")

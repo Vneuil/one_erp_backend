@@ -23,7 +23,12 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 	tenantMgr.RegisterSchema(tenantMgr.SchemaMigrator{
 		Name: "product",
 		Migrate: func(tenantDB *gorm.DB) error {
-			return tenantDB.AutoMigrate(&domain.Product{}, &domain.ProductCategory{}, &domain.UnitOfMeasure{}, &domain.Certification{})
+			if err := tenantDB.AutoMigrate(&domain.Product{}, &domain.ProductCategory{}, &domain.UnitOfMeasure{}, &domain.Certification{}); err != nil {
+				return err
+			}
+			// "Jasa" was briefly a Kategori 2 value; it is now the product type.
+			return tenantDB.Model(&domain.Product{}).Where("item_type = ?", "JS").
+				Updates(map[string]any{"product_type": "jasa", "item_type": ""}).Error
 		},
 		Seed: func(tenantDB *gorm.DB) error {
 			repo := infrastructure.NewProductRepository(tenantDB)

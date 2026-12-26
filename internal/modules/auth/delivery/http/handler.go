@@ -113,6 +113,24 @@ func (h *Handler) ResetPassword(c *fiber.Ctx) error {
 	return response.OK(c, "Password has been reset successfully", nil)
 }
 
+func (h *Handler) ChangePassword(c *fiber.Ctx) error {
+	claims := middleware.CurrentUser(c)
+	if claims == nil {
+		return apperrors.NewUnauthorized("Authentication required")
+	}
+
+	var dto application.ChangePasswordDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+
+	if err := h.uc.ChangePassword(c.UserContext(), claims.UserID, dto); err != nil {
+		return err
+	}
+
+	return response.OK(c, "Password berhasil diubah", nil)
+}
+
 func (h *Handler) SwitchCompany(c *fiber.Ctx) error {
 	claims := middleware.CurrentUser(c)
 	if claims == nil {

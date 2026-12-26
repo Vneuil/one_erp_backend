@@ -26,6 +26,8 @@ var pathsExemptFromEnforcement = []string{
 	// Self-service HR (own corrections, overtime, notifications...): every
 	// handler only touches the caller's own records.
 	"/api/v1/hr-self",
+	// Every employee has a todo list; the module checks each record itself.
+	"/api/v1/todos",
 }
 
 // loadUserRoleIDs returns all assigned RBAC role UUIDs for user from user_roles,
@@ -336,7 +338,7 @@ func Enforce(db *gorm.DB, opts ...Option) fiber.Handler {
 			return errors.NewForbidden(allowMsg)
 		}
 
-		return c.Next()
+		return guardPrices(c, module, claims.Email, mergedPerms)
 	}
 }
 

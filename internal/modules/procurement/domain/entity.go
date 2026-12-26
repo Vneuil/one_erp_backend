@@ -74,7 +74,9 @@ type PurchaseOrder struct {
 	SalesOrderNo          string     `gorm:"type:varchar(50)" json:"salesOrderNo,omitempty"`
 	SupplierSONumber      string     `gorm:"type:varchar(100);index" json:"supplierSoNumber,omitempty"`
 	SupplierInvoiceNumber string     `gorm:"type:varchar(100);index" json:"supplierInvoiceNumber,omitempty"`
-	OrderDate             string     `gorm:"type:varchar(50)" json:"orderDate"`
+	// SupplierRefNo is the supplier's own invoice / sales order number (free text).
+	SupplierRefNo string `gorm:"type:varchar(100)" json:"supplierRefNo"`
+	OrderDate     string `gorm:"type:varchar(50)" json:"orderDate"`
 	ExpectedDate      string     `gorm:"type:varchar(50)" json:"expectedDate"`
 	Status            string     `gorm:"type:varchar(50);default:'draft'" json:"status"`
 	PaymentTermID     *uuid.UUID `gorm:"type:uuid;index" json:"paymentTermId,omitempty"`

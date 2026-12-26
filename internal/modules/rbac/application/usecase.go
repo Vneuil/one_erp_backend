@@ -17,7 +17,7 @@ import (
 // this package's own Enforce middleware.
 var allModules = []string{
 	"sales", "trade-invoices", "packing-lists", "pos", "procurement", "loyalty", "crm", "guestbook", "guesthygiene", "omnichannel", "marketplace",
-	"inventory", "warehouse", "manufacturing", "bom", "qc", "qa", "product", "customers", "suppliers",
+	"inventory", "warehouse", "manufacturing", "bom", "maintenance", "qc", "qa", "product", "customers", "suppliers",
 	"salesmen", "shipping-methods", "product-categories", "units-of-measure",
 	"payment-terms", "customer-types", "tax-rates", "delivery-terms",
 	"finance", "banking", "assets", "commission", "contracts",
@@ -105,6 +105,12 @@ func (uc *rbacUseCase) ensureSystemRoles(ctx context.Context, companyID uuid.UUI
 			"Admin",
 			"Full access to every module",
 			"Mengelola seluruh operasional sistem, pengaturan perusahaan, manajemen akun pengguna, peran (RBAC), serta pengawasan dan persetujuan penuh atas seluruh modul bisnis.",
+			fullGrant,
+		},
+		{
+			"Owner",
+			"Pemilik usaha: semua akses, termasuk memantau Todo seluruh karyawan",
+			"Memimpin dan mengawasi seluruh operasional perusahaan, termasuk memantau pekerjaan setiap karyawan, memberi tugas, dan melakukan persetujuan akhir.",
 			fullGrant,
 		},
 		{
@@ -317,6 +323,9 @@ func (uc *rbacUseCase) CreateRole(ctx context.Context, companyID uuid.UUID, dto 
 	if name == "" {
 		return nil, apperrors.NewBadRequest("Role name is required")
 	}
+	if strings.EqualFold(name, "owner") {
+		return nil, apperrors.NewBadRequest("Nama role Owner sudah dipakai oleh role bawaan")
+	}
 	jobDesc := strings.TrimSpace(dto.JobDescription)
 	if jobDesc == "" {
 		return nil, apperrors.NewBadRequest("Job description is required")
@@ -352,6 +361,9 @@ func (uc *rbacUseCase) UpdateRole(ctx context.Context, companyID uuid.UUID, id u
 		name := strings.TrimSpace(*dto.Name)
 		if name == "" {
 			return nil, apperrors.NewBadRequest("Role name is required")
+		}
+		if strings.EqualFold(name, "owner") && !strings.EqualFold(role.Name, "owner") {
+			return nil, apperrors.NewBadRequest("Nama role Owner sudah dipakai oleh role bawaan")
 		}
 		role.Name = name
 	}

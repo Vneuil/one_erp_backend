@@ -35,11 +35,18 @@ type AuthUseCase interface {
 	SwitchCompany(ctx context.Context, userID uuid.UUID, companyID uuid.UUID) (*TokenResponseDTO, error)
 	ForgotPassword(ctx context.Context, dto ForgotPasswordDTO) error
 	ResetPassword(ctx context.Context, dto ResetPasswordDTO) error
+	ChangePassword(ctx context.Context, userID uuid.UUID, dto ChangePasswordDTO) error
 	UpdateThemePreferences(ctx context.Context, userID uuid.UUID, dto UpdateThemePreferencesDTO) (*UpdateThemePreferencesDTO, error)
 	SetSignatureKey(ctx context.Context, userID uuid.UUID, key string) (*userApp.UserResponseDTO, error)
+	GetBackgroundKey(ctx context.Context, userID uuid.UUID) (string, error)
+	SetBackgroundKey(ctx context.Context, userID uuid.UUID, key string) (*userApp.UserResponseDTO, error)
 	GetSignatureKeyForViewer(ctx context.Context, viewerUserID uuid.UUID, viewerCompanyID *uuid.UUID, viewerIsConsultant bool, targetUserID uuid.UUID) (string, error)
 	ListCompanySigners(ctx context.Context, companyID uuid.UUID) ([]CompanySignerDTO, error)
+	SetTenantResolver(resolve TenantResolver)
 }
+
+// TenantResolver picks the business unit a new session starts in (nil = none).
+type TenantResolver func(ctx context.Context, companyID, userID uuid.UUID) *uuid.UUID
 
 type companyMembershipLister interface {
 	ListByCompany(ctx context.Context, companyID uuid.UUID) ([]tenantDomain.CompanyMembership, error)
@@ -55,6 +62,18 @@ type authUseCase struct {
 	frontendBaseURL string
 	jwtSecret       string
 	jwtExpiry       time.Duration
+	tenantResolver  TenantResolver
+}
+
+func (uc *authUseCase) SetTenantResolver(resolve TenantResolver) { uc.tenantResolver = resolve }
+
+// sessionToken signs a user into a company, opening their usual business unit.
+func (uc *authUseCase) sessionToken(ctx context.Context, user *userDomain.User, companyID *uuid.UUID) (string, error) {
+	var tenantID *uuid.UUID
+	if uc.tenantResolver != nil && companyID != nil {
+		tenantID = uc.tenantResolver(ctx, *companyID, user.ID)
+	}
+	return utils.GenerateJWTWithTenant(user.ID, companyID, tenantID, user.Email, string(user.Role), utils.TokenTypeUser, uc.jwtSecret, uc.jwtExpiry)
 }
 
 func NewAuthUseCase(
@@ -222,14 +241,7 @@ func (uc *authUseCase) Login(ctx context.Context, dto LoginDTO) (*TokenResponseD
 	}
 	user.HasLoggedIn = true
 
-	token, err := utils.GenerateJWT(
-		user.ID,
-		user.CompanyID,
-		user.Email,
-		string(user.Role),
-		uc.jwtSecret,
-		uc.jwtExpiry,
-	)
+	token, err := uc.sessionToken(ctx, user, user.CompanyID)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to generate authentication token")
 	}
@@ -432,6 +444,9 @@ func normalizeThemePreferences(dto UpdateThemePreferencesDTO) UpdateThemePrefere
 			"default": true, "sharp": true, "rounded": true,
 		}),
 		ShowDashboardHub: &showHub,
+		BackgroundDim: pickAllowed(dto.BackgroundDim, "medium", map[string]bool{
+			"soft": true, "medium": true, "clear": true,
+		}),
 	}
 }
 
@@ -498,14 +513,7 @@ func (uc *authUseCase) SwitchCompany(ctx context.Context, userID uuid.UUID, comp
 	}
 
 	activeCompanyID := companyID
-	token, err := utils.GenerateJWT(
-		user.ID,
-		&activeCompanyID,
-		user.Email,
-		string(user.Role),
-		uc.jwtSecret,
-		uc.jwtExpiry,
-	)
+	token, err := uc.sessionToken(ctx, user, &activeCompanyID)
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to generate authentication token")
 	}
@@ -729,6 +737,51 @@ func (uc *authUseCase) ResetPassword(ctx context.Context, dto ResetPasswordDTO) 
 		slog.Error("reset-password: failed to invalidate other tokens", "error", err)
 	}
 
+	return nil
+}
+
+// ChangePassword lets a logged-in user replace their own password. Failures
+// are validation errors, not 401: the session is still valid, and the
+// frontend treats 401 as a reason to log out.
+func (uc *authUseCase) ChangePassword(ctx context.Context, userID uuid.UUID, dto ChangePasswordDTO) error {
+	invalid := func(field, msg string) error {
+		return apperrors.NewValidation(map[string]string{field: msg}, msg)
+	}
+	if len(dto.NewPassword) < 6 {
+		return invalid("newPassword", "Password baru minimal 6 karakter")
+	}
+	// bcrypt rejects anything longer than 72 bytes.
+	if len(dto.NewPassword) > 72 {
+		return invalid("newPassword", "Password baru maksimal 72 karakter")
+	}
+
+	user, err := uc.userRepo.GetByID(ctx, userID)
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to load user")
+	}
+	if user == nil || !user.IsActive {
+		return apperrors.NewNotFound("User not found")
+	}
+	if !utils.CheckPasswordHash(dto.CurrentPassword, user.PasswordHash) {
+		return invalid("currentPassword", "Password lama salah")
+	}
+	if dto.NewPassword == dto.CurrentPassword {
+		return invalid("newPassword", "Password baru harus berbeda dari password lama")
+	}
+
+	passwordHash, err := utils.HashPassword(dto.NewPassword)
+	if err != nil {
+		return apperrors.NewInternal(err, "Failed to hash password")
+	}
+	user.PasswordHash = passwordHash
+	if err := uc.userRepo.Update(ctx, user); err != nil {
+		return apperrors.NewInternal(err, "Failed to update password")
+	}
+
+	// A forgot-password link requested earlier must not outlive the change.
+	if err := uc.resetTokenRepo.InvalidateActiveForUser(ctx, user.ID, time.Now()); err != nil {
+		slog.Error("change-password: failed to invalidate reset tokens", "error", err)
+	}
 	return nil
 }
 

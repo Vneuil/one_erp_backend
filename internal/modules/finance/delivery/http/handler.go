@@ -290,6 +290,28 @@ func (h *Handler) PostJournalEntry(c *fiber.Ctx) error {
 	return response.OK(c, "Journal entry posted successfully", je)
 }
 
+func (h *Handler) SetJournalReferenceNo(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var dto struct {
+		ReferenceNo string `json:"referenceNo"`
+	}
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	je, err := uc.SetJournalReferenceNo(h.ctx(c), id, dto.ReferenceNo)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Journal reference updated successfully", je)
+}
+
 func (h *Handler) ReverseJournalEntry(c *fiber.Ctx) error {
 	uc, err := h.resolve(c)
 	if err != nil {

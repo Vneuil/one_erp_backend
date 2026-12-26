@@ -53,6 +53,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/leave"
 	"github.com/divinecoid/one-backend/internal/modules/lms"
 	"github.com/divinecoid/one-backend/internal/modules/loyalty"
+	"github.com/divinecoid/one-backend/internal/modules/maintenance"
 	"github.com/divinecoid/one-backend/internal/modules/manufacturing"
 	"github.com/divinecoid/one-backend/internal/modules/marketplace"
 	"github.com/divinecoid/one-backend/internal/modules/omnichannel"
@@ -84,6 +85,7 @@ import (
 	taxInfra "github.com/divinecoid/one-backend/internal/modules/tax/infrastructure"
 	"github.com/divinecoid/one-backend/internal/modules/tenant"
 	tenantInfra "github.com/divinecoid/one-backend/internal/modules/tenant/infrastructure"
+	"github.com/divinecoid/one-backend/internal/modules/todo"
 	"github.com/divinecoid/one-backend/internal/modules/user"
 	"github.com/divinecoid/one-backend/internal/modules/warehouse"
 	"github.com/divinecoid/one-backend/internal/modules/workspace"
@@ -258,6 +260,18 @@ func main() {
 
 	authMod := auth.NewModule(db, userMod.Repo, companyMod.Repo, tenantMod.MembershipRepo, rbacMod.Repo, notifier, cfg.Frontend.BaseURL, server.V1, cfg.JWT.Secret, cfg.JWT.ExpiresIn)
 	authMod.SetStorage(objectStore)
+	authMod.SetTenantResolver(func(ctx context.Context, companyID, userID uuid.UUID) *uuid.UUID {
+		tenantDB, err := tenantManager.GetDB(ctx, companyID)
+		if err != nil || tenantDB == nil {
+			return nil
+		}
+		tenantID, err := workspace.LoginTenant(ctx, tenantDB, userID)
+		if err != nil {
+			slog.Warn("failed to resolve the sign-in tenant", "companyId", companyID, "error", err)
+			return nil
+		}
+		return tenantID
+	})
 
 	// Internal, service-to-service endpoints for the standalone abc-backend
 	// (Associate Business Consultant program) to provision real companies
@@ -382,6 +396,8 @@ func main() {
 	device.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	goal.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	support.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
+	todo.NewModule(server.V1, cfg.JWT.Secret, tenantManager, db, objectStore)
+	maintenance.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	systemlogs.NewModule(server.V1, cfg.JWT.Secret)
 	integration.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	report.NewModule(server.V1, cfg.JWT.Secret, tenantManager)

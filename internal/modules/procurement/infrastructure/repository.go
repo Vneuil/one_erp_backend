@@ -118,7 +118,7 @@ func (r *procurementRepository) ListPurchaseOrders(ctx context.Context, query ty
 	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.PurchaseOrder{}))
 	if query.Search != "" {
 		pattern := fmt.Sprintf("%%%s%%", query.Search)
-		db = db.Where("order_no ILIKE ? OR supplier_so_number ILIKE ? OR supplier_invoice_number ILIKE ?", pattern, pattern, pattern)
+		db = db.Where("order_no ILIKE ? OR supplier_so_number ILIKE ? OR supplier_invoice_number ILIKE ? OR supplier_ref_no ILIKE ?", pattern, pattern, pattern, pattern)
 	}
 
 	if err := db.Count(&total).Error; err != nil {

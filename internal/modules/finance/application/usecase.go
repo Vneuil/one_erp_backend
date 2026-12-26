@@ -3,6 +3,7 @@ package application
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -35,6 +36,7 @@ type FinanceUseCase interface {
 	ListJournalEntriesFiltered(ctx context.Context, f domain.JournalFilter) ([]JournalEntryResponseDTO, types.PaginationMeta, error)
 	UpdateJournalVoucherNumber(ctx context.Context, id uuid.UUID, voucherNumber string) (*JournalEntryResponseDTO, error)
 	PostJournalEntry(ctx context.Context, id uuid.UUID) (*JournalEntryResponseDTO, error)
+	SetJournalReferenceNo(ctx context.Context, id uuid.UUID, referenceNo string) (*JournalEntryResponseDTO, error)
 	ReverseJournalEntry(ctx context.Context, id uuid.UUID) (*JournalEntryResponseDTO, error)
 
 	// Payables
@@ -486,6 +488,7 @@ func (uc *financeUseCase) CreateJournalEntry(ctx context.Context, dto CreateJour
 		Period:         period,
 		JournalType:    jType,
 		Memo:           dto.Memo,
+		ReferenceNo:    strings.TrimSpace(dto.ReferenceNo),
 		SourceDoc:      dto.SourceDoc,
 		SourceType:     "manual",
 		Status:         status,
@@ -641,6 +644,27 @@ func (uc *financeUseCase) PostJournalEntry(ctx context.Context, id uuid.UUID) (*
 		if err2 := uc.repo.UpdateJournalEntryStatus(ctx, id, "posted"); err2 != nil {
 			return nil, apperrors.NewInternal(err2, "Failed to post journal entry")
 		}
+	}
+	return uc.enrichJournalResponse(ctx, je), nil
+}
+
+// SetJournalReferenceNo fills in the "Nomor Bukti" of any journal, posted or
+// automatic ones included: it is an annotation and never affects the ledger.
+func (uc *financeUseCase) SetJournalReferenceNo(ctx context.Context, id uuid.UUID, referenceNo string) (*JournalEntryResponseDTO, error) {
+	referenceNo = strings.TrimSpace(referenceNo)
+	if len([]rune(referenceNo)) > 100 {
+		return nil, apperrors.NewBadRequest("Nomor bukti maksimal 100 karakter")
+	}
+	je, err := uc.repo.GetJournalEntryByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to get journal entry")
+	}
+	if je == nil {
+		return nil, apperrors.NewNotFound("Journal entry not found")
+	}
+	je.ReferenceNo = referenceNo
+	if err := uc.repo.UpdateJournalEntry(ctx, je); err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to update journal entry")
 	}
 	return uc.enrichJournalResponse(ctx, je), nil
 }
@@ -1482,33 +1506,43 @@ func (uc *financeUseCase) ProfitAndLoss(ctx context.Context, from, to string) (*
 
 	var revenue, cogs, expense float64
 	var revenueLines, cogsLines, expenseLines []ProfitLossLineDTO
+	lines := []ProfitLossLineDTO{}
 	for _, a := range accounts {
 		s, ok := sumByID[a.ID]
 		if !ok {
 			continue
 		}
+		var amt float64
+		section := "revenue"
 		switch a.Type {
 		case "revenue":
-			amt := round2(s.TotalCredit - s.TotalDebit)
+			amt = round2(s.TotalCredit - s.TotalDebit)
 			revenue += amt
 			if amt != 0 {
-				revenueLines = append(revenueLines, ProfitLossLineDTO{AccountID: a.ID, AccountCode: a.Code, AccountName: a.Name, Amount: amt})
+				revenueLines = append(revenueLines, ProfitLossLineDTO{AccountID: a.ID, AccountCode: a.Code, AccountName: a.Name, Code: a.Code, Name: a.Name, Section: section, Amount: amt})
 			}
 		case "expense":
-			amt := round2(s.TotalDebit - s.TotalCredit)
-			if ClassifyAccount(a) == CategoryCOGS {
+			amt = round2(s.TotalDebit - s.TotalCredit)
+			section = ClassifyAccount(a)
+			if section == CategoryCOGS {
 				cogs += amt
 				if amt != 0 {
-					cogsLines = append(cogsLines, ProfitLossLineDTO{AccountID: a.ID, AccountCode: a.Code, AccountName: a.Name, Amount: amt})
+					cogsLines = append(cogsLines, ProfitLossLineDTO{AccountID: a.ID, AccountCode: a.Code, AccountName: a.Name, Code: a.Code, Name: a.Name, Section: section, Amount: amt})
 				}
 			} else {
 				expense += amt
 				if amt != 0 {
-					expenseLines = append(expenseLines, ProfitLossLineDTO{AccountID: a.ID, AccountCode: a.Code, AccountName: a.Name, Amount: amt})
+					expenseLines = append(expenseLines, ProfitLossLineDTO{AccountID: a.ID, AccountCode: a.Code, AccountName: a.Name, Code: a.Code, Name: a.Name, Section: section, Amount: amt})
 				}
 			}
+		default:
+			continue
+		}
+		if amt != 0 {
+			lines = append(lines, ProfitLossLineDTO{AccountID: a.ID, AccountCode: a.Code, AccountName: a.Name, Code: a.Code, Name: a.Name, Section: section, Amount: amt})
 		}
 	}
+	sort.Slice(lines, func(i, j int) bool { return lines[i].Code < lines[j].Code })
 
 	pct := func(val float64) float64 {
 		if revenue == 0 {
@@ -1525,6 +1559,9 @@ func (uc *financeUseCase) ProfitAndLoss(ctx context.Context, from, to string) (*
 	for i := range expenseLines {
 		expenseLines[i].Percentage = pct(expenseLines[i].Amount)
 	}
+	for i := range lines {
+		lines[i].Percentage = pct(lines[i].Amount)
+	}
 
 	grossProfit := round2(revenue - cogs)
 	netProfit := round2(revenue - cogs - expense)
@@ -1539,6 +1576,7 @@ func (uc *financeUseCase) ProfitAndLoss(ctx context.Context, from, to string) (*
 		RevenueLines:        revenueLines,
 		COGSLines:           cogsLines,
 		ExpenseLines:        expenseLines,
+		Lines:               lines,
 	}, nil
 }
 

@@ -88,6 +88,7 @@ type CreateJournalEntryDTO struct {
 	VoucherNumber string           `json:"voucherNumber,omitempty"`
 	Date          string           `json:"date"`
 	Memo          string           `json:"memo"`
+	ReferenceNo   string           `json:"referenceNo,omitempty"`
 	SourceDoc     string           `json:"sourceDoc"`
 	JournalType   string           `json:"journalType,omitempty"`
 	AutoPost      bool             `json:"autoPost,omitempty"`
@@ -120,6 +121,7 @@ type JournalEntryResponseDTO struct {
 	JournalType    string                   `json:"journalType,omitempty"`
 	Memo           string                   `json:"memo"`
 	SourceDoc      string                   `json:"sourceDoc"`
+	ReferenceNo    string                   `json:"referenceNo"`
 	SourceType     string                   `json:"sourceType,omitempty"`
 	SourceID       *uuid.UUID               `json:"sourceId,omitempty"`
 	Status         string                   `json:"status"`
@@ -175,6 +177,7 @@ func ToJournalEntryResponse(je *domain.JournalEntry) *JournalEntryResponseDTO {
 		JournalType:    je.JournalType,
 		Memo:           je.Memo,
 		SourceDoc:      je.SourceDoc,
+		ReferenceNo:    je.ReferenceNo,
 		SourceType:     je.SourceType,
 		SourceID:       je.SourceID,
 		Status:         je.Status,
@@ -476,10 +479,15 @@ type TrialBalanceDTO struct {
 	IsBalanced          bool                  `json:"isBalanced"`
 }
 
+// ProfitLossLineDTO is one account row in the Profit & Loss statement.
+// Section is "revenue" or the expense category (cogs, marketing, admin_general, non_operating).
 type ProfitLossLineDTO struct {
-	AccountID   uuid.UUID `json:"accountId"`
-	AccountCode string    `json:"accountCode"`
-	AccountName string    `json:"accountName"`
+	AccountID   uuid.UUID `json:"accountId,omitempty"`
+	AccountCode string    `json:"accountCode,omitempty"`
+	AccountName string    `json:"accountName,omitempty"`
+	Code        string    `json:"code,omitempty"`
+	Name        string    `json:"name,omitempty"`
+	Section     string    `json:"section,omitempty"`
 	Amount      float64   `json:"amount"`
 	Percentage  float64   `json:"percentage"`
 }
@@ -499,6 +507,8 @@ type ProfitLossDTO struct {
 	RevenueLines        []ProfitLossLineDTO `json:"revenueLines,omitempty"`
 	COGSLines           []ProfitLossLineDTO `json:"cogsLines,omitempty"`
 	ExpenseLines        []ProfitLossLineDTO `json:"expenseLines,omitempty"`
+	// Lines is the per-account detail behind the totals above.
+	Lines []ProfitLossLineDTO `json:"lines"`
 }
 
 type BalanceSheetDTO struct {

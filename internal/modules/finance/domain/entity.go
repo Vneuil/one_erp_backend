@@ -45,6 +45,8 @@ type JournalEntry struct {
 	JournalType    string        `gorm:"type:varchar(20);index" json:"journalType,omitempty"`
 	Memo           string        `gorm:"type:text" json:"memo"`
 	SourceDoc      string        `gorm:"type:varchar(100)" json:"sourceDoc"`
+	// ReferenceNo is the free-text "Nomor Bukti" typed by the user; empty by default.
+	ReferenceNo    string        `gorm:"type:varchar(100)" json:"referenceNo"`
 	SourceType     string        `gorm:"type:varchar(40);index" json:"sourceType,omitempty"`
 	SourceID       *uuid.UUID    `gorm:"type:uuid;index" json:"sourceId,omitempty"`
 	Status         string        `gorm:"type:varchar(50);default:'draft'" json:"status"`

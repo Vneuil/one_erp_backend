@@ -29,6 +29,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	journal.Get("/:id", h.GetJournalEntryByID)
 	journal.Patch("/:id/voucher-number", h.UpdateJournalVoucherNumber)
 	journal.Post("/:id/post", h.PostJournalEntry)
+	journal.Put("/:id/reference", h.SetJournalReferenceNo)
 	journal.Post("/:id/reverse", h.ReverseJournalEntry)
 
 	payables := finance.Group("/payables")

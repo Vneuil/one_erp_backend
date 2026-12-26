@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -86,8 +87,37 @@ func formatWithCommas(n int64) string {
 	return b.String()
 }
 
+func normalizeRefLabel(v string) string {
+	if strings.TrimSpace(v) == "PO. #" {
+		return "PO. #"
+	}
+	return "Ref #"
+}
+
+// withPartyName puts the party's name above its address, as printed on the PL.
+func withPartyName(name, address string) string {
+	name, address = strings.TrimSpace(name), strings.TrimSpace(address)
+	if address == "" || name == "" || strings.Contains(strings.ToLower(address), strings.ToLower(name)) {
+		return address
+	}
+	return name + "\n" + address
+}
+
+// formatWeightNumber always shows two decimals (three when needed).
+func formatWeightNumber(v float64) string {
+	s := formatQtyNumber(v)
+	i := strings.IndexByte(s, '.')
+	switch {
+	case i < 0:
+		return s + ".00"
+	case len(s)-i-1 == 1:
+		return s + "0"
+	}
+	return s
+}
+
 // BuildPackingListSayTotal builds the summary sentence e.g.
-// "Say Total 800 Bags + 2 Pcs, G.W 20,160 kg".
+// "Say Total 800 Bags + 2 Pcs around G.W 20,160.00 kg".
 func BuildPackingListSayTotal(lines []domain.PackingListLine, totalGW float64) string {
 	type unitGroup struct {
 		unit string
@@ -121,7 +151,7 @@ func BuildPackingListSayTotal(lines []domain.PackingListLine, totalGW float64) s
 	if len(qtyParts) > 0 {
 		qtyText = strings.Join(qtyParts, " + ")
 	}
-	return fmt.Sprintf("Say Total %s, G.W %s kg", qtyText, formatQtyNumber(totalGW))
+	return fmt.Sprintf("Say Total %s around G.W %s kg", qtyText, formatWeightNumber(totalGW))
 }
 
 func round3(v float64) float64 {
@@ -174,6 +204,7 @@ type CreatePackingListDTO struct {
 	CustomerName       string               `json:"customerName,omitempty"`
 	IssueDate          string               `json:"issueDate,omitempty"`
 	RefNumber          string               `json:"refNumber,omitempty"`
+	RefLabel           string               `json:"refLabel,omitempty"`
 	InvoiceTo          string               `json:"invoiceTo,omitempty"`
 	DeliverTo          string               `json:"deliverTo,omitempty"`
 	ConsigneeTaxID     string               `json:"consigneeTaxId,omitempty"`
@@ -235,6 +266,7 @@ type UpdatePackingListDTO struct {
 	CustomerName       *string              `json:"customerName,omitempty"`
 	IssueDate          *string              `json:"issueDate,omitempty"`
 	RefNumber          *string              `json:"refNumber,omitempty"`
+	RefLabel           *string              `json:"refLabel,omitempty"`
 	InvoiceTo          *string              `json:"invoiceTo,omitempty"`
 	DeliverTo          *string              `json:"deliverTo,omitempty"`
 	ConsigneeTaxID     *string              `json:"consigneeTaxId,omitempty"`
@@ -350,6 +382,67 @@ func buildPackingListLines(dtos []PackingListLineDTO) ([]domain.PackingListLine,
 	return lines, round3(totalNW), round3(totalGW), nil
 }
 
+var plRevisionSuffix = regexp.MustCompile(`(?i)-R\d+$`)
+
+// availableNumber returns number if it is unused. A number held only by a
+// cancelled Packing List stays with that document for the audit trail, and the
+// replacement gets the next free revision (PL-001-1226 -> PL-001-1226-R1).
+func (uc *packingListUseCase) availableNumber(ctx context.Context, number string) (string, error) {
+	existing, err := uc.repo.GetByNumber(ctx, number)
+	if err != nil {
+		return "", apperrors.NewInternal(err, "Gagal memeriksa nomor Packing List")
+	}
+	if existing == nil {
+		return number, nil
+	}
+	if existing.Status != domain.PackingListStatusCancelled {
+		return "", apperrors.NewConflict(fmt.Sprintf("Nomor Packing List '%s' sudah digunakan", number))
+	}
+	base := plRevisionSuffix.ReplaceAllString(number, "")
+	for rev := 1; rev <= 100; rev++ {
+		candidate := fmt.Sprintf("%s-R%d", base, rev)
+		taken, err := uc.repo.GetByNumber(ctx, candidate)
+		if err != nil {
+			return "", apperrors.NewInternal(err, "Gagal memeriksa nomor Packing List")
+		}
+		if taken == nil {
+			return candidate, nil
+		}
+	}
+	return "", apperrors.NewConflict(fmt.Sprintf("Revisi nomor Packing List '%s' sudah habis", base))
+}
+
+// ensureCIUsable rejects a cancelled CI, and a CI that already has a Packing
+// List which is not cancelled (other than selfID).
+func (uc *packingListUseCase) ensureCIUsable(ctx context.Context, ci *domain.TradeInvoice, selfID uuid.UUID) error {
+	if ci.Status == domain.TradeStatusCancelled {
+		return apperrors.NewConflict(fmt.Sprintf("Commercial Invoice '%s' sudah dibatalkan", ci.Number))
+	}
+	filter := domain.PackingListFilter{TradeInvoiceID: &ci.ID}
+	filter.Page, filter.PerPage = 1, 100
+	linked, _, err := uc.repo.List(ctx, filter)
+	if err != nil {
+		return apperrors.NewInternal(err, "Gagal memeriksa Packing List dari Commercial Invoice")
+	}
+	for _, other := range linked {
+		if other.ID != selfID && other.Status != domain.PackingListStatusCancelled {
+			return apperrors.NewConflict(fmt.Sprintf("Commercial Invoice '%s' sudah punya Packing List %s. Batalkan dulu Packing List tersebut.", ci.Number, other.Number))
+		}
+	}
+	return nil
+}
+
+func (uc *packingListUseCase) loadCI(ctx context.Context, id uuid.UUID) (*domain.TradeInvoice, error) {
+	ci, err := uc.tradeRepo.GetByID(ctx, id)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal memuat Commercial Invoice")
+	}
+	if ci == nil {
+		return nil, apperrors.NewNotFound("Commercial Invoice tidak ditemukan")
+	}
+	return ci, nil
+}
+
 func (uc *packingListUseCase) Create(ctx context.Context, dto CreatePackingListDTO) (*domain.PackingList, error) {
 	issueDate := strings.TrimSpace(dto.IssueDate)
 	if issueDate == "" {
@@ -364,6 +457,7 @@ func (uc *packingListUseCase) Create(ctx context.Context, dto CreatePackingListD
 		CustomerName:       strings.TrimSpace(dto.CustomerName),
 		IssueDate:          issueDate,
 		RefNumber:          strings.TrimSpace(dto.RefNumber),
+		RefLabel:           normalizeRefLabel(dto.RefLabel),
 		InvoiceTo:          strings.TrimSpace(dto.InvoiceTo),
 		DeliverTo:          strings.TrimSpace(dto.DeliverTo),
 		ConsigneeTaxID:     strings.TrimSpace(dto.ConsigneeTaxID),
@@ -388,12 +482,12 @@ func (uc *packingListUseCase) Create(ctx context.Context, dto CreatePackingListD
 
 	var linkedCI *domain.TradeInvoice
 	if dto.TradeInvoiceID != nil && uc.tradeRepo != nil {
-		ci, err := uc.tradeRepo.GetByID(ctx, *dto.TradeInvoiceID)
+		ci, err := uc.loadCI(ctx, *dto.TradeInvoiceID)
 		if err != nil {
-			return nil, apperrors.NewInternal(err, "Gagal memuat Commercial Invoice")
+			return nil, err
 		}
-		if ci == nil {
-			return nil, apperrors.NewNotFound("Commercial Invoice tidak ditemukan")
+		if err := uc.ensureCIUsable(ctx, ci, uuid.Nil); err != nil {
+			return nil, err
 		}
 		linkedCI = ci
 		if pl.TradeInvoiceNumber == "" {
@@ -409,10 +503,10 @@ func (uc *packingListUseCase) Create(ctx context.Context, dto CreatePackingListD
 			pl.SalesOrderID = ci.SalesOrderID
 		}
 		if pl.InvoiceTo == "" {
-			pl.InvoiceTo = ci.BillingAddr
+			pl.InvoiceTo = withPartyName(pl.CustomerName, ci.BillingAddr)
 		}
 		if pl.DeliverTo == "" {
-			pl.DeliverTo = ci.ShippingAddr
+			pl.DeliverTo = withPartyName(pl.CustomerName, ci.ShippingAddr)
 		}
 		if pl.RefNumber == "" && ci.CustomerPONumber != "" {
 			pl.RefNumber = ci.CustomerPONumber
@@ -440,12 +534,9 @@ func (uc *packingListUseCase) Create(ctx context.Context, dto CreatePackingListD
 		}
 	}
 
-	existing, err := uc.repo.GetByNumber(ctx, number)
+	number, err := uc.availableNumber(ctx, number)
 	if err != nil {
-		return nil, apperrors.NewInternal(err, "Gagal memeriksa nomor Packing List")
-	}
-	if existing != nil {
-		return nil, apperrors.NewConflict(fmt.Sprintf("Nomor Packing List '%s' sudah digunakan", number))
+		return nil, err
 	}
 	pl.Number = number
 
@@ -511,6 +602,16 @@ func (uc *packingListUseCase) Update(ctx context.Context, id uuid.UUID, dto Upda
 		}
 	}
 	if dto.TradeInvoiceID != nil {
+		changed := pl.TradeInvoiceID == nil || *pl.TradeInvoiceID != *dto.TradeInvoiceID
+		if changed && uc.tradeRepo != nil {
+			ci, err := uc.loadCI(ctx, *dto.TradeInvoiceID)
+			if err != nil {
+				return nil, err
+			}
+			if err := uc.ensureCIUsable(ctx, ci, pl.ID); err != nil {
+				return nil, err
+			}
+		}
 		pl.TradeInvoiceID = dto.TradeInvoiceID
 	}
 	if dto.TradeInvoiceNumber != nil {
@@ -532,6 +633,9 @@ func (uc *packingListUseCase) Update(ctx context.Context, id uuid.UUID, dto Upda
 	}
 	if dto.RefNumber != nil {
 		pl.RefNumber = strings.TrimSpace(*dto.RefNumber)
+	}
+	if dto.RefLabel != nil {
+		pl.RefLabel = normalizeRefLabel(*dto.RefLabel)
 	}
 	if dto.InvoiceTo != nil {
 		pl.InvoiceTo = strings.TrimSpace(*dto.InvoiceTo)
@@ -625,6 +729,15 @@ func (uc *packingListUseCase) Issue(ctx context.Context, id uuid.UUID) (*domain.
 	}
 	if len(pl.Lines) == 0 {
 		return nil, apperrors.NewBadRequest("Packing List harus memiliki minimal 1 baris barang sebelum diterbitkan")
+	}
+	if pl.TradeInvoiceID != nil && uc.tradeRepo != nil {
+		ci, err := uc.tradeRepo.GetByID(ctx, *pl.TradeInvoiceID)
+		if err != nil {
+			return nil, apperrors.NewInternal(err, "Gagal memuat Commercial Invoice")
+		}
+		if ci != nil && ci.Status == domain.TradeStatusCancelled {
+			return nil, apperrors.NewConflict(fmt.Sprintf("Commercial Invoice '%s' sudah dibatalkan", ci.Number))
+		}
 	}
 	now := time.Now()
 	pl.Status = domain.PackingListStatusIssued

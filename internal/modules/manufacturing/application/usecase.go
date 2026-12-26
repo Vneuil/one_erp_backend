@@ -1009,57 +1009,10 @@ func (uc *manufacturingUseCase) CreateOvenLog(ctx context.Context, dto CreateOve
 		return nil, apperrors.NewInternal(err, "Failed to generate oven log number")
 	}
 
-	var totalWet, totalDry float64
-	cycles := make([]domain.OvenCycleLine, 0, len(dto.Cycles))
-	for _, c := range dto.Cycles {
-		if c.MoistureContent > 2.0 {
-			return nil, apperrors.NewBadRequest(fmt.Sprintf("Siklus #%d memiliki kadar air %.2f%% melebihi batas maksimal LHO 2.0%%; lakukan re-oven sebelum menyimpan", c.CycleNumber, c.MoistureContent))
-		}
-		paperWeight := c.PaperWeight
-		if c.TrayCount > 0 {
-			paperWeight = math.Round(float64(c.TrayCount)*0.02*10000) / 10000
-		}
-		netWet := c.NetWetWeight
-		if netWet <= 0 {
-			netWet = c.GrossInWeight - c.TrayWeight - paperWeight
-			if netWet < 0 {
-				netWet = 0
-			}
-		}
-		netDry := c.GrossOutWeight - c.TrayWeight - paperWeight
-		if netDry < 0 {
-			netDry = 0
-		}
-		var lossPct float64
-		if netWet > 0 {
-			lossPct = math.Round((((netWet-netDry)/netWet)*100)*100) / 100
-		}
-		totalWet += netWet
-		totalDry += netDry
-
-		cycles = append(cycles, domain.OvenCycleLine{
-			CycleNumber:         c.CycleNumber,
-			TimeIn:              c.TimeIn,
-			TimeOut:             c.TimeOut,
-			Temperature:         c.Temperature,
-			FinalTemperature:    c.FinalTemperature,
-			TrayCount:           c.TrayCount,
-			TrayWeight:          c.TrayWeight,
-			PaperWeight:         paperWeight,
-			GrossInWeight:       c.GrossInWeight,
-			GrossOutWeight:      c.GrossOutWeight,
-			NetWetWeight:        netWet,
-			NetDryWeight:        netDry,
-			MoistureLossPercent: lossPct,
-			MoistureContent:     c.MoistureContent,
-			Notes:               c.Notes,
-		})
+	if err := validateOvenCycles(dto.Cycles); err != nil {
+		return nil, err
 	}
-
-	var avgLoss float64
-	if totalWet > 0 {
-		avgLoss = ((totalWet - totalDry) / totalWet) * 100
-	}
+	cycles, totalWet, totalDry, avgLoss := buildOvenCycles(uuid.Nil, dto.Cycles)
 
 	log := &domain.OvenProductionLog{
 		DocumentLockFields: types.DocumentLockFields{DocumentStatus: types.DocStatusDraft},
@@ -1085,10 +1038,38 @@ func (uc *manufacturingUseCase) CreateOvenLog(ctx context.Context, dto CreateOve
 	return log, nil
 }
 
+func validateOvenCycles(cycles []OvenCycleLineDTO) error {
+	for _, c := range cycles {
+		if c.MoistureContent > 2.0 {
+			return apperrors.NewBadRequest(fmt.Sprintf("Siklus #%d memiliki kadar air %.2f%% melebihi batas maksimal LHO 2.0%%; lakukan re-oven sebelum menyimpan", c.CycleNumber, c.MoistureContent))
+		}
+		if len(c.Trays) > 0 && c.NetWetWeight <= 0 {
+			return apperrors.NewBadRequest(fmt.Sprintf("Siklus #%d: berat awal sebelum oven wajib diisi", c.CycleNumber))
+		}
+		for i, t := range c.Trays {
+			if t.TrayWeight <= 0 || t.GrossOutWeight <= t.TrayWeight {
+				return apperrors.NewBadRequest(fmt.Sprintf("Siklus #%d loyang %d: berat loyang harus diisi dan lebih kecil dari berat kotor", c.CycleNumber, i+1))
+			}
+		}
+	}
+	return nil
+}
+
+// round3 drops floating point noise from summed weights (grams precision).
+func round3(v float64) float64 { return math.Round(v*1000) / 1000 }
+
 func buildOvenCycles(ovenLogID uuid.UUID, rawCycles []OvenCycleLineDTO) ([]domain.OvenCycleLine, float64, float64, float64) {
 	var totalWet, totalDry float64
 	cycles := make([]domain.OvenCycleLine, 0, len(rawCycles))
 	for _, c := range rawCycles {
+		if len(c.Trays) > 0 {
+			c.TrayCount, c.TrayWeight, c.GrossOutWeight = len(c.Trays), 0, 0
+			for _, t := range c.Trays {
+				c.TrayWeight += t.TrayWeight
+				c.GrossOutWeight += t.GrossOutWeight
+			}
+			c.TrayWeight, c.GrossOutWeight = round3(c.TrayWeight), round3(c.GrossOutWeight)
+		}
 		paperWeight := c.PaperWeight
 		if c.TrayCount > 0 {
 			paperWeight = math.Round(float64(c.TrayCount)*0.02*10000) / 10000
@@ -1100,7 +1081,7 @@ func buildOvenCycles(ovenLogID uuid.UUID, rawCycles []OvenCycleLineDTO) ([]domai
 				netWet = 0
 			}
 		}
-		netDry := c.GrossOutWeight - c.TrayWeight - paperWeight
+		netDry := round3(c.GrossOutWeight - c.TrayWeight - paperWeight)
 		if netDry < 0 {
 			netDry = 0
 		}
@@ -1128,13 +1109,14 @@ func buildOvenCycles(ovenLogID uuid.UUID, rawCycles []OvenCycleLineDTO) ([]domai
 			MoistureLossPercent: lossPct,
 			MoistureContent:     c.MoistureContent,
 			Notes:               c.Notes,
+			Trays:               c.Trays,
 		})
 	}
 	var avgLoss float64
 	if totalWet > 0 {
 		avgLoss = ((totalWet - totalDry) / totalWet) * 100
 	}
-	return cycles, totalWet, totalDry, avgLoss
+	return cycles, round3(totalWet), round3(totalDry), avgLoss
 }
 
 func (uc *manufacturingUseCase) UpdateOvenLog(ctx context.Context, id uuid.UUID, dto UpdateOvenLogDTO) (*domain.OvenProductionLog, error) {
@@ -1169,10 +1151,8 @@ func (uc *manufacturingUseCase) UpdateOvenLog(ctx context.Context, id uuid.UUID,
 	}
 
 	if dto.Cycles != nil {
-		for _, c := range dto.Cycles {
-			if c.MoistureContent > 2.0 {
-				return nil, apperrors.NewBadRequest(fmt.Sprintf("Siklus #%d memiliki kadar air %.2f%% melebihi batas maksimal LHO 2.0%%; lakukan re-oven sebelum menyimpan", c.CycleNumber, c.MoistureContent))
-			}
+		if err := validateOvenCycles(dto.Cycles); err != nil {
+			return nil, err
 		}
 		cycles, totalWet, totalDry, avgLoss := buildOvenCycles(existing.ID, dto.Cycles)
 		existing.Cycles = cycles
