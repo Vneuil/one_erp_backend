@@ -2772,9 +2772,6 @@ func (uc *salesUseCase) LastSalePrice(ctx context.Context, customerName string, 
 
 func (uc *salesUseCase) CreateCustomerPO(ctx context.Context, dto CreateCustomerPODTO) (*CustomerPOResponseDTO, error) {
 	poNumber := strings.TrimSpace(dto.PoNumber)
-	if poNumber == "" {
-		return nil, apperrors.NewBadRequest("Nomor PO Masuk wajib diisi")
-	}
 	customerName := strings.TrimSpace(dto.CustomerName)
 	if customerName == "" {
 		return nil, apperrors.NewBadRequest("Nama pelanggan wajib diisi")
@@ -2871,8 +2868,8 @@ func (uc *salesUseCase) UpdateCustomerPO(ctx context.Context, id uuid.UUID, dto 
 		return nil, apperrors.NewConflict("PO Masuk hanya dapat diubah saat berstatus Draft, Rejected, atau Revised")
 	}
 
-	if dto.PoNumber != "" {
-		po.PoNumber = strings.TrimSpace(dto.PoNumber)
+	if dto.PoNumber != nil {
+		po.PoNumber = strings.TrimSpace(*dto.PoNumber)
 	}
 	if dto.CustomerName != "" {
 		po.CustomerName = strings.TrimSpace(dto.CustomerName)
@@ -3014,12 +3011,18 @@ func (uc *salesUseCase) SubmitCustomerPO(ctx context.Context, id uuid.UUID) (*Cu
 		return nil, apperrors.NewBadRequest("PO Masuk belum memiliki barang")
 	}
 
+	// Nomor PO pelanggan opsional; approval tetap butuh label yang terbaca.
+	documentNumber := po.PoNumber
+	if documentNumber == "" {
+		documentNumber = "Tanpa No. PO " + po.PoDate
+	}
+
 	requiresApproval := false
 	if uc.approvalUC != nil {
 		result, err := uc.approvalUC.SubmitDocument(ctx, approvalApp.SubmitDocumentDTO{
 			DocumentType:   customerPODocumentType,
 			DocumentID:     po.ID,
-			DocumentNumber: po.PoNumber,
+			DocumentNumber: documentNumber,
 			Amount:         po.TotalAmount,
 			RequesterName:  po.CustomerName,
 		})

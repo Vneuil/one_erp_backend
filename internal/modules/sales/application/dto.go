@@ -288,7 +288,7 @@ type CreateCustomerPODTO struct {
 }
 
 type UpdateCustomerPODTO struct {
-	PoNumber      string              `json:"poNumber"`
+	PoNumber      *string             `json:"poNumber"`
 	CustomerID    *uuid.UUID          `json:"customerId,omitempty"`
 	CustomerName  string              `json:"customerName"`
 	PaymentTermID *uuid.UUID          `json:"paymentTermId,omitempty"`
