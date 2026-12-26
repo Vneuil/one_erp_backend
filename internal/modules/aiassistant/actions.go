@@ -224,6 +224,12 @@ func executeAction(ctx, userCtx context.Context, db *gorm.DB, cl Caller, a *Pend
 		if json.Unmarshal(res.Data, &doc) == nil && doc.InvoiceNumber != "" {
 			outMsg += " Nomor invoice: " + doc.InvoiceNumber + "."
 		}
+		var so struct {
+			OrderNumber string `json:"orderNumber"`
+		}
+		if a.Tool == "propose_create_sales_order" && json.Unmarshal(res.Data, &so) == nil && so.OrderNumber != "" {
+			outMsg += " Nomor Sales Order: " + so.OrderNumber + "."
+		}
 	}
 	db.WithContext(bg).Model(&PendingAction{}).Where("id = ?", a.ID).Updates(upd)
 

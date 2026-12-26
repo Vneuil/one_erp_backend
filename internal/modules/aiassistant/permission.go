@@ -21,6 +21,7 @@ var toolNeeds = map[string][]string{
 	"payable_balances":    {"report", "finance"},
 	"find_customers":      {"customers"},
 	"find_sales_orders":   {"sales"},
+	"find_products":       {"sales"},
 }
 
 // canUseTool reports whether the caller in ctx may run the tool. It follows the
@@ -68,11 +69,12 @@ type writeNeed struct{ module, action string }
 // create/edit/delete right. The confirmed action is then executed through the
 // real REST API, so Enforce checks it a third time.
 var writeNeeds = map[string]writeNeed{
-	"propose_create_customer": {"customers", "create"},
-	"propose_update_customer": {"customers", "edit"},
-	"propose_delete_customer": {"customers", "delete"},
-	"propose_create_invoice":  {"sales", "create"},
-	"propose_invoice_term":    {"sales", "create"},
+	"propose_create_customer":    {"customers", "create"},
+	"propose_update_customer":    {"customers", "edit"},
+	"propose_delete_customer":    {"customers", "delete"},
+	"propose_create_invoice":     {"sales", "create"},
+	"propose_create_sales_order": {"sales", "create"},
+	"propose_invoice_term":       {"sales", "create"},
 }
 
 func roleCan(ctx context.Context, module, action string) bool {

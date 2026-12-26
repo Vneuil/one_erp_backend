@@ -54,7 +54,13 @@ const writePrompt = "\n\nAKSI TULIS: Anda boleh MENGUSULKAN pembuatan/perubahan/
 	"Bila pengguna berkata \"buat jadwal\" atau \"buat aja\" dalam konteks ini, maksudnya membuat invoice termin tersebut. " +
 	"B. SO tanpa billingSchedule, atau tanpa SO (pelanggan dan nilai): pastikan apakah kena PPN, lalu gunakan propose_create_invoice. " +
 	"Tanyakan sekaligus hanya yang belum diketahui; untuk tanggal, jatuh tempo, diskon, biaya tambahan, dan catatan, tawarkan satu kalimat nilai bawaan (hari ini, sesuai termin SO, tanpa) untuk disetujui atau dikoreksi, jangan ditanyakan satu per satu. " +
-	"Invoice yang dibuat berstatus draft; pengajuan dan persetujuan dilakukan pengguna sendiri di menu Penjualan."
+	"Invoice yang dibuat berstatus draft; pengajuan dan persetujuan dilakukan pengguna sendiri di menu Penjualan." +
+	"\n\nSALES ORDER: kumpulkan pelanggan, barang beserta jumlah dan harga, serta apakah kena PPN; tanyakan sekaligus hanya yang belum diketahui. " +
+	"Cari pelanggan dengan find_customers dan produk dengan find_products. Cocokkan satuan produk dengan yang disebut pengguna; bila berbeda, tanyakan. " +
+	"Harga boleh dikosongkan bila pengguna ingin memakai harga terakhir pelanggan. Gudang, termin, tanggal kirim, alamat, dan nomor PO tidak perlu ditanyakan kecuali diminta tool atau disebut pengguna. " +
+	"Setelah jelas, ringkas singkat, minta persetujuan, lalu panggil propose_create_sales_order. " +
+	"Diskon, biaya tambahan, uang muka, lampiran, dan pesanan ekspor tidak bisa lewat asisten; arahkan ke menu Penjualan. " +
+	"Sales Order yang dibuat berstatus draft."
 
 // maxToolCallsPerTurn bounds how many tool calls one user message may trigger
 // (provider loops allow several rounds, each possibly with parallel calls).
