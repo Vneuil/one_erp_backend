@@ -13,6 +13,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/modules/procurement/domain"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/divinecoid/one-backend/internal/shared/withholding"
 	"github.com/google/uuid"
 )
 
@@ -60,11 +61,24 @@ func allocateDebit(invoices []domain.PurchaseInvoice, value float64) []debitAllo
 }
 
 // PurchaseReturnLedgerEntry is the debit note: Dr Accounts Payable / Cr
-// Inventory, with the creditable PPN Masukan credited back separately.
+// Inventory, with the creditable PPN Masukan credited back separately. When
+// PPh withholding applies on the return (S3-07), PPh Payable is debited back
+// and AP is debited by the net amount so the entry stays balanced.
 func PurchaseReturnLedgerEntry(r *domain.PurchaseReturn, creditableVAT float64) financeApp.LedgerEntry {
+	apDebit := round2(r.CreditedAmount - r.PPhAmount)
+	if apDebit < 0 {
+		apDebit = 0
+	}
 	lines := []financeApp.LedgerLine{
-		{AccountCode: financeApp.AccountPayable, Debit: r.CreditedAmount, Description: r.SupplierName},
+		{AccountCode: financeApp.AccountPayable, Debit: apDebit, Description: r.SupplierName},
 		{AccountCode: financeApp.AccountInventory, Credit: round2(r.CreditedAmount - creditableVAT), Description: r.ReturnNo},
+	}
+	if r.PPhAmount > 0 {
+		lines = append(lines, financeApp.LedgerLine{
+			AccountCode: withholding.AccountCode(r.PPhType),
+			Debit:       r.PPhAmount,
+			Description: withholding.Label(r.PPhType) + " retur " + r.ReturnNo,
+		})
 	}
 	if creditableVAT > 0 {
 		lines = append(lines, financeApp.LedgerLine{AccountCode: financeApp.AccountInputVAT, Credit: creditableVAT, Description: "PPN Masukan retur " + r.ReturnNo})
@@ -194,6 +208,37 @@ func (uc *procurementUseCase) CreatePurchaseReturn(ctx context.Context, dto Crea
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to generate purchase return number")
 	}
+	var pphType string
+	var pphRate, pphBase, pphAmount float64
+	if dto.ApplyPPh || strings.TrimSpace(dto.PPhType) != "" {
+		pphType = withholding.NormalizeType(dto.PPhType)
+		if pphType == "" && len(allocs) > 0 {
+			pphType = withholding.NormalizeType(allocs[0].Invoice.PPhType)
+		}
+		if pphType == "" {
+			pphType = withholding.TypePPh23
+		}
+		grossForPPh := round2(debited)
+		if grossForPPh <= 0 {
+			grossForPPh = total
+		}
+		taxBaseForPPh := round2(grossForPPh - vat)
+		if dto.PPhAmount > 0 {
+			pphBase = taxBaseForPPh
+			pphRate = dto.PPhRate
+			pphAmount = round2(dto.PPhAmount)
+		} else {
+			rate := dto.PPhRate
+			if rate <= 0 && len(allocs) > 0 && allocs[0].Invoice.PPhType == pphType && allocs[0].Invoice.PPhRate > 0 {
+				rate = allocs[0].Invoice.PPhRate
+			}
+			pphBase, pphRate, pphAmount = withholding.Calculate(pphType, grossForPPh, taxBaseForPPh, rate)
+		}
+		if debited > 0 && pphAmount > debited {
+			return nil, apperrors.NewBadRequest("Potongan PPh retur tidak boleh melebihi nilai kredit retur")
+		}
+	}
+
 	ret := &domain.PurchaseReturn{
 		ReturnNo:            retNo,
 		GoodsReceiptID:      dto.GoodsReceiptID,
@@ -206,6 +251,10 @@ func (uc *procurementUseCase) CreatePurchaseReturn(ctx context.Context, dto Crea
 		CreditedAmount:      round2(debited),
 		VATAmount:           round2(vat),
 		CreditableVATAmount: round2(creditableVAT),
+		PPhType:             pphType,
+		PPhRate:             pphRate,
+		PPhBase:             pphBase,
+		PPhAmount:           pphAmount,
 		Lines:               lines,
 	}
 	if err := uc.repo.CreatePurchaseReturn(ctx, ret); err != nil {
@@ -220,7 +269,7 @@ func (uc *procurementUseCase) CreatePurchaseReturn(ctx context.Context, dto Crea
 		for _, a := range allocs {
 			inv := a.Invoice
 			inv.CreditedAmount = round2(inv.CreditedAmount + a.Amount)
-			inv.Status = purchaseInvoiceStatus(inv.TotalAmount-inv.CreditedAmount, inv.PaidAmount, inv.DueDate)
+			inv.Status = purchaseInvoiceStatus(inv.TotalAmount-inv.PPhAmount-inv.CreditedAmount, inv.PaidAmount, inv.DueDate)
 			if err := uc.repo.UpdatePurchaseInvoice(ctx, inv); err != nil {
 				slog.Error("procurement: failed to apply debit to invoice", "invoice", inv.ID, "error", err)
 				continue

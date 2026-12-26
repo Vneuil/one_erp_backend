@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"strings"
 	"time"
 
 	financeApp "github.com/divinecoid/one-backend/internal/modules/finance/application"
@@ -62,16 +63,33 @@ func allocateCredit(invoices []domain.Invoice, value float64) []creditAllocation
 }
 
 // SalesReturnLedgerEntry is the credit note: Dr Sales Returns (revenue) and
-// Dr PPN Keluaran / Cr Accounts Receivable.
+// Dr PPN Keluaran / Cr Accounts Receivable, converted to IDR when FC (S3-09).
 func SalesReturnLedgerEntry(r *domain.SalesReturn) financeApp.LedgerEntry {
-	revenue := round2(r.CreditedAmount - r.VATAmount)
+	curr := r.Currency
+	if curr == "" {
+		curr = "IDR"
+	}
+	rate := r.ExchangeRate
+	if rate <= 0 || curr == "IDR" {
+		rate = 1
+	}
+	conv := func(v float64) float64 {
+		if rate == 1 {
+			return round2(v)
+		}
+		return round2(v * rate)
+	}
+	revenueFC := round2(r.CreditedAmount - r.VATAmount)
+	totalIDR := conv(r.CreditedAmount)
+	vatIDR := conv(r.VATAmount)
+	revenueIDR := round2(totalIDR - vatIDR)
 	return financeApp.LedgerEntry{
 		SourceDoc: SalesReturnSourcePrefix + r.ID.String(),
 		Memo:      "Sales return " + r.ReturnNo + " - " + r.CustomerName,
 		Lines: []financeApp.LedgerLine{
-			{AccountCode: financeApp.AccountSalesReturns, Debit: revenue, Description: r.ReturnNo},
-			{AccountCode: financeApp.AccountSalesTaxPayable, Debit: r.VATAmount, Description: "PPN retur " + r.ReturnNo},
-			{AccountCode: financeApp.AccountReceivble, Credit: r.CreditedAmount, Description: r.CustomerName},
+			{AccountCode: financeApp.AccountSalesReturns, Debit: revenueIDR, Currency: curr, ExchangeRate: rate, DebitFC: revenueFC, Description: r.ReturnNo},
+			{AccountCode: financeApp.AccountSalesTaxPayable, Debit: vatIDR, Currency: curr, ExchangeRate: rate, DebitFC: r.VATAmount, Description: "PPN retur " + r.ReturnNo},
+			{AccountCode: financeApp.AccountReceivble, Credit: totalIDR, Currency: curr, ExchangeRate: rate, CreditFC: r.CreditedAmount, Description: r.CustomerName},
 		},
 	}
 }
@@ -153,12 +171,33 @@ func (uc *salesUseCase) CreateSalesReturn(ctx context.Context, dto CreateSalesRe
 	total = round2(total)
 
 	var allocs []creditAllocation
+	retCurrency := "IDR"
+	retRate := 1.0
 	if order != nil {
+		if order.Currency != "" {
+			retCurrency = strings.ToUpper(strings.TrimSpace(order.Currency))
+		}
+		if order.ExchangeRate > 0 {
+			retRate = order.ExchangeRate
+		} else if retCurrency != "IDR" && order.TotalAmount > 0 && order.BaseAmount > 0 {
+			retRate = round2(order.BaseAmount / order.TotalAmount)
+		}
 		invoices, err := uc.repo.ListInvoicesByOrder(ctx, order.ID)
 		if err != nil {
 			return nil, apperrors.NewInternal(err, "Failed to load the order's invoices")
 		}
 		allocs = allocateCredit(invoices, total)
+		if len(allocs) > 0 && allocs[0].Invoice != nil {
+			if allocs[0].Invoice.Currency != "" {
+				retCurrency = strings.ToUpper(strings.TrimSpace(allocs[0].Invoice.Currency))
+			}
+			if allocs[0].Invoice.ExchangeRate > 0 {
+				retRate = allocs[0].Invoice.ExchangeRate
+			}
+		}
+	}
+	if retCurrency == "IDR" || retRate <= 0 {
+		retRate = 1
 	}
 	var credited, vat float64
 	for _, a := range allocs {
@@ -190,6 +229,7 @@ func (uc *salesUseCase) CreateSalesReturn(ctx context.Context, dto CreateSalesRe
 		Status:         "completed",
 		TotalAmount:    total,
 		CreditedAmount: round2(credited), VATAmount: round2(vat), CostAmount: round2(cost),
+		Currency: retCurrency, ExchangeRate: retRate,
 		Lines: lines,
 	}
 	if err := uc.repo.CreateSalesReturn(ctx, ret); err != nil {

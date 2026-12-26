@@ -19,6 +19,11 @@ type CreateSalesOrderDTO struct {
 	CustomerName          string      `json:"customerName"`
 	TotalAmount           float64     `json:"totalAmount"`
 	Currency              string      `json:"currency"`
+	ExchangeRate          float64     `json:"exchangeRate,omitempty"`
+	SaleType              string      `json:"saleType,omitempty"`
+	EMKLCost              float64     `json:"emklCost,omitempty"`
+	FreightCost           float64     `json:"freightCost,omitempty"`
+	TransportCost         float64     `json:"transportCost,omitempty"`
 	Channel               string      `json:"channel"`
 	PaymentStatus         string      `json:"paymentStatus"`
 	PaymentTermID         *uuid.UUID  `json:"paymentTermId,omitempty"`
@@ -83,6 +88,11 @@ type UpdateSalesOrderDTO struct {
 	COAStatus             *string  `json:"coaStatus,omitempty"`
 	ProductionStatus      *string  `json:"productionStatus,omitempty"`
 	VATExempt             *bool    `json:"vatExempt,omitempty"`
+	SaleType              *string  `json:"saleType,omitempty"`
+	ExchangeRate          *float64 `json:"exchangeRate,omitempty"`
+	EMKLCost              *float64 `json:"emklCost,omitempty"`
+	FreightCost           *float64 `json:"freightCost,omitempty"`
+	TransportCost         *float64 `json:"transportCost,omitempty"`
 	// RevisionReason is required when the line items change on an order that has
 	// already left draft: the previous version is kept in the revision history.
 	RevisionReason string              `json:"revisionReason,omitempty"`
@@ -121,7 +131,12 @@ type SalesOrderResponseDTO struct {
 	CustomerName          string    `json:"customerName"`
 	TotalAmount           float64   `json:"totalAmount"`
 	Currency              string    `json:"currency"`
+	ExchangeRate          float64   `json:"exchangeRate"`
 	BaseAmount            float64   `json:"baseAmount"`
+	SaleType              string    `json:"saleType"`
+	EMKLCost              float64   `json:"emklCost"`
+	FreightCost           float64   `json:"freightCost"`
+	TransportCost         float64   `json:"transportCost"`
 	Status                string    `json:"status"`
 	CreatedByEmail        string    `json:"createdByEmail,omitempty"`
 	PaymentStatus         string    `json:"paymentStatus"`
@@ -369,7 +384,12 @@ func ToSalesOrderResponse(o *domain.SalesOrder) *SalesOrderResponseDTO {
 		CustomerName:          o.CustomerName,
 		TotalAmount:           o.TotalAmount,
 		Currency:              o.Currency,
+		ExchangeRate:          o.ExchangeRate,
 		BaseAmount:            o.BaseAmount,
+		SaleType:              o.SaleType,
+		EMKLCost:              o.EMKLCost,
+		FreightCost:           o.FreightCost,
+		TransportCost:         o.TransportCost,
 		Status:                o.Status,
 		CreatedByEmail:        o.CreatedByEmail,
 		PaymentStatus:         o.PaymentStatus,
@@ -470,6 +490,10 @@ type CreateInvoiceDTO struct {
 	DiscountPercent float64 `json:"discountPercent"`
 	DiscountAmount  float64 `json:"discountAmount"`
 	AdditionalCost  float64 `json:"additionalCost"`
+	EMKLCost        float64 `json:"emklCost"`
+	FreightCost     float64 `json:"freightCost"`
+	TransportCost   float64 `json:"transportCost"`
+	SaleType        string  `json:"saleType,omitempty"`
 	// RoundTo rounds the final total to this step (e.g. 100 or 1000); 0 = off.
 	RoundTo float64 `json:"roundTo"`
 	// ApplyVAT adds PPN on top of the amount after discount and additional
@@ -543,6 +567,10 @@ type InvoiceResponseDTO struct {
 	Subtotal          float64    `json:"subtotal"`
 	DiscountAmount    float64    `json:"discountAmount"`
 	AdditionalCost    float64    `json:"additionalCost"`
+	EMKLCost          float64    `json:"emklCost"`
+	FreightCost       float64    `json:"freightCost"`
+	TransportCost     float64    `json:"transportCost"`
+	SaleType          string     `json:"saleType"`
 	RoundingAmount    float64    `json:"roundingAmount"`
 	TaxBase           float64    `json:"taxBase"`
 	DPPOtherValue     float64    `json:"dppOtherValue"`
@@ -586,7 +614,9 @@ func ToInvoiceResponse(inv *domain.Invoice) *InvoiceResponseDTO {
 		PaymentTermID: inv.PaymentTermID, PaymentTerm: inv.PaymentTerm, TaxRateID: inv.TaxRateID,
 		InvoiceDate: inv.InvoiceDate, DueDate: inv.DueDate, Currency: curr, ExchangeRate: rate, BaseTotal: baseTotal,
 		TotalAmount: inv.TotalAmount,
-		Subtotal: inv.Subtotal, DiscountAmount: inv.DiscountAmount, AdditionalCost: inv.AdditionalCost, RoundingAmount: inv.RoundingAmount,
+		Subtotal: inv.Subtotal, DiscountAmount: inv.DiscountAmount, AdditionalCost: inv.AdditionalCost,
+		EMKLCost: inv.EMKLCost, FreightCost: inv.FreightCost, TransportCost: inv.TransportCost,
+		SaleType: inv.SaleType, RoundingAmount: inv.RoundingAmount,
 		TaxBase: inv.TaxBase, DPPOtherValue: inv.DPPOtherValue, VATRate: inv.VATRate, VATOtherValueBase: inv.VATOtherValueBase, VATAmount: inv.VATAmount,
 		PaidAmount: inv.PaidAmount, CreditedAmount: inv.CreditedAmount, Outstanding: inv.TotalAmount - inv.CreditedAmount - inv.PaidAmount,
 		Status: inv.Status, CreatedByEmail: inv.CreatedByEmail,
@@ -641,6 +671,11 @@ type DeliveryResponseDTO struct {
 	Status         string                `json:"status"`
 	TrackingNumber string                `json:"trackingNumber,omitempty"`
 	ShippingCost         float64               `json:"shippingCost"`
+	EMKLCost             float64               `json:"emklCost"`
+	FreightCost          float64               `json:"freightCost"`
+	TransportCost        float64               `json:"transportCost"`
+	Currency             string                `json:"currency"`
+	ExchangeRate         float64               `json:"exchangeRate"`
 	ShippingPaid         bool                  `json:"shippingPaid"`
 	ContainerChecklistID *uuid.UUID            `json:"containerChecklistId,omitempty"`
 	CCODocumentNo        string                `json:"ccoDocumentNo,omitempty"`
@@ -659,7 +694,8 @@ func ToDeliveryResponse(d *domain.Delivery) *DeliveryResponseDTO {
 	return &DeliveryResponseDTO{
 		ID: d.ID, DeliveryNumber: d.DeliveryNumber, SalesOrderID: d.SalesOrderID, SONumber: d.SONumber, CustomerName: d.CustomerName,
 		DeliveryDate: d.DeliveryDate, Carrier: d.Carrier, Status: d.Status, TrackingNumber: d.TrackingNumber,
-		ShippingCost: d.ShippingCost, ShippingPaid: d.ShippingPaid,
+		ShippingCost: d.ShippingCost, EMKLCost: d.EMKLCost, FreightCost: d.FreightCost, TransportCost: d.TransportCost,
+		Currency: d.Currency, ExchangeRate: d.ExchangeRate, ShippingPaid: d.ShippingPaid,
 		ContainerChecklistID: d.ContainerChecklistID, CCODocumentNo: d.CCODocumentNo,
 		ContainerNumber: d.ContainerNumber, SealNumber: d.SealNumber,
 		DriverName: d.DriverName, VehicleLicensePlate: d.VehicleLicensePlate,
@@ -784,6 +820,8 @@ type SalesReturnResponseDTO struct {
 	CreditedAmount float64                      `json:"creditedAmount"`
 	VATAmount      float64                      `json:"vatAmount"`
 	CostAmount     float64                      `json:"costAmount"`
+	Currency       string                       `json:"currency"`
+	ExchangeRate   float64                      `json:"exchangeRate"`
 	Lines          []SalesReturnLineResponseDTO `json:"lines,omitempty"`
 	CreatedAt      time.Time                    `json:"createdAt"`
 }
@@ -801,7 +839,8 @@ func ToSalesReturnResponse(r *domain.SalesReturn) *SalesReturnResponseDTO {
 	return &SalesReturnResponseDTO{
 		ID: r.ID, ReturnNo: r.ReturnNo, DeliveryID: r.DeliveryID, CustomerName: r.CustomerName,
 		ReturnDate: r.ReturnDate, Reason: r.Reason, Status: r.Status, TotalAmount: r.TotalAmount,
-		CreditedAmount: r.CreditedAmount, VATAmount: r.VATAmount, CostAmount: r.CostAmount, Lines: lines, CreatedAt: r.CreatedAt,
+		CreditedAmount: r.CreditedAmount, VATAmount: r.VATAmount, CostAmount: r.CostAmount,
+		Currency: r.Currency, ExchangeRate: r.ExchangeRate, Lines: lines, CreatedAt: r.CreatedAt,
 	}
 }
 
@@ -816,6 +855,11 @@ func ToSalesReturnResponseList(items []domain.SalesReturn) []SalesReturnResponse
 // ShippingCostDTO records what the carrier charged for a delivery.
 type ShippingCostDTO struct {
 	Amount         float64 `json:"amount"`
+	EMKLCost       float64 `json:"emklCost,omitempty"`
+	FreightCost    float64 `json:"freightCost,omitempty"`
+	TransportCost  float64 `json:"transportCost,omitempty"`
+	Currency       string  `json:"currency,omitempty"`
+	ExchangeRate   float64 `json:"exchangeRate,omitempty"`
 	Carrier        string  `json:"carrier"`
 	TrackingNumber string  `json:"trackingNumber"`
 	// PaidNow books the cost against cash; otherwise it is owed to the carrier.

@@ -47,6 +47,7 @@ func NewModule(router fiber.Router, jwtSecret string, manager *tenantMgr.Manager
 				&domain.OtherParty{},
 				&domain.DebitCreditNote{},
 				&domain.DebitCreditNoteLine{},
+				&domain.OpeningBalance{},
 			); err != nil {
 				return err
 			}

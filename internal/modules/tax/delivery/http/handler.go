@@ -136,7 +136,15 @@ func (h *Handler) SetSerialRangeActive(c *fiber.Ctx) error {
 // Faktur Pajak
 
 func (h *Handler) ListTaxInvoices(c *fiber.Ctx) error {
-	f := domain.InvoiceFilter{Direction: c.Query("direction"), Status: c.Query("status"), From: c.Query("from"), To: c.Query("to"), Search: c.Query("search")}
+	f := domain.InvoiceFilter{
+		Direction:  c.Query("direction"),
+		Status:     c.Query("status"),
+		From:       c.Query("from"),
+		To:         c.Query("to"),
+		Search:     c.Query("search"),
+		SourceType: c.Query("sourceType"),
+		SourceID:   c.Query("sourceId"),
+	}
 	return call(h, c, "Faktur Pajak retrieved", func(uc application.TaxUseCase, ctx context.Context) ([]domain.TaxInvoice, error) {
 		return uc.ListTaxInvoices(ctx, f)
 	})
@@ -260,8 +268,20 @@ func (h *Handler) SetTaxNumber(c *fiber.Ctx) error {
 
 func (h *Handler) SalesBook(c *fiber.Ctx) error {
 	return call(h, c, "Sales book retrieved", func(uc application.TaxUseCase, ctx context.Context) (*application.SalesBookDTO, error) {
-		return uc.SalesBook(ctx, c.Query("from"), c.Query("to"))
+		return uc.SalesBook(ctx, c.Query("from"), c.Query("to"), c.Query("saleType"))
 	})
+}
+
+func (h *Handler) PPhSummary(c *fiber.Ctx) error {
+	db := middleware.TenantDB(c)
+	if db == nil {
+		return apperrors.NewServiceUnavailable("Database tenant tidak tersedia")
+	}
+	out, err := application.BuildPPhSummaryReport(h.ctx(c), db, c.Query("from"), c.Query("to"), c.Query("pphType"), c.Query("supplierId"))
+	if err != nil {
+		return apperrors.NewInternal(err, "Gagal menyusun laporan PPh")
+	}
+	return response.OK(c, "Ringkasan PPh berhasil dimuat", out)
 }
 
 func (h *Handler) VATSummary(c *fiber.Ctx) error {

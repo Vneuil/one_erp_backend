@@ -145,6 +145,15 @@ func (uc *customerUseCase) Create(ctx context.Context, dto CreateCustomerDTO) (*
 		}
 	}
 
+	saleType := strings.ToLower(strings.TrimSpace(dto.SaleType))
+	if saleType != "export" && saleType != "local" {
+		if currencyCode != "" && !strings.EqualFold(currencyCode, "IDR") {
+			saleType = "export"
+		} else {
+			saleType = "local"
+		}
+	}
+
 	customer := &domain.Customer{
 		Code:             code,
 		CustomerType:     ctype,
@@ -162,6 +171,7 @@ func (uc *customerUseCase) Create(ctx context.Context, dto CreateCustomerDTO) (*
 		CountryName:   countryName,
 		CurrencyID:    currencyID,
 		CurrencyCode:  currencyCode,
+		SaleType:      saleType,
 		Province:      dto.Province,
 		PostalCode:    dto.PostalCode,
 		NPWP:          npwp,
@@ -314,6 +324,12 @@ func (uc *customerUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateC
 	}
 	if dto.CountryName != nil {
 		customer.CountryName = strings.TrimSpace(*dto.CountryName)
+	}
+	if dto.SaleType != nil {
+		st := strings.ToLower(strings.TrimSpace(*dto.SaleType))
+		if st == "export" || st == "local" {
+			customer.SaleType = st
+		}
 	}
 	if dto.Province != nil {
 		customer.Province = *dto.Province

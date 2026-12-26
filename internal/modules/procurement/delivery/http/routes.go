@@ -73,4 +73,10 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	invoiceReceipts.Post("/", h.CreateInvoiceReceipt)
 	invoiceReceipts.Get("/", h.ListInvoiceReceipts)
 	invoiceReceipts.Get("/:id", h.GetInvoiceReceiptByID)
+
+	docs := procurement.Group("/documents")
+	docs.Post("/:entityType/:entityId", h.UploadDocuments)
+	docs.Get("/:entityType/:entityId", h.ListDocuments)
+	docs.Get("/item/:docId/download", h.DownloadDocument)
+	docs.Delete("/item/:docId", h.DeleteDocument)
 }

@@ -19,6 +19,7 @@ import (
 	supplierDomain "github.com/divinecoid/one-backend/internal/modules/supplier/domain"
 	"github.com/divinecoid/one-backend/internal/shared/docseq"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
+	"github.com/divinecoid/one-backend/internal/shared/withholding"
 	"github.com/divinecoid/one-backend/internal/shared/sod"
 	"github.com/divinecoid/one-backend/internal/shared/types"
 	"github.com/google/uuid"
@@ -876,10 +877,12 @@ func (uc *procurementUseCase) CreatePurchaseOrder(ctx context.Context, dto Creat
 		TaxRateID:         dto.TaxRateID,
 		VATRate:           dto.VATRate,
 		VATAmount:         dto.VATAmount,
-		PurchaseRequestID: dto.PurchaseRequestID,
-		SalesOrderID:      inheritedSalesOrderID,
-		SalesOrderNo:      inheritedSalesOrderNo,
-		OrderDate:         orderDate,
+		PurchaseRequestID:     dto.PurchaseRequestID,
+		SalesOrderID:          inheritedSalesOrderID,
+		SalesOrderNo:          inheritedSalesOrderNo,
+		SupplierSONumber:      strings.TrimSpace(dto.SupplierSONumber),
+		SupplierInvoiceNumber: strings.TrimSpace(dto.SupplierInvoiceNumber),
+		OrderDate:             orderDate,
 		ExpectedDate:      dto.ExpectedDate,
 		Status:            "draft",
 		CreatedByEmail:    actor.EmailFrom(ctx),
@@ -992,6 +995,8 @@ func (uc *procurementUseCase) UpdatePurchaseOrder(ctx context.Context, id uuid.U
 	po.FreightCost = effectiveFreight
 	po.AdditionalCost = additionalCost
 	po.QualityNotes = dto.QualityNotes
+	po.SupplierSONumber = strings.TrimSpace(dto.SupplierSONumber)
+	po.SupplierInvoiceNumber = strings.TrimSpace(dto.SupplierInvoiceNumber)
 	po.TotalAmount = grandTotal
 	po.BaseAmount = grandTotal
 	if uc.currencyUC != nil && po.Currency != "" && strings.ToUpper(strings.TrimSpace(po.Currency)) != "IDR" {
@@ -1934,6 +1939,8 @@ func (uc *procurementUseCase) CreatePurchaseInvoice(ctx context.Context, dto Cre
 	paymentTerm := strings.TrimSpace(dto.PaymentTerm)
 	taxRateID := dto.TaxRateID
 	curr := strings.ToUpper(strings.TrimSpace(dto.Currency))
+	supplierSONo := strings.TrimSpace(dto.SupplierSONumber)
+	supplierInvNo := strings.TrimSpace(dto.SupplierInvoiceNumber)
 
 	if dto.PurchaseOrderID != nil {
 		if po, err := uc.repo.GetPurchaseOrderByID(ctx, *dto.PurchaseOrderID); err == nil && po != nil {
@@ -1948,6 +1955,12 @@ func (uc *procurementUseCase) CreatePurchaseInvoice(ctx context.Context, dto Cre
 			}
 			if curr == "" {
 				curr = po.Currency
+			}
+			if supplierSONo == "" {
+				supplierSONo = po.SupplierSONumber
+			}
+			if supplierInvNo == "" {
+				supplierInvNo = po.SupplierInvoiceNumber
 			}
 		}
 	}
@@ -1984,32 +1997,40 @@ func (uc *procurementUseCase) CreatePurchaseInvoice(ctx context.Context, dto Cre
 	}
 
 	baseTotal := math.Round(amounts.Total*rate*100) / 100
+	pphType := withholding.NormalizeType(dto.PPhType)
+	pphBase, pphRate, pphAmount := withholding.Calculate(pphType, amounts.Total, amounts.VAT.TaxBase, dto.PPhRate)
 	inv := &domain.PurchaseInvoice{
-		SupplierID:        dto.SupplierID,
-		SupplierName:      dto.SupplierName,
-		PurchaseOrderID:   dto.PurchaseOrderID,
-		PaymentTermID:     paymentTermID,
-		PaymentTerm:       paymentTerm,
-		TaxRateID:         taxRateID,
-		InvoiceNumber:     invoiceNumber,
-		InvoiceDate:       invoiceDate,
-		DueDate:           dueDate,
-		Currency:          curr,
-		ExchangeRate:      rate,
-		BaseTotal:         baseTotal,
-		TotalAmount:       amounts.Total,
-		Subtotal:          amounts.Subtotal,
-		DiscountAmount:    amounts.Discount,
-		AdditionalCost:    amounts.AdditionalCost,
-		RoundingAmount:    amounts.Rounding,
-		TaxBase:           amounts.VAT.TaxBase,
-		DPPOtherValue:     amounts.VAT.DPPOtherValue,
-		VATRate:           amounts.VAT.Rate,
-		VATOtherValueBase: amounts.VAT.OtherValueBase,
-		VATAmount:         amounts.VAT.Amount,
-		VATCreditable:     amounts.VAT.Amount > 0 && (dto.VATCreditable == nil || *dto.VATCreditable),
-		Status:            "draft",
-		CreatedByEmail:    actor.EmailFrom(ctx),
+		SupplierID:            dto.SupplierID,
+		SupplierName:          dto.SupplierName,
+		PurchaseOrderID:       dto.PurchaseOrderID,
+		PaymentTermID:         paymentTermID,
+		PaymentTerm:           paymentTerm,
+		TaxRateID:             taxRateID,
+		InvoiceNumber:         invoiceNumber,
+		SupplierInvoiceNumber: supplierInvNo,
+		SupplierSONumber:      supplierSONo,
+		InvoiceDate:           invoiceDate,
+		DueDate:               dueDate,
+		Currency:              curr,
+		ExchangeRate:          rate,
+		BaseTotal:             baseTotal,
+		TotalAmount:           amounts.Total,
+		Subtotal:              amounts.Subtotal,
+		DiscountAmount:        amounts.Discount,
+		AdditionalCost:        amounts.AdditionalCost,
+		RoundingAmount:        amounts.Rounding,
+		TaxBase:               amounts.VAT.TaxBase,
+		DPPOtherValue:         amounts.VAT.DPPOtherValue,
+		VATRate:               amounts.VAT.Rate,
+		VATOtherValueBase:     amounts.VAT.OtherValueBase,
+		VATAmount:             amounts.VAT.Amount,
+		VATCreditable:         amounts.VAT.Amount > 0 && (dto.VATCreditable == nil || *dto.VATCreditable),
+		PPhType:               pphType,
+		PPhRate:               pphRate,
+		PPhBase:               pphBase,
+		PPhAmount:             pphAmount,
+		Status:                "draft",
+		CreatedByEmail:        actor.EmailFrom(ctx),
 	}
 	if err := uc.repo.CreatePurchaseInvoice(ctx, inv); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to create purchase invoice")
@@ -2116,6 +2137,8 @@ func (uc *procurementUseCase) UpdatePurchaseInvoice(ctx context.Context, id uuid
 	if strings.TrimSpace(dto.InvoiceNumber) != "" {
 		inv.InvoiceNumber = strings.TrimSpace(dto.InvoiceNumber)
 	}
+	inv.SupplierInvoiceNumber = strings.TrimSpace(dto.SupplierInvoiceNumber)
+	inv.SupplierSONumber = strings.TrimSpace(dto.SupplierSONumber)
 	inv.InvoiceDate = invoiceDate
 	inv.DueDate = dueDate
 	inv.Currency = curr
@@ -2132,6 +2155,9 @@ func (uc *procurementUseCase) UpdatePurchaseInvoice(ctx context.Context, id uuid
 	inv.VATOtherValueBase = amounts.VAT.OtherValueBase
 	inv.VATAmount = amounts.VAT.Amount
 	inv.VATCreditable = amounts.VAT.Amount > 0 && (dto.VATCreditable == nil || *dto.VATCreditable)
+	pphType := withholding.NormalizeType(dto.PPhType)
+	inv.PPhType = pphType
+	inv.PPhBase, inv.PPhRate, inv.PPhAmount = withholding.Calculate(pphType, amounts.Total, amounts.VAT.TaxBase, dto.PPhRate)
 
 	if norm == "rejected" {
 		inv.Status = "revised"
@@ -2384,7 +2410,7 @@ func (uc *procurementUseCase) RecordInvoicePayment(ctx context.Context, id uuid.
 	case "draft", "revised", "pending_approval", "rejected", "cancelled":
 		return nil, apperrors.NewConflict(fmt.Sprintf("Faktur pembelian berstatus %s belum disetujui sehingga tidak dapat dibayar", inv.Status))
 	}
-	remaining := math.Round((inv.TotalAmount-inv.CreditedAmount-inv.PaidAmount)*100) / 100
+	remaining := math.Round((inv.TotalAmount-inv.PPhAmount-inv.CreditedAmount-inv.PaidAmount)*100) / 100
 	if dto.Amount > remaining+0.005 {
 		return nil, apperrors.NewBadRequest("Payment amount would exceed the amount still owed on the invoice")
 	}
@@ -2440,7 +2466,7 @@ func (uc *procurementUseCase) RecordInvoicePayment(ctx context.Context, id uuid.
 			return nil, err
 		}
 		inv.PaidAmount = newPaid
-		inv.Status = purchaseInvoiceStatus(inv.TotalAmount-inv.CreditedAmount, inv.PaidAmount, inv.DueDate)
+		inv.Status = purchaseInvoiceStatus(inv.TotalAmount-inv.PPhAmount-inv.CreditedAmount, inv.PaidAmount, inv.DueDate)
 		if err := uc.repo.UpdatePurchaseInvoice(ctx, inv); err != nil {
 			return nil, apperrors.NewInternal(err, "Failed to update purchase invoice paid amount")
 		}
@@ -2454,7 +2480,7 @@ func (uc *procurementUseCase) RecordInvoicePayment(ctx context.Context, id uuid.
 		}
 	}
 	inv.PaidAmount += dto.Amount
-	inv.Status = purchaseInvoiceStatus(inv.TotalAmount-inv.CreditedAmount, inv.PaidAmount, inv.DueDate)
+	inv.Status = purchaseInvoiceStatus(inv.TotalAmount-inv.PPhAmount-inv.CreditedAmount, inv.PaidAmount, inv.DueDate)
 	if err := uc.repo.UpdatePurchaseInvoice(ctx, inv); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to record payment")
 	}
@@ -2538,7 +2564,7 @@ func (uc *procurementUseCase) CancelInvoicePayment(ctx context.Context, id, vouc
 	if inv.PaidAmount < 0 {
 		inv.PaidAmount = 0
 	}
-	inv.Status = purchaseInvoiceStatus(inv.TotalAmount-inv.CreditedAmount, inv.PaidAmount, inv.DueDate)
+	inv.Status = purchaseInvoiceStatus(inv.TotalAmount-inv.PPhAmount-inv.CreditedAmount, inv.PaidAmount, inv.DueDate)
 	if err := uc.repo.UpdatePurchaseInvoice(ctx, inv); err != nil {
 		return nil, apperrors.NewInternal(err, "Pembayaran dibatalkan tetapi gagal memperbarui saldo invoice")
 	}

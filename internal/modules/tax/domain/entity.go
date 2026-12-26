@@ -123,6 +123,7 @@ func (TaxInvoiceLine) TableName() string { return "tax_invoice_lines" }
 // InvoiceFilter narrows a Faktur Pajak listing; empty fields are ignored.
 type InvoiceFilter struct {
 	Direction, Status, From, To, Search string
+	SourceType, SourceID                string
 }
 
 type TaxRepository interface {
@@ -173,6 +174,8 @@ type SalesInvoiceRef struct {
 	ID                                      uuid.UUID
 	CustomerID                              *uuid.UUID
 	Number, CustomerName, Date              string
+	SaleType, Currency                      string
+	ExchangeRate                            float64
 	Subtotal, Discount, AdditionalCost      float64
 	Rounding, Total                         float64
 	TaxBase, DPPOtherValue, VATRate, VATAmt float64

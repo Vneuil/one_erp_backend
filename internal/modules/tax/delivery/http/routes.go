@@ -37,4 +37,5 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	reports := tax.Group("/reports")
 	reports.Get("/sales-book", h.SalesBook)
 	reports.Get("/vat-summary", h.VATSummary)
+	reports.Get("/pph-summary", h.PPhSummary)
 }

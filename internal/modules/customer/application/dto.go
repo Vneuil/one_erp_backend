@@ -36,6 +36,7 @@ type CreateCustomerDTO struct {
 	CountryName       string       `json:"countryName,omitempty"`
 	CurrencyID        *uuid.UUID   `json:"currencyId,omitempty"`
 	CurrencyCode      string       `json:"currencyCode,omitempty"`
+	SaleType          string       `json:"saleType,omitempty"`
 	CityID            *uuid.UUID   `json:"cityId,omitempty"`
 	Province          string       `json:"province,omitempty"`
 	PostalCode        string       `json:"postalCode,omitempty"`
@@ -68,6 +69,7 @@ type UpdateCustomerDTO struct {
 	// CurrencyID: zero UUID clears the currency link.
 	CurrencyID      *uuid.UUID `json:"currencyId,omitempty"`
 	CurrencyCode    *string `json:"currencyCode,omitempty"`
+	SaleType        *string `json:"saleType,omitempty"`
 	// CityID: zero UUID clears the link (city text is set via City).
 	CityID          *uuid.UUID `json:"cityId,omitempty"`
 	Province        *string `json:"province,omitempty"`
@@ -105,6 +107,7 @@ type CustomerResponseDTO struct {
 	CountryName       string       `json:"countryName,omitempty"`
 	CurrencyID        *uuid.UUID   `json:"currencyId,omitempty"`
 	CurrencyCode      string       `json:"currencyCode,omitempty"`
+	SaleType          string       `json:"saleType,omitempty"`
 	CityID            *uuid.UUID   `json:"cityId,omitempty"`
 	Province          string       `json:"province,omitempty"`
 	PostalCode        string       `json:"postalCode,omitempty"`
@@ -138,12 +141,16 @@ func ToCustomerResponse(c *domain.Customer) *CustomerResponseDTO {
 	if ctype == "" {
 		ctype = CustomerTypeB2B
 	}
+	saleType := c.SaleType
+	if saleType == "" {
+		saleType = "local"
+	}
 	return &CustomerResponseDTO{
 		ID: c.ID, Code: c.Code, CustomerType: ctype,
 		CustomerTypeID: c.CustomerTypeID, CustomerTypeName: c.CustomerTypeName,
 		PaymentTermID: c.PaymentTermID, PaymentTermName: c.PaymentTermName,
 		Name: c.Name, Email: c.Email, Phone: c.Phone,
-		Address: c.Address, City: c.City, CountryID: c.CountryID, CountryName: c.CountryName, CurrencyID: c.CurrencyID, CurrencyCode: c.CurrencyCode, CityID: c.CityID, Province: c.Province, PostalCode: c.PostalCode,
+		Address: c.Address, City: c.City, CountryID: c.CountryID, CountryName: c.CountryName, CurrencyID: c.CurrencyID, CurrencyCode: c.CurrencyCode, SaleType: saleType, CityID: c.CityID, Province: c.Province, PostalCode: c.PostalCode,
 		NPWP: c.NPWP, NIK: c.NIK, Segment: c.Segment, Status: c.Status,
 		ContactPerson: c.ContactPerson, ContactPhone: c.ContactPhone, ContactMobile: c.ContactMobile, ContactWhatsapp: c.ContactWA,
 		ShippingAddresses: addrs, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,

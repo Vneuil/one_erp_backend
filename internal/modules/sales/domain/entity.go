@@ -28,7 +28,12 @@ type SalesOrder struct {
 	// order's reported value. A company that never uses another currency
 	// simply has Currency == base and BaseAmount == TotalAmount always.
 	Currency             string     `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
+	ExchangeRate         float64    `gorm:"type:decimal(18,6);default:1" json:"exchangeRate"`
 	BaseAmount           float64    `gorm:"type:decimal(15,2);not null;default:0" json:"baseAmount"`
+	SaleType             string     `gorm:"type:varchar(16);default:'local';index" json:"saleType"` // local | export
+	EMKLCost             float64    `gorm:"type:decimal(15,2);default:0" json:"emklCost"`
+	FreightCost          float64    `gorm:"type:decimal(15,2);default:0" json:"freightCost"`
+	TransportCost        float64    `gorm:"type:decimal(15,2);default:0" json:"transportCost"`
 	CreatedByEmail       string     `gorm:"type:varchar(255);index" json:"createdByEmail,omitempty"`
 	Status               string     `gorm:"type:varchar(50);default:'Confirmed'" json:"status"`
 	PaymentStatus        string     `gorm:"type:varchar(50);default:'Unpaid'" json:"paymentStatus"`
@@ -137,6 +142,7 @@ type Quotation struct {
 	CustomerName          string     `gorm:"type:varchar(255);not null" json:"customerName"`
 	TotalAmount           float64    `gorm:"type:decimal(15,2);not null" json:"totalAmount"`
 	Currency              string     `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
+	SaleType              string     `gorm:"type:varchar(16);default:'local';index" json:"saleType"`
 	Status                string     `gorm:"type:varchar(50);default:'Sent'" json:"status"`
 	ValidUntil            string     `gorm:"type:varchar(50)" json:"validUntil"`
 	Notes                 string     `gorm:"type:text" json:"notes,omitempty"`
@@ -214,6 +220,9 @@ type Invoice struct {
 	Subtotal       float64 `gorm:"type:decimal(15,2);default:0" json:"subtotal"`
 	DiscountAmount float64 `gorm:"type:decimal(15,2);default:0" json:"discountAmount"`
 	AdditionalCost float64 `gorm:"type:decimal(15,2);default:0" json:"additionalCost"`
+	EMKLCost       float64 `gorm:"type:decimal(15,2);default:0" json:"emklCost"`
+	FreightCost    float64 `gorm:"type:decimal(15,2);default:0" json:"freightCost"`
+	TransportCost  float64 `gorm:"type:decimal(15,2);default:0" json:"transportCost"`
 	RoundingAmount float64 `gorm:"type:decimal(15,2);default:0" json:"roundingAmount"`
 	// PPN (VAT). TaxBase is the DPP (subtotal - discount + additional cost);
 	// DPPOtherValue is the 11/12 "nilai lain" base when VATOtherValueBase is
@@ -231,6 +240,7 @@ type Invoice struct {
 	Currency       string  `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
 	ExchangeRate   float64 `gorm:"type:decimal(18,6);default:1" json:"exchangeRate"`
 	BaseTotal      float64 `gorm:"type:decimal(18,2);default:0" json:"baseTotal"`
+	SaleType       string  `gorm:"type:varchar(16);default:'local';index" json:"saleType"`
 	Status          string     `gorm:"type:varchar(50);default:'draft'" json:"status"`
 	CreatedByEmail  string     `gorm:"type:varchar(150)" json:"createdByEmail,omitempty"`
 	ApprovedByID    *uuid.UUID `gorm:"type:uuid;index" json:"approvedById,omitempty"`
@@ -273,6 +283,11 @@ type Delivery struct {
 	// is set once and booked as a delivery expense; ShippingPaid says whether it
 	// was settled in cash (true) or left owing to the carrier (false).
 	ShippingCost         float64        `gorm:"type:decimal(15,2);default:0" json:"shippingCost"`
+	EMKLCost             float64        `gorm:"type:decimal(15,2);default:0" json:"emklCost"`
+	FreightCost          float64        `gorm:"type:decimal(15,2);default:0" json:"freightCost"`
+	TransportCost        float64        `gorm:"type:decimal(15,2);default:0" json:"transportCost"`
+	Currency             string         `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
+	ExchangeRate         float64        `gorm:"type:decimal(18,6);default:1" json:"exchangeRate"`
 	ShippingPaid         bool           `gorm:"default:false" json:"shippingPaid"`
 	ContainerChecklistID *uuid.UUID     `gorm:"type:uuid;index" json:"containerChecklistId,omitempty"`
 	CCODocumentNo        string         `gorm:"type:varchar(50);index" json:"ccoDocumentNo,omitempty"`
@@ -362,6 +377,8 @@ type SalesReturn struct {
 	CreditedAmount float64           `gorm:"type:decimal(15,2);default:0" json:"creditedAmount"`
 	VATAmount      float64           `gorm:"type:decimal(15,2);default:0" json:"vatAmount"`
 	CostAmount     float64           `gorm:"type:decimal(15,2);default:0" json:"costAmount"`
+	Currency       string            `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
+	ExchangeRate   float64           `gorm:"type:decimal(18,6);default:1" json:"exchangeRate"`
 	Lines          []SalesReturnLine `gorm:"foreignKey:SalesReturnID" json:"lines,omitempty"`
 }
 
@@ -393,6 +410,7 @@ type BillingTerm struct {
 	Label        string     `gorm:"type:varchar(100);not null" json:"label"`
 	Percent      float64    `gorm:"type:decimal(6,3);not null" json:"percent"`
 	Amount       float64    `gorm:"type:decimal(15,2);not null" json:"amount"`
+	Currency     string     `gorm:"type:varchar(10);default:'IDR'" json:"currency"`
 	DueDate      string     `gorm:"type:varchar(10)" json:"dueDate"`
 	InvoiceID    *uuid.UUID `gorm:"type:uuid;index" json:"invoiceId,omitempty"`
 	Status       string     `gorm:"type:varchar(20);not null;default:'scheduled'" json:"status"` // scheduled | invoiced

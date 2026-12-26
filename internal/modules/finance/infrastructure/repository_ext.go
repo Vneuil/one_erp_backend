@@ -38,7 +38,7 @@ func (r *financeRepository) ListJournalEntriesFiltered(ctx context.Context, f do
 	db := tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.JournalEntry{}))
 	if f.Search != "" {
 		p := fmt.Sprintf("%%%s%%", f.Search)
-		db = db.Where("entry_number ILIKE ? OR memo ILIKE ? OR source_doc ILIKE ?", p, p, p)
+		db = db.Where("entry_number ILIKE ? OR voucher_number ILIKE ? OR memo ILIKE ? OR source_doc ILIKE ?", p, p, p, p)
 	}
 	if f.JournalType != "" {
 		db = db.Where("journal_type = ?", f.JournalType)
@@ -76,7 +76,7 @@ func (r *financeRepository) ListPostedLinesFiltered(ctx context.Context, from, t
 	var out []domain.JournalLineDetail
 	db := r.db.WithContext(ctx).
 		Table("finance_journal_lines AS l").
-		Select("l.journal_entry_id AS journal_entry_id, l.account_id AS account_id, e.date AS date, e.entry_number AS entry_number, e.journal_type AS journal_type, e.memo AS memo, e.source_doc AS source_doc, e.source_type AS source_type, e.source_id AS source_id, l.description AS description, l.currency AS currency, l.exchange_rate AS exchange_rate, l.debit AS debit, l.credit AS credit, l.debit_fc AS debit_fc, l.credit_fc AS credit_fc, l.party_type AS party_type, l.party_id AS party_id, l.party_name AS party_name").
+		Select("l.journal_entry_id AS journal_entry_id, l.account_id AS account_id, e.date AS date, e.entry_number AS entry_number, e.voucher_number AS voucher_number, e.journal_type AS journal_type, e.memo AS memo, e.source_doc AS source_doc, e.source_type AS source_type, e.source_id AS source_id, l.description AS description, l.currency AS currency, l.exchange_rate AS exchange_rate, l.debit AS debit, l.credit AS credit, l.debit_fc AS debit_fc, l.credit_fc AS credit_fc, l.party_type AS party_type, l.party_id AS party_id, l.party_name AS party_name").
 		Joins("JOIN finance_journal_entries AS e ON e.id = l.journal_entry_id").
 		Where("e.status = ?", "posted").
 		Where("e.deleted_at IS NULL").
@@ -444,4 +444,49 @@ func (r *financeRepository) ListNotes(ctx context.Context, f domain.NoteFilter) 
 	}
 	err := db.Order("date desc, created_at desc").Find(&out).Error
 	return out, err
+}
+
+// ExtendedJournalVoucherRepository
+
+func (r *financeRepository) UpdateJournalVoucherNumber(ctx context.Context, id uuid.UUID, voucherNumber string) error {
+	return tenantctx.Scope(ctx, r.db.WithContext(ctx).Model(&domain.JournalEntry{})).
+		Where("id = ?", id).
+		Update("voucher_number", strings.TrimSpace(voucherNumber)).Error
+}
+
+func (r *financeRepository) ReplaceJournalEntryLines(ctx context.Context, entry *domain.JournalEntry) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Unscoped().Where("journal_entry_id = ?", entry.ID).Delete(&domain.JournalLine{}).Error; err != nil {
+			return err
+		}
+		for i := range entry.Lines {
+			entry.Lines[i].JournalEntryID = entry.ID
+			entry.Lines[i].DeletedAt = gorm.DeletedAt{}
+		}
+		return tx.Session(&gorm.Session{FullSaveAssociations: true}).Save(entry).Error
+	})
+}
+
+func (r *financeRepository) ListOpeningBalances(ctx context.Context, fiscalYear int) ([]domain.OpeningBalance, error) {
+	var out []domain.OpeningBalance
+	err := tenantctx.Scope(ctx, r.db.WithContext(ctx)).
+		Where("fiscal_year = ?", fiscalYear).
+		Find(&out).Error
+	return out, err
+}
+
+func (r *financeRepository) ReplaceOpeningBalances(ctx context.Context, fiscalYear int, rows []domain.OpeningBalance) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tenantctx.Scope(ctx, tx.Unscoped().Where("fiscal_year = ?", fiscalYear)).Delete(&domain.OpeningBalance{}).Error; err != nil {
+			return err
+		}
+		for i := range rows {
+			rows[i].FiscalYear = fiscalYear
+			tenantctx.SetTenantID(ctx, &rows[i].TenantID)
+			if err := tx.Create(&rows[i]).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

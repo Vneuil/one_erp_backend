@@ -131,6 +131,51 @@ func (h *Handler) UpdateAccount(c *fiber.Ctx) error {
 	return response.OK(c, "Account updated successfully", a)
 }
 
+func (h *Handler) ImportAccounts(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	var dto application.ImportAccountsDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	res, err := uc.ImportAccounts(h.ctx(c), dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "COA import processed successfully", res)
+}
+
+func (h *Handler) GetOpeningBalances(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	year := c.QueryInt("year", 2027)
+	res, err := uc.GetOpeningBalances(h.ctx(c), year)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Opening balances retrieved successfully", res)
+}
+
+func (h *Handler) SaveOpeningBalances(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	var dto application.SaveOpeningBalancesDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	res, err := uc.SaveOpeningBalances(h.ctx(c), dto)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Opening balances saved successfully", res)
+}
+
 // Journal entries
 
 func (h *Handler) CreateJournalEntry(c *fiber.Ctx) error {
@@ -165,6 +210,28 @@ func (h *Handler) GetJournalEntryByID(c *fiber.Ctx) error {
 		return err
 	}
 	return response.OK(c, "Journal entry retrieved successfully", je)
+}
+
+func (h *Handler) UpdateJournalVoucherNumber(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	var body struct {
+		VoucherNumber string `json:"voucherNumber"`
+	}
+	if err := c.BodyParser(&body); err != nil {
+		return apperrors.NewBadRequest("Invalid request body")
+	}
+	je, err := uc.UpdateJournalVoucherNumber(h.ctx(c), id, body.VoucherNumber)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "Nomor bukti berhasil diperbarui", je)
 }
 
 func (h *Handler) ListJournalEntries(c *fiber.Ctx) error {

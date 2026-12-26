@@ -36,7 +36,7 @@ type TaxUseCase interface {
 	Replace(ctx context.Context, id uuid.UUID) (*domain.TaxInvoice, error)
 	SetTaxNumber(ctx context.Context, id uuid.UUID, number string) (*domain.TaxInvoice, error)
 
-	SalesBook(ctx context.Context, from, to string) (*SalesBookDTO, error)
+	SalesBook(ctx context.Context, from, to string, saleType ...string) (*SalesBookDTO, error)
 	VATSummary(ctx context.Context, from, to string) (*VATSummaryDTO, error)
 	CoretaxExport(ctx context.Context, from, to string) (*CoretaxExportDTO, error)
 }

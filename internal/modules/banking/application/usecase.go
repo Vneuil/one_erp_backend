@@ -440,6 +440,47 @@ func (uc *bankingUseCase) UpdateBankAccount(ctx context.Context, id uuid.UUID, d
 	a.Branch = strings.TrimSpace(dto.Branch)
 	a.CreditLimit = round2(dto.CreditLimit)
 
+	// S3-10: Allow editing opening balances even when hasTransactions == true;
+	// updates CurrentBalance delta and syncs the opening-cashbank OB journal.
+	openingProvided := dto.OpeningBalance != 0 || dto.OpeningBalanceFC != 0 || dto.InitialBalance != 0 || strings.TrimSpace(dto.OpeningDate) != ""
+	if openingProvided {
+		oldIDR := a.OpeningBalance
+		newFC := firstNonZero(dto.OpeningBalanceFC, dto.OpeningBalance, dto.InitialBalance)
+		newRate := dto.OpeningRate
+		if newRate <= 0 {
+			newRate = a.OpeningRate
+		}
+		if newRate <= 0 || strings.EqualFold(a.Currency, "IDR") {
+			newRate = 1
+		}
+		newIDR := round2(newFC * newRate)
+		if strings.EqualFold(a.Currency, "IDR") && dto.OpeningBalance != 0 {
+			newIDR = round2(dto.OpeningBalance)
+			newFC = newIDR
+		}
+		newDate := strings.TrimSpace(dto.OpeningDate)
+		if newDate == "" {
+			newDate = a.OpeningDate
+		}
+		if newDate == "" {
+			newDate = "2027-01-01"
+		}
+		delta := round2(newIDR - oldIDR)
+		a.OpeningBalance = newIDR
+		a.OpeningBalanceFC = round2(newFC)
+		a.OpeningRate = newRate
+		a.OpeningDate = newDate
+		a.CurrentBalance = round2(a.CurrentBalance + delta)
+
+		if updater, ok := uc.glProvisioner.(interface {
+			UpdateOpeningBalance(ctx context.Context, glAccountID uuid.UUID, currency string, openingFC, openingRate, openingIDR float64, date, sourceDoc, memo string) error
+		}); ok && a.LinkedGLAccountID != nil {
+			if err := updater.UpdateOpeningBalance(ctx, *a.LinkedGLAccountID, a.Currency, a.OpeningBalanceFC, a.OpeningRate, a.OpeningBalance, newDate, "opening-cashbank:"+a.ID.String(), "Saldo awal rekening "+a.Name); err != nil {
+				return nil, apperrors.NewInternal(err, "Gagal memperbarui jurnal saldo awal rekening")
+			}
+		}
+	}
+
 	if newPrefix := sanitizePrefix(dto.VoucherPrefix); newPrefix != "" && newPrefix != a.VoucherPrefix {
 		dup, err := uc.repo.GetBankAccountByVoucherPrefix(ctx, newPrefix)
 		if err != nil {

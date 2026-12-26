@@ -165,6 +165,53 @@ func (a *glProvisionerAdapter) PostOpeningBalance(ctx context.Context, glAccount
 	return err
 }
 
+func (a *glProvisionerAdapter) UpdateOpeningBalance(ctx context.Context, glAccountID uuid.UUID, currency string, openingFC, openingRate, openingIDR float64, date, sourceDoc, memo string) error {
+	existing, err := a.finRepo.GetJournalEntryBySourceDoc(ctx, sourceDoc)
+	if err != nil {
+		return err
+	}
+	acc, err := a.finRepo.GetAccountByID(ctx, glAccountID)
+	if err != nil || acc == nil {
+		return err
+	}
+	if existing == nil {
+		return a.PostOpeningBalance(ctx, acc.Code, currency, openingFC, openingRate, openingIDR, date, sourceDoc, memo)
+	}
+	ext, ok := a.finRepo.(financeDomain.ExtendedJournalVoucherRepository)
+	if !ok {
+		return nil
+	}
+	equityAcc, err := a.finRepo.(financeDomain.AccountLookupRepository).GetAccountByCode(ctx, financeApp.AccountOpeningEquity)
+	if err != nil || equityAcc == nil {
+		return err
+	}
+	if date != "" {
+		existing.Date = date
+		if len(date) >= 7 {
+			existing.Period = date[:7]
+		}
+	}
+	existing.Memo = memo
+	if openingIDR == 0 {
+		existing.Status = "draft"
+		existing.Lines = nil
+		return ext.ReplaceJournalEntryLines(ctx, existing)
+	}
+	existing.Status = "posted"
+	if openingIDR > 0 {
+		existing.Lines = []financeDomain.JournalLine{
+			{AccountID: acc.ID, Debit: openingIDR, Currency: currency, ExchangeRate: openingRate, DebitFC: openingFC, Description: memo},
+			{AccountID: equityAcc.ID, Credit: openingIDR, Currency: "IDR", ExchangeRate: 1, CreditFC: openingIDR, Description: memo},
+		}
+	} else {
+		existing.Lines = []financeDomain.JournalLine{
+			{AccountID: equityAcc.ID, Debit: -openingIDR, Currency: "IDR", ExchangeRate: 1, DebitFC: -openingIDR, Description: memo},
+			{AccountID: acc.ID, Credit: -openingIDR, Currency: currency, ExchangeRate: openingRate, CreditFC: -openingFC, Description: memo},
+		}
+	}
+	return ext.ReplaceJournalEntryLines(ctx, existing)
+}
+
 type currencyValidatorAdapter struct {
 	db *gorm.DB
 }

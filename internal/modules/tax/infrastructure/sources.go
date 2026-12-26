@@ -27,8 +27,25 @@ func NewSourceReader(db *gorm.DB) domain.SourceReader {
 }
 
 func salesRef(i salesDomain.Invoice) domain.SalesInvoiceRef {
+	saleType := strings.ToLower(strings.TrimSpace(i.SaleType))
+	if saleType == "" {
+		if i.Currency != "" && !strings.EqualFold(i.Currency, "IDR") {
+			saleType = "export"
+		} else {
+			saleType = "local"
+		}
+	}
+	curr := strings.ToUpper(strings.TrimSpace(i.Currency))
+	if curr == "" {
+		curr = "IDR"
+	}
+	rate := i.ExchangeRate
+	if rate <= 0 {
+		rate = 1
+	}
 	return domain.SalesInvoiceRef{
 		ID: i.ID, CustomerID: i.CustomerID, Number: i.InvoiceNumber, CustomerName: i.CustomerName, Date: i.InvoiceDate,
+		SaleType: saleType, Currency: curr, ExchangeRate: rate,
 		Subtotal: i.Subtotal, Discount: i.DiscountAmount, AdditionalCost: i.AdditionalCost, Rounding: i.RoundingAmount, Total: i.TotalAmount,
 		TaxBase: i.TaxBase, DPPOtherValue: i.DPPOtherValue, VATRate: i.VATRate, VATAmt: i.VATAmount, VATOtherValueBase: i.VATOtherValueBase,
 	}

@@ -369,7 +369,7 @@ func main() {
 		}
 	})
 	inventory.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
-	procurement.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
+	procurement.NewModule(server.V1, cfg.JWT.Secret, tenantManager, objectStore)
 	banking.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	manufacturing.NewModule(server.V1, cfg.JWT.Secret, tenantManager)
 	qc.NewModule(server.V1, cfg.JWT.Secret, tenantManager)

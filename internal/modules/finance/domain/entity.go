@@ -39,6 +39,7 @@ type JournalEntry struct {
 	CompanyID      *uuid.UUID    `gorm:"type:uuid;index" json:"companyId,omitempty"`
 	TenantID       *uuid.UUID    `gorm:"type:uuid;index" json:"tenantId,omitempty"`
 	EntryNumber    string        `gorm:"type:varchar(50);not null;index" json:"entryNumber"`
+	VoucherNumber  string        `gorm:"type:varchar(100);index" json:"voucherNumber,omitempty"`
 	Date           string        `gorm:"type:varchar(50);not null;index" json:"date"`
 	Period         string        `gorm:"type:varchar(7);index" json:"period,omitempty"`
 	JournalType    string        `gorm:"type:varchar(20);index" json:"journalType,omitempty"`
@@ -382,6 +383,7 @@ type JournalLineDetail struct {
 	AccountID      uuid.UUID
 	Date           string
 	EntryNumber    string
+	VoucherNumber  string
 	JournalType    string
 	Memo           string
 	SourceDoc      string
@@ -718,6 +720,33 @@ type FinanceRepository interface {
 
 	// Reports
 	SumPostedByAccount(ctx context.Context, from, to string) ([]JournalActualByAccount, error)
+}
+
+// OpeningBalance stores an editable per-fiscal-year opening balance line for
+// a COA account (S3-10). Changes sync to a system OB journal for that year.
+type OpeningBalance struct {
+	types.BaseEntity
+	CompanyID  *uuid.UUID `gorm:"type:uuid;index" json:"companyId,omitempty"`
+	TenantID   *uuid.UUID `gorm:"type:uuid;index" json:"tenantId,omitempty"`
+	FiscalYear int        `gorm:"not null;uniqueIndex:idx_opening_bal_year_acc" json:"fiscalYear"`
+	AccountID  uuid.UUID  `gorm:"type:uuid;not null;uniqueIndex:idx_opening_bal_year_acc" json:"accountId"`
+	Debit      float64    `gorm:"type:decimal(18,2);default:0" json:"debit"`
+	Credit     float64    `gorm:"type:decimal(18,2);default:0" json:"credit"`
+	Notes      string     `gorm:"type:varchar(255)" json:"notes,omitempty"`
+	UpdatedBy  string     `gorm:"type:varchar(255)" json:"updatedBy,omitempty"`
+}
+
+func (OpeningBalance) TableName() string {
+	return "finance_opening_balances"
+}
+
+// ExtendedJournalVoucherRepository adds optional VoucherNumber updates and
+// fiscal-year OpeningBalance persistence without breaking existing test fakes.
+type ExtendedJournalVoucherRepository interface {
+	UpdateJournalVoucherNumber(ctx context.Context, id uuid.UUID, voucherNumber string) error
+	ReplaceJournalEntryLines(ctx context.Context, entry *JournalEntry) error
+	ListOpeningBalances(ctx context.Context, fiscalYear int) ([]OpeningBalance, error)
+	ReplaceOpeningBalances(ctx context.Context, fiscalYear int, rows []OpeningBalance) error
 }
 
 // JournalActualByAccount aggregates posted journal debit/credit totals per account

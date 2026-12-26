@@ -122,6 +122,14 @@ func (r *taxRepository) ListTaxInvoices(ctx context.Context, f domain.InvoiceFil
 	if f.To != "" {
 		db = db.Where("date <= ?", f.To)
 	}
+	if f.SourceType != "" {
+		db = db.Where("source_type = ?", f.SourceType)
+	}
+	if f.SourceID != "" {
+		if sid, err := uuid.Parse(f.SourceID); err == nil {
+			db = db.Where("source_id = ?", sid)
+		}
+	}
 	if s := strings.TrimSpace(f.Search); s != "" {
 		p := "%" + s + "%"
 		db = db.Where("number ILIKE ? OR tax_number ILIKE ? OR counterparty_name ILIKE ? OR counterparty_npwp ILIKE ? OR counterparty_nik ILIKE ? OR source_reference ILIKE ?", p, p, p, p, p, p)

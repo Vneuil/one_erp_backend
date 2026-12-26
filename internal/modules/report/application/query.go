@@ -16,7 +16,7 @@ func NewReportQuery(db *gorm.DB) *ReportQuery {
 	return &ReportQuery{db: db}
 }
 
-func (q *ReportQuery) SalesPerformance(ctx context.Context, from, to string) (*SalesPerformanceDTO, error) {
+func (q *ReportQuery) SalesPerformance(ctx context.Context, from, to string, stOpt ...string) (*SalesPerformanceDTO, error) {
 	dto := &SalesPerformanceDTO{From: from, To: to}
 
 	base := tenantctx.Scope(ctx, q.db.WithContext(ctx).Table("sales_orders")).Where("deleted_at IS NULL")
@@ -26,13 +26,18 @@ func (q *ReportQuery) SalesPerformance(ctx context.Context, from, to string) (*S
 	if to != "" {
 		base = base.Where("order_date <= ?", to)
 	}
+	if st := saleTypeFilter(stOpt...); st != "" {
+		base = base.Where("COALESCE(NULLIF(LOWER(sale_type),''), CASE WHEN COALESCE(currency,'IDR') <> 'IDR' THEN 'export' ELSE 'local' END) = ?", st)
+	}
+
+	const amtExpr = "CASE WHEN base_amount > 0 THEN base_amount ELSE total_amount END"
 
 	var totals struct {
 		Count   int64
 		Revenue float64
 	}
 	if err := base.Session(&gorm.Session{}).
-		Select("COUNT(*) as count, COALESCE(SUM(total_amount),0) as revenue").
+		Select("COUNT(*) as count, COALESCE(SUM(" + amtExpr + "),0) as revenue").
 		Scan(&totals).Error; err != nil {
 		return nil, err
 	}
@@ -41,7 +46,7 @@ func (q *ReportQuery) SalesPerformance(ctx context.Context, from, to string) (*S
 
 	var byChannel []ChannelRevenue
 	if err := base.Session(&gorm.Session{}).
-		Select("channel, COALESCE(SUM(total_amount),0) as revenue").
+		Select("channel, COALESCE(SUM(" + amtExpr + "),0) as revenue").
 		Group("channel").
 		Scan(&byChannel).Error; err != nil {
 		return nil, err
@@ -50,7 +55,7 @@ func (q *ReportQuery) SalesPerformance(ctx context.Context, from, to string) (*S
 
 	var byStatus []StatusRevenue
 	if err := base.Session(&gorm.Session{}).
-		Select("status, COALESCE(SUM(total_amount),0) as revenue").
+		Select("status, COALESCE(SUM(" + amtExpr + "),0) as revenue").
 		Group("status").
 		Scan(&byStatus).Error; err != nil {
 		return nil, err
@@ -59,7 +64,7 @@ func (q *ReportQuery) SalesPerformance(ctx context.Context, from, to string) (*S
 
 	var topCustomers []TopCustomer
 	if err := base.Session(&gorm.Session{}).
-		Select("customer_name, COALESCE(SUM(total_amount),0) as total_value").
+		Select("customer_name, COALESCE(SUM(" + amtExpr + "),0) as total_value").
 		Group("customer_name").
 		Order("total_value DESC").
 		Limit(5).

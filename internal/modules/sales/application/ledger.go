@@ -36,13 +36,16 @@ func InvoiceLedgerEntry(inv *domain.Invoice) financeApp.LedgerEntry {
 		return math.Round(fc*rate*100) / 100
 	}
 
-	grossFC := inv.TotalAmount + inv.DiscountAmount - inv.AdditionalCost - inv.VATAmount - inv.RoundingAmount
+	grossFC := inv.TotalAmount + inv.DiscountAmount - inv.AdditionalCost - inv.EMKLCost - inv.FreightCost - inv.TransportCost - inv.VATAmount - inv.RoundingAmount
 	totalIDR := conv(inv.TotalAmount)
 	discIDR := conv(inv.DiscountAmount)
 	addIDR := conv(inv.AdditionalCost)
+	emklIDR := conv(inv.EMKLCost)
+	freightIDR := conv(inv.FreightCost)
+	transportIDR := conv(inv.TransportCost)
 	vatIDR := conv(inv.VATAmount)
 	roundIDR := conv(inv.RoundingAmount)
-	grossIDR := math.Round((totalIDR+discIDR-addIDR-vatIDR-roundIDR)*100) / 100
+	grossIDR := math.Round((totalIDR+discIDR-addIDR-emklIDR-freightIDR-transportIDR-vatIDR-roundIDR)*100) / 100
 
 	lines := []financeApp.LedgerLine{
 		{AccountCode: financeApp.AccountReceivble, Debit: totalIDR, Currency: curr, ExchangeRate: rate, DebitFC: inv.TotalAmount, PartyType: "customer", PartyID: inv.CustomerID, PartyName: inv.CustomerName, Description: inv.CustomerName},
@@ -50,6 +53,15 @@ func InvoiceLedgerEntry(inv *domain.Invoice) financeApp.LedgerEntry {
 		{AccountCode: financeApp.AccountRevenue, Credit: grossIDR, Currency: curr, ExchangeRate: rate, CreditFC: grossFC, Description: inv.InvoiceNumber},
 		{AccountCode: financeApp.AccountAdditionalCharges, Credit: addIDR, Currency: curr, ExchangeRate: rate, CreditFC: inv.AdditionalCost, Description: inv.InvoiceNumber},
 		{AccountCode: financeApp.AccountSalesTaxPayable, Credit: vatIDR, Currency: curr, ExchangeRate: rate, CreditFC: inv.VATAmount, Description: "PPN " + inv.InvoiceNumber},
+	}
+	if emklIDR > 0 {
+		lines = append(lines, financeApp.LedgerLine{AccountCode: financeApp.AccountEMKLIncome, Credit: emklIDR, Currency: curr, ExchangeRate: rate, CreditFC: inv.EMKLCost, Description: "EMKL " + inv.InvoiceNumber})
+	}
+	if freightIDR > 0 {
+		lines = append(lines, financeApp.LedgerLine{AccountCode: financeApp.AccountFreightIncome, Credit: freightIDR, Currency: curr, ExchangeRate: rate, CreditFC: inv.FreightCost, Description: "Freight " + inv.InvoiceNumber})
+	}
+	if transportIDR > 0 {
+		lines = append(lines, financeApp.LedgerLine{AccountCode: financeApp.AccountTransportIncome, Credit: transportIDR, Currency: curr, ExchangeRate: rate, CreditFC: inv.TransportCost, Description: "Transport " + inv.InvoiceNumber})
 	}
 	// Rounding up means the customer pays more than gross-discount+charges: credit the difference.
 	if roundIDR > 0 {
@@ -73,12 +85,24 @@ func InvoicePaymentPrefix(inv *domain.Invoice) string {
 // cumulative paid amount in the key keeps it unique per payment while staying
 // idempotent on retry.
 func InvoicePaymentLedgerEntry(inv *domain.Invoice, amount float64) financeApp.LedgerEntry {
+	curr := inv.Currency
+	if curr == "" {
+		curr = "IDR"
+	}
+	rate := inv.ExchangeRate
+	if rate <= 0 {
+		rate = 1
+	}
+	amtIDR := amount
+	if curr != "IDR" && rate > 1 {
+		amtIDR = math.Round(amount*rate*100) / 100
+	}
 	return financeApp.LedgerEntry{
 		SourceDoc: fmt.Sprintf("%s%.2f", InvoicePaymentPrefix(inv), inv.PaidAmount),
 		Memo:      "Payment for invoice " + inv.InvoiceNumber,
 		Lines: []financeApp.LedgerLine{
-			{AccountCode: financeApp.AccountCash, Debit: amount, Description: inv.InvoiceNumber},
-			{AccountCode: financeApp.AccountReceivble, Credit: amount, Description: inv.CustomerName},
+			{AccountCode: financeApp.AccountCash, Debit: amtIDR, Currency: curr, ExchangeRate: rate, DebitFC: amount, Description: inv.InvoiceNumber},
+			{AccountCode: financeApp.AccountReceivble, Credit: amtIDR, Currency: curr, ExchangeRate: rate, CreditFC: amount, Description: inv.CustomerName},
 		},
 	}
 }

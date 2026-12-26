@@ -14,14 +14,20 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 
 	accounts := finance.Group("/accounts")
 	accounts.Post("/", h.CreateAccount)
+	accounts.Post("/import", h.ImportAccounts)
 	accounts.Get("/", h.ListAccounts)
 	accounts.Get("/:id", h.GetAccountByID)
 	accounts.Put("/:id", h.UpdateAccount)
+
+	openingBalances := finance.Group("/opening-balances")
+	openingBalances.Get("/", h.GetOpeningBalances)
+	openingBalances.Put("/", h.SaveOpeningBalances)
 
 	journal := finance.Group("/journal-entries")
 	journal.Post("/", h.CreateJournalEntry)
 	journal.Get("/", h.ListJournalEntries)
 	journal.Get("/:id", h.GetJournalEntryByID)
+	journal.Patch("/:id/voucher-number", h.UpdateJournalVoucherNumber)
 	journal.Post("/:id/post", h.PostJournalEntry)
 	journal.Post("/:id/reverse", h.ReverseJournalEntry)
 

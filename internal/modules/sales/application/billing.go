@@ -89,9 +89,14 @@ func (uc *salesUseCase) SetBillingSchedule(ctx context.Context, orderID uuid.UUI
 		return nil, apperrors.NewBadRequest(fmt.Sprintf("Term percentages must add up to 100 (currently %.3f)", sum))
 	}
 
-	total := order.BaseAmount
+	// S3-09 fix: split order.TotalAmount (in order's original currency), NOT BaseAmount (IDR).
+	total := order.TotalAmount
 	if total <= 0 {
-		total = order.TotalAmount
+		total = order.BaseAmount
+	}
+	curr := strings.ToUpper(strings.TrimSpace(order.Currency))
+	if curr == "" {
+		curr = "IDR"
 	}
 	amounts := SplitByPercent(total, percents)
 	terms := make([]domain.BillingTerm, len(in))
@@ -104,7 +109,7 @@ func (uc *salesUseCase) SetBillingSchedule(ctx context.Context, orderID uuid.UUI
 		if label == "" {
 			label = fmt.Sprintf("Termin %d", i+1)
 		}
-		terms[i] = domain.BillingTerm{SalesOrderID: orderID, Seq: i + 1, Label: label, Percent: t.Percent, Amount: amounts[i], DueDate: due, Status: "scheduled"}
+		terms[i] = domain.BillingTerm{SalesOrderID: orderID, Seq: i + 1, Label: label, Percent: t.Percent, Amount: amounts[i], Currency: curr, DueDate: due, Status: "scheduled"}
 	}
 	if err := uc.repo.ReplaceBillingTerms(ctx, orderID, terms); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to save billing schedule")
@@ -153,10 +158,17 @@ func (uc *salesUseCase) InvoiceBillingTerm(ctx context.Context, termID uuid.UUID
 		}
 	}
 
+	curr := term.Currency
+	if curr == "" {
+		curr = order.Currency
+	}
 	inv, err := uc.CreateInvoice(ctx, CreateInvoiceDTO{
 		InvoiceNumber: fmt.Sprintf("%s-T%d", strings.Replace(order.OrderNumber, "SO-", "INV-", 1), term.Seq),
+		CustomerID:    order.CustomerID,
 		CustomerName:  order.CustomerName,
 		TotalAmount:   term.Amount,
+		Currency:      curr,
+		SaleType:      order.SaleType,
 		DueDate:       term.DueDate,
 		SalesOrderID:  &order.ID,
 	})
