@@ -16,7 +16,8 @@ var chatOnlyTools []tool
 
 func init() {
 	str := func(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
-	chatOnlyTools = []tool{
+	// Append, never assign: invoicetools.go registers its tools in an earlier init().
+	chatOnlyTools = append(chatOnlyTools, []tool{
 		{Name: "find_customers", Description: "Cari pelanggan berdasarkan nama/kode/telepon. Wajib dipakai untuk mendapatkan customerId sebelum mengubah atau menghapus pelanggan.",
 			InputSchema: schema(map[string]any{"query": str("Kata kunci pencarian"), "limit": map[string]any{"type": "integer", "description": "Maks 20 (default 10)"}}),
 			Annotations: readOnly, exec: findCustomers},
@@ -40,7 +41,7 @@ func init() {
 			InputSchema: map[string]any{"type": "object", "required": []string{"customerId"}, "properties": map[string]any{
 				"customerId": str("UUID pelanggan dari find_customers"),
 			}}, exec: proposeDeleteCustomer},
-	}
+	}...)
 }
 
 func argStr(a map[string]any, k string) string {

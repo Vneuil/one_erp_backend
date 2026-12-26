@@ -211,6 +211,24 @@ func TestEveryChatToolIsGoverned(t *testing.T) {
 	}
 }
 
+// A declared permission without a registered tool means the tool silently vanished.
+func TestEveryDeclaredChatToolIsRegistered(t *testing.T) {
+	registered := map[string]bool{}
+	for _, tl := range append(append([]tool{}, tools...), chatOnlyTools...) {
+		registered[tl.Name] = true
+	}
+	for name := range toolNeeds {
+		if !registered[name] {
+			t.Errorf("%s is declared in toolNeeds but not registered", name)
+		}
+	}
+	for name := range writeNeeds {
+		if !registered[name] {
+			t.Errorf("%s is declared in writeNeeds but not registered", name)
+		}
+	}
+}
+
 func TestArgsHashBindsUserAndRequest(t *testing.T) {
 	u1, u2 := uuid.New(), uuid.New()
 	base := argsHash(u1, "DELETE", "/customers/1", "")
