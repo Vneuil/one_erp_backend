@@ -39,7 +39,7 @@ type Customer struct {
 	ContactMobile string `gorm:"type:varchar(50)" json:"contactMobile,omitempty"`
 	ContactWA     string `gorm:"type:varchar(50)" json:"contactWhatsapp,omitempty"`
 	// Office (billing) address parts; Address keeps the street line.
-	City       string `gorm:"type:varchar(100);default:'Semarang'" json:"city"`
+	City string `gorm:"type:varchar(100);default:'Semarang'" json:"city"`
 	// CountryID/CountryName link to the Country master (kelola via popup di Master Pelanggan).
 	CountryID   *uuid.UUID `gorm:"type:uuid;index" json:"countryId,omitempty"`
 	CountryName string     `gorm:"type:varchar(100)" json:"countryName,omitempty"`
@@ -49,9 +49,9 @@ type Customer struct {
 	// SaleType marks whether this customer defaults to "local" or "export" sales (S3-08).
 	SaleType string `gorm:"type:varchar(16);default:'local';index" json:"saleType,omitempty"`
 	// CityID links to the City master (many cities per country); City keeps the name.
-	CityID *uuid.UUID `gorm:"type:uuid;index" json:"cityId,omitempty"`
-	Province   string `gorm:"type:varchar(100)" json:"province,omitempty"`
-	PostalCode string `gorm:"type:varchar(10)" json:"postalCode,omitempty"`
+	CityID     *uuid.UUID `gorm:"type:uuid;index" json:"cityId,omitempty"`
+	Province   string     `gorm:"type:varchar(100)" json:"province,omitempty"`
+	PostalCode string     `gorm:"type:varchar(10)" json:"postalCode,omitempty"`
 	// ShippingAddresses are delivery addresses that may differ from the office
 	// address (warehouse / production site). Sales Orders pick from this list.
 	ShippingAddresses []CustomerAddress `gorm:"foreignKey:CustomerID" json:"shippingAddresses,omitempty"`
@@ -60,15 +60,21 @@ type Customer struct {
 // CustomerAddress is one delivery address of a customer.
 type CustomerAddress struct {
 	types.BaseEntity
-	CustomerID    uuid.UUID `gorm:"type:uuid;not null;index" json:"customerId"`
-	Label         string    `gorm:"type:varchar(100)" json:"label"` // e.g. "Gudang", "Pabrik"
-	RecipientName string    `gorm:"type:varchar(150)" json:"recipientName,omitempty"`
-	Phone         string    `gorm:"type:varchar(50)" json:"phone,omitempty"`
-	Address       string    `gorm:"type:text;not null" json:"address"`
-	City          string    `gorm:"type:varchar(100)" json:"city,omitempty"`
-	Province      string    `gorm:"type:varchar(100)" json:"province,omitempty"`
-	PostalCode    string    `gorm:"type:varchar(10)" json:"postalCode,omitempty"`
-	IsDefault     bool      `gorm:"default:false" json:"isDefault"`
+	CustomerID uuid.UUID `gorm:"type:uuid;not null;index" json:"customerId"`
+	Label      string    `gorm:"type:varchar(100)" json:"label"` // e.g. "Gudang", "Pabrik"
+	// ShipToParty is the company/party receiving the goods, when it is not the
+	// customer itself (e.g. a forwarder or the buyer's factory).
+	ShipToParty   string `gorm:"type:varchar(255)" json:"shipToParty,omitempty"`
+	RecipientName string `gorm:"type:varchar(150)" json:"recipientName,omitempty"`
+	Phone         string `gorm:"type:varchar(50)" json:"phone,omitempty"`
+	Address       string `gorm:"type:text;not null" json:"address"`
+	City          string `gorm:"type:varchar(100)" json:"city,omitempty"`
+	Province      string `gorm:"type:varchar(100)" json:"province,omitempty"`
+	PostalCode    string `gorm:"type:varchar(10)" json:"postalCode,omitempty"`
+	// CountryID/CountryName link to the Country master; required on save.
+	CountryID   *uuid.UUID `gorm:"type:uuid;index" json:"countryId,omitempty"`
+	CountryName string     `gorm:"type:varchar(100)" json:"countryName,omitempty"`
+	IsDefault   bool       `gorm:"default:false" json:"isDefault"`
 }
 
 func (CustomerAddress) TableName() string { return "customer_addresses" }

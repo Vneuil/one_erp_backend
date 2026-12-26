@@ -208,6 +208,12 @@ func executeAction(ctx, userCtx context.Context, db *gorm.DB, cl Caller, a *Pend
 		e.EntityID = entityID
 		cl.record(ctx, db, a.ConversationID, e)
 		outMsg = "Berhasil: " + a.Summary + "."
+		var doc struct {
+			InvoiceNumber string `json:"invoiceNumber"`
+		}
+		if json.Unmarshal(res.Data, &doc) == nil && doc.InvoiceNumber != "" {
+			outMsg += " Nomor invoice: " + doc.InvoiceNumber + "."
+		}
 	}
 	db.WithContext(bg).Model(&PendingAction{}).Where("id = ?", a.ID).Updates(upd)
 

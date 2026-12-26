@@ -145,6 +145,7 @@ func toAddressEntities(in []AddressDTO) []domain.CustomerAddress {
 		e := domain.CustomerAddress{
 			Label: strings.TrimSpace(a.Label), RecipientName: a.RecipientName, Phone: a.Phone,
 			Address: strings.TrimSpace(a.Address), City: a.City, Province: a.Province, PostalCode: a.PostalCode,
+			ShipToParty: strings.TrimSpace(a.ShipToParty), CountryID: a.CountryID, CountryName: strings.TrimSpace(a.CountryName),
 			IsDefault: a.IsDefault && !hasDefault,
 		}
 		hasDefault = hasDefault || e.IsDefault

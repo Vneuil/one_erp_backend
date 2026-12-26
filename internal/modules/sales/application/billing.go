@@ -89,16 +89,15 @@ func (uc *salesUseCase) SetBillingSchedule(ctx context.Context, orderID uuid.UUI
 		return nil, apperrors.NewBadRequest(fmt.Sprintf("Term percentages must add up to 100 (currently %.3f)", sum))
 	}
 
-	// S3-09 fix: split order.TotalAmount (in order's original currency), NOT BaseAmount (IDR).
-	total := order.TotalAmount
-	if total <= 0 {
-		total = order.BaseAmount
+	_, _, gross := orderTax(order)
+	if gross <= 0 {
+		gross = order.BaseAmount
 	}
 	curr := strings.ToUpper(strings.TrimSpace(order.Currency))
 	if curr == "" {
 		curr = "IDR"
 	}
-	amounts := SplitByPercent(total, percents)
+	amounts := SplitByPercent(gross, percents)
 	terms := make([]domain.BillingTerm, len(in))
 	for i, t := range in {
 		due := t.DueDate
@@ -152,30 +151,46 @@ func (uc *salesUseCase) InvoiceBillingTerm(ctx context.Context, termID uuid.UUID
 	if err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to load billing schedule")
 	}
-	for _, t := range all {
+	percents := make([]float64, len(all))
+	index := -1
+	for i, t := range all {
 		if t.Seq < term.Seq && t.Status != "invoiced" {
 			return nil, apperrors.NewConflict(fmt.Sprintf("Invoice %q first", t.Label))
 		}
+		percents[i] = t.Percent
+		if t.ID == term.ID {
+			index = i
+		}
 	}
+	if index < 0 {
+		return nil, apperrors.NewNotFound("Billing term not found")
+	}
+	// Computed from the order rather than term.Amount, which schedules saved
+	// earlier hold without PPN or in the base currency.
+	dpp, vat, gross := orderTax(order)
 
 	curr := term.Currency
 	if curr == "" {
 		curr = order.Currency
 	}
 	inv, err := uc.CreateInvoice(ctx, CreateInvoiceDTO{
-		InvoiceNumber: fmt.Sprintf("%s-T%d", strings.Replace(order.OrderNumber, "SO-", "INV-", 1), term.Seq),
-		CustomerID:    order.CustomerID,
-		CustomerName:  order.CustomerName,
-		TotalAmount:   term.Amount,
-		Currency:      curr,
-		SaleType:      order.SaleType,
-		DueDate:       term.DueDate,
-		SalesOrderID:  &order.ID,
+		InvoiceNumber:     fmt.Sprintf("%s-T%d", strings.Replace(order.OrderNumber, "SO-", "INV-", 1), term.Seq),
+		CustomerID:        order.CustomerID,
+		CustomerName:      order.CustomerName,
+		TotalAmount:       SplitByPercent(dpp, percents)[index],
+		Currency:          curr,
+		SaleType:          order.SaleType,
+		ApplyVAT:          vat.Apply,
+		VATRate:           vat.Rate,
+		VATOtherValueBase: &vat.OtherValueBase,
+		TargetTotal:       SplitByPercent(gross, percents)[index],
+		DueDate:           term.DueDate,
+		SalesOrderID:      &order.ID,
 	})
 	if err != nil {
 		return nil, err
 	}
-	term.InvoiceID, term.Status = &inv.ID, "invoiced"
+	term.InvoiceID, term.Status, term.Amount = &inv.ID, "invoiced", inv.TotalAmount
 	if err := uc.repo.UpdateBillingTerm(ctx, term); err != nil {
 		return inv, apperrors.NewInternal(err, "Invoice "+inv.InvoiceNumber+" was issued but the term could not be marked as invoiced")
 	}

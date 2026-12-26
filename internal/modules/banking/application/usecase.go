@@ -23,6 +23,7 @@ type ProvisionGLInput struct {
 // opening balance journals without importing finance directly into banking/domain.
 type GLAccountProvisioner interface {
 	ProvisionCashBankGLAccount(ctx context.Context, req ProvisionGLInput) (accountID uuid.UUID, accountCode string, accountName string, err error)
+	SetCashBankGLCurrency(ctx context.Context, accountID uuid.UUID, currency string) error
 	PostOpeningBalance(ctx context.Context, glAccountCode, currency string, openingFC, openingRate, openingIDR float64, date, sourceDoc, memo string) error
 }
 
@@ -296,31 +297,9 @@ func (uc *bankingUseCase) CreateBankAccount(ctx context.Context, dto CreateBankA
 		code = prefix
 	}
 
-	openDate := strings.TrimSpace(dto.OpeningDate)
-	if openDate == "" {
-		openDate = "2026-12-01"
-	}
-	var openFC, openIDR, openRate float64
-	if currency == "IDR" {
-		openRate = 1
-		openFC = round2(firstNonZero(dto.OpeningBalance, dto.OpeningBalanceFC, dto.InitialBalance))
-		openIDR = openFC
-	} else {
-		openFC = round2(firstNonZero(dto.OpeningBalanceFC, dto.OpeningBalance, dto.InitialBalance))
-		openRate = dto.OpeningRate
-		if openFC != 0 && openRate <= 0 && uc.currencyVal != nil {
-			r, err := uc.currencyVal.GetLatestRate(ctx, currency, openDate)
-			if err == nil && r > 0 {
-				openRate = r
-			}
-		}
-		if openFC != 0 && openRate <= 0 {
-			return nil, apperrors.NewBadRequest("Kurs saldo awal wajib diisi untuk rekening " + currency)
-		}
-		if openRate <= 0 {
-			openRate = 1
-		}
-		openIDR = round2(openFC * openRate)
+	openDate, openFC, openIDR, openRate, err := uc.resolveOpeningBalance(ctx, currency, dto)
+	if err != nil {
+		return nil, err
 	}
 
 	isActive := true
@@ -385,6 +364,33 @@ func (uc *bankingUseCase) CreateBankAccount(ctx context.Context, dto CreateBankA
 	return uc.enrichBankAccount(ctx, a)
 }
 
+// resolveOpeningBalance menghitung saldo awal (valas, kurs, dan nilai IDR) dari input form.
+func (uc *bankingUseCase) resolveOpeningBalance(ctx context.Context, currency string, dto CreateBankAccountDTO) (openDate string, openFC, openIDR, openRate float64, err error) {
+	openDate = strings.TrimSpace(dto.OpeningDate)
+	if openDate == "" {
+		openDate = "2026-12-01"
+	}
+	if currency == "IDR" {
+		openFC = round2(firstNonZero(dto.OpeningBalance, dto.OpeningBalanceFC, dto.InitialBalance))
+		return openDate, openFC, openFC, 1, nil
+	}
+	openFC = round2(firstNonZero(dto.OpeningBalanceFC, dto.OpeningBalance, dto.InitialBalance))
+	openRate = dto.OpeningRate
+	if openFC != 0 && openRate <= 0 && uc.currencyVal != nil {
+		r, rateErr := uc.currencyVal.GetLatestRate(ctx, currency, openDate)
+		if rateErr == nil && r > 0 {
+			openRate = r
+		}
+	}
+	if openFC != 0 && openRate <= 0 {
+		return "", 0, 0, 0, apperrors.NewBadRequest("Kurs saldo awal wajib diisi untuk rekening " + currency)
+	}
+	if openRate <= 0 {
+		openRate = 1
+	}
+	return openDate, openFC, round2(openFC * openRate), openRate, nil
+}
+
 func (uc *bankingUseCase) UpdateBankAccount(ctx context.Context, id uuid.UUID, dto CreateBankAccountDTO) (*BankAccountResponseDTO, error) {
 	a, err := uc.repo.GetBankAccountByID(ctx, id)
 	if err != nil {
@@ -402,11 +408,22 @@ func (uc *bankingUseCase) UpdateBankAccount(ctx context.Context, id uuid.UUID, d
 		}
 	}
 
+	currencyChanged := false
 	if newCurr := strings.ToUpper(strings.TrimSpace(dto.Currency)); newCurr != "" && newCurr != a.Currency {
 		if hasTx {
 			return nil, apperrors.NewConflict("Mata uang tidak dapat diubah karena rekening sudah memiliki transaksi")
 		}
+		if uc.currencyVal != nil && newCurr != "IDR" {
+			ok, err := uc.currencyVal.IsCurrencyActive(ctx, newCurr)
+			if err != nil {
+				return nil, apperrors.NewInternal(err, "Gagal memvalidasi mata uang")
+			}
+			if !ok {
+				return nil, apperrors.NewBadRequest("Mata uang " + newCurr + " belum diaktifkan di modul Mata Uang")
+			}
+		}
 		a.Currency = newCurr
+		currencyChanged = true
 	}
 	if newTyp := strings.ToLower(strings.TrimSpace(dto.Type)); newTyp != "" && newTyp != a.Type {
 		if hasTx {
@@ -427,6 +444,9 @@ func (uc *bankingUseCase) UpdateBankAccount(ctx context.Context, id uuid.UUID, d
 	} else if strings.TrimSpace(dto.BankName) != "" {
 		a.BankName = strings.TrimSpace(dto.BankName)
 	}
+	if a.Type == "cash" {
+		a.BankID = nil
+	}
 	if strings.TrimSpace(dto.Name) != "" {
 		a.Name = strings.TrimSpace(dto.Name)
 	}
@@ -439,47 +459,6 @@ func (uc *bankingUseCase) UpdateBankAccount(ctx context.Context, id uuid.UUID, d
 	a.AccountHolder = strings.TrimSpace(dto.AccountHolder)
 	a.Branch = strings.TrimSpace(dto.Branch)
 	a.CreditLimit = round2(dto.CreditLimit)
-
-	// S3-10: Allow editing opening balances even when hasTransactions == true;
-	// updates CurrentBalance delta and syncs the opening-cashbank OB journal.
-	openingProvided := dto.OpeningBalance != 0 || dto.OpeningBalanceFC != 0 || dto.InitialBalance != 0 || strings.TrimSpace(dto.OpeningDate) != ""
-	if openingProvided {
-		oldIDR := a.OpeningBalance
-		newFC := firstNonZero(dto.OpeningBalanceFC, dto.OpeningBalance, dto.InitialBalance)
-		newRate := dto.OpeningRate
-		if newRate <= 0 {
-			newRate = a.OpeningRate
-		}
-		if newRate <= 0 || strings.EqualFold(a.Currency, "IDR") {
-			newRate = 1
-		}
-		newIDR := round2(newFC * newRate)
-		if strings.EqualFold(a.Currency, "IDR") && dto.OpeningBalance != 0 {
-			newIDR = round2(dto.OpeningBalance)
-			newFC = newIDR
-		}
-		newDate := strings.TrimSpace(dto.OpeningDate)
-		if newDate == "" {
-			newDate = a.OpeningDate
-		}
-		if newDate == "" {
-			newDate = "2027-01-01"
-		}
-		delta := round2(newIDR - oldIDR)
-		a.OpeningBalance = newIDR
-		a.OpeningBalanceFC = round2(newFC)
-		a.OpeningRate = newRate
-		a.OpeningDate = newDate
-		a.CurrentBalance = round2(a.CurrentBalance + delta)
-
-		if updater, ok := uc.glProvisioner.(interface {
-			UpdateOpeningBalance(ctx context.Context, glAccountID uuid.UUID, currency string, openingFC, openingRate, openingIDR float64, date, sourceDoc, memo string) error
-		}); ok && a.LinkedGLAccountID != nil {
-			if err := updater.UpdateOpeningBalance(ctx, *a.LinkedGLAccountID, a.Currency, a.OpeningBalanceFC, a.OpeningRate, a.OpeningBalance, newDate, "opening-cashbank:"+a.ID.String(), "Saldo awal rekening "+a.Name); err != nil {
-				return nil, apperrors.NewInternal(err, "Gagal memperbarui jurnal saldo awal rekening")
-			}
-		}
-	}
 
 	if newPrefix := sanitizePrefix(dto.VoucherPrefix); newPrefix != "" && newPrefix != a.VoucherPrefix {
 		dup, err := uc.repo.GetBankAccountByVoucherPrefix(ctx, newPrefix)
@@ -503,8 +482,80 @@ func (uc *bankingUseCase) UpdateBankAccount(ctx context.Context, id uuid.UUID, d
 		a.IsActive = dto.Status == "active"
 	}
 
+	// Saldo awal diposting sekali saat rekening belum punya transaksi. Jika rekening
+	// sudah punya transaksi, perubahan saldo awal hanya diizinkan bila glProvisioner
+	// mendukung sinkronisasi jurnal Saldo Awal (UpdateOpeningBalance, S3-10);
+	// jika tidak, saldo awal tetap terkunci agar konsisten dengan Buku Besar.
+	sentOpening := strings.TrimSpace(dto.OpeningDate) != "" || firstNonZero(dto.OpeningBalance, dto.OpeningBalanceFC, dto.InitialBalance) != 0
+	if sentOpening {
+		if !hasTx {
+			currency := a.Currency
+			if currency == "" {
+				currency = "IDR"
+			}
+			openDate, openFC, openIDR, openRate, err := uc.resolveOpeningBalance(ctx, currency, dto)
+			if err != nil {
+				return nil, err
+			}
+			a.OpeningDate, a.OpeningBalanceFC, a.OpeningBalance, a.OpeningRate = openDate, openFC, openIDR, openRate
+			a.CurrentBalance = openIDR
+			if openIDR != 0 && a.LinkedGLAccountID != nil && uc.glProvisioner != nil {
+				infos, err := uc.repo.GetGLAccountsByIDs(ctx, []uuid.UUID{*a.LinkedGLAccountID})
+				if err != nil {
+					return nil, apperrors.NewInternal(err, "Gagal memuat akun GL rekening")
+				}
+				info, ok := infos[*a.LinkedGLAccountID]
+				if !ok {
+					return nil, apperrors.NewBadRequest("Rekening belum terhubung ke akun GL")
+				}
+				if err := uc.glProvisioner.PostOpeningBalance(ctx, info.Code, currency, openFC, openRate, openIDR, openDate, "opening-cashbank:"+a.ID.String(), "Saldo awal rekening "+a.Name); err != nil {
+					return nil, err
+				}
+			}
+		} else if updater, ok := uc.glProvisioner.(interface {
+			UpdateOpeningBalance(ctx context.Context, glAccountID uuid.UUID, currency string, openingFC, openingRate, openingIDR float64, date, sourceDoc, memo string) error
+		}); ok && a.LinkedGLAccountID != nil {
+			oldIDR := a.OpeningBalance
+			newFC := firstNonZero(dto.OpeningBalanceFC, dto.OpeningBalance, dto.InitialBalance)
+			newRate := dto.OpeningRate
+			if newRate <= 0 {
+				newRate = a.OpeningRate
+			}
+			if newRate <= 0 || strings.EqualFold(a.Currency, "IDR") {
+				newRate = 1
+			}
+			newIDR := round2(newFC * newRate)
+			if strings.EqualFold(a.Currency, "IDR") && dto.OpeningBalance != 0 {
+				newIDR = round2(dto.OpeningBalance)
+				newFC = newIDR
+			}
+			newDate := strings.TrimSpace(dto.OpeningDate)
+			if newDate == "" {
+				newDate = a.OpeningDate
+			}
+			if newDate == "" {
+				newDate = "2027-01-01"
+			}
+			if err := updater.UpdateOpeningBalance(ctx, *a.LinkedGLAccountID, a.Currency, round2(newFC), newRate, newIDR, newDate, "opening-cashbank:"+a.ID.String(), "Saldo awal rekening "+a.Name); err != nil {
+				return nil, apperrors.NewInternal(err, "Gagal memperbarui jurnal saldo awal rekening")
+			}
+			delta := round2(newIDR - oldIDR)
+			a.OpeningBalance = newIDR
+			a.OpeningBalanceFC = round2(newFC)
+			a.OpeningRate = newRate
+			a.OpeningDate = newDate
+			a.CurrentBalance = round2(a.CurrentBalance + delta)
+		}
+	}
+
 	if err := uc.repo.UpdateBankAccount(ctx, a); err != nil {
 		return nil, apperrors.NewInternal(err, "Gagal memperbarui rekening")
+	}
+	// Akun GL turunan harus ikut mata uang rekening.
+	if currencyChanged && a.LinkedGLAccountID != nil && uc.glProvisioner != nil {
+		if err := uc.glProvisioner.SetCashBankGLCurrency(ctx, *a.LinkedGLAccountID, a.Currency); err != nil {
+			return nil, apperrors.NewInternal(err, "Rekening tersimpan tetapi gagal memperbarui mata uang akun GL")
+		}
 	}
 	return uc.enrichBankAccount(ctx, a)
 }

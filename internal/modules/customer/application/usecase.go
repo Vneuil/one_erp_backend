@@ -82,6 +82,35 @@ func (uc *customerUseCase) resolveExplicitCurrency(ctx context.Context, currency
 	return nil, "", nil
 }
 
+// prepareShippingAddresses requires a country on every delivery address and
+// fills its name from the Country master. It runs before the customer is saved
+// so a rejected address never leaves a half-saved record.
+func (uc *customerUseCase) prepareShippingAddresses(ctx context.Context, addrs []AddressDTO) error {
+	for i := range addrs {
+		a := &addrs[i]
+		if strings.TrimSpace(a.Address) == "" {
+			continue
+		}
+		if a.CountryID != nil && *a.CountryID == uuid.Nil {
+			a.CountryID = nil
+		}
+		if a.CountryID != nil && uc.countries != nil {
+			country, err := uc.countries.GetByID(ctx, *a.CountryID)
+			if err != nil {
+				return apperrors.NewInternal(err, "Failed to get country")
+			}
+			if country == nil {
+				return apperrors.NewBadRequest("Country not found")
+			}
+			a.CountryName = country.Name
+		}
+		if strings.TrimSpace(a.CountryName) == "" {
+			return apperrors.NewBadRequest("Negara wajib diisi pada setiap alamat kirim")
+		}
+	}
+	return nil
+}
+
 func (uc *customerUseCase) Create(ctx context.Context, dto CreateCustomerDTO) (*CustomerResponseDTO, error) {
 	name := strings.TrimSpace(dto.Name)
 
@@ -152,6 +181,10 @@ func (uc *customerUseCase) Create(ctx context.Context, dto CreateCustomerDTO) (*
 		} else {
 			saleType = "local"
 		}
+	}
+
+	if err := uc.prepareShippingAddresses(ctx, dto.ShippingAddresses); err != nil {
+		return nil, err
 	}
 
 	customer := &domain.Customer{
@@ -391,6 +424,12 @@ func (uc *customerUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateC
 	// Only explicit B2B records are validated; legacy rows without a type stay editable.
 	if err := validateB2BContact(customer.CustomerType, customer.ContactPerson, customer.ContactPhone, customer.ContactMobile, customer.ContactWA); err != nil {
 		return nil, err
+	}
+
+	if dto.ShippingAddresses != nil {
+		if err := uc.prepareShippingAddresses(ctx, *dto.ShippingAddresses); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := uc.repo.Update(ctx, customer); err != nil {

@@ -121,7 +121,11 @@ func (h *Handler) runTurn(ctx, userCtx context.Context, db *gorm.DB, cl Caller, 
 			"Aturan wajib: (1) tanyakan semua data wajib dan konfirmasi ulang detail ke pengguna sebelum memanggil tool; jangan menebak; " +
 			"(2) bila ada lebih dari satu kandidat, tampilkan dan minta pengguna memilih; gunakan find_customers untuk mendapatkan ID; " +
 			"(3) tool propose_* TIDAK mengubah data, hanya membuat kartu konfirmasi; jangan pernah mengatakan data sudah dibuat/diubah/dihapus sebelum ada hasil konfirmasi; " +
-			"(4) satu usulan untuk satu record; tolak permintaan massal."
+			"(4) satu usulan untuk satu record; tolak permintaan massal. " +
+			"Invoice: tanyakan apakah dibuat dari Sales Order (cari dengan find_sales_orders) atau tanpa SO (pelanggan dan nilai), dan apakah kena PPN. " +
+			"Invoice yang dibuat berstatus draft; pengajuan dan persetujuan dilakukan pengguna sendiri di menu Penjualan."
+	} else {
+		system += "\n\nAksi tulis (membuat/mengubah/menghapus data) sedang tidak aktif. Jika diminta, jelaskan bahwa admin perlu mengaktifkannya di Pengaturan AI."
 	}
 	calls := 0
 	exec := func(c context.Context, name string, args map[string]any) (string, error) {
