@@ -51,7 +51,7 @@ func (uc *manufacturingUseCase) CreateRequisition(ctx context.Context, dto Creat
 	}
 	fairtradeStatus := dto.FairtradeStatus
 	if fairtradeStatus == "" {
-		fairtradeStatus = "Fairtrade"
+		fairtradeStatus = "Non-Fairtrade"
 	}
 	revCode := strings.TrimSpace(dto.RevisionCode)
 	if revCode == "" {
@@ -725,7 +725,7 @@ func (uc *manufacturingUseCase) CreateLBBReport(ctx context.Context, dto CreateL
 	bpbNo := dto.BPBNo
 	fairtradeStatus := dto.FairtradeStatus
 	if fairtradeStatus == "" {
-		fairtradeStatus = "Fairtrade"
+		fairtradeStatus = "Non-Fairtrade"
 	}
 	orderNumber := dto.OrderNumber
 	prodOrderID := dto.ProductionOrderID

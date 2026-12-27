@@ -1062,7 +1062,7 @@ func (uc *qcUseCase) CreatePreOpCheck(ctx context.Context, dto CreatePreOpCheckD
 	}
 	ftStatus := strings.TrimSpace(dto.FairtradeStatus)
 	if ftStatus == "" {
-		ftStatus = "FAIRTRADE"
+		ftStatus = "NON FAIRTRADE"
 	}
 	status := dto.Status
 	if status == "" {
