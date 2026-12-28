@@ -135,6 +135,8 @@ func (AttendanceLocation) TableName() string {
 
 type HRMRepository interface {
 	CreateEmployee(ctx context.Context, emp *Employee) error
+	// EmployeeNIPExists reports whether any employee, active or not, holds the code.
+	EmployeeNIPExists(ctx context.Context, nip string) (bool, error)
 	GetEmployeeByID(ctx context.Context, id uuid.UUID) (*Employee, error)
 	UpdateEmployee(ctx context.Context, emp *Employee) error
 	// CreateEmployeeIfEmailAbsent creates emp unless an employee with the same

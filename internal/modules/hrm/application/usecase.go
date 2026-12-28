@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -127,6 +128,15 @@ func (uc *hrmUseCase) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO)
 	noNPWP := dto.HasNPWP != nil && !*dto.HasNPWP
 	if normNPWP != "" && dto.HasNPWP == nil {
 		noNPWP = false
+	}
+
+	// Checked before the login account is provisioned, so a rejected code leaves nothing behind.
+	taken, err := uc.repo.EmployeeNIPExists(ctx, nip)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Gagal memeriksa kode karyawan")
+	}
+	if taken {
+		return nil, apperrors.NewBadRequest(fmt.Sprintf("Kode karyawan %s sudah dipakai. Gunakan kode lain.", nip))
 	}
 
 	email := strings.TrimSpace(dto.Email)

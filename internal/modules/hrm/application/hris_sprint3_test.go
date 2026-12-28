@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,6 +29,15 @@ func (r *stubHRMRepo) CreateEmployee(_ context.Context, emp *domain.Employee) er
 	cp := *emp
 	r.employees[emp.ID] = &cp
 	return nil
+}
+
+func (r *stubHRMRepo) EmployeeNIPExists(_ context.Context, nip string) (bool, error) {
+	for _, e := range r.employees {
+		if strings.EqualFold(e.NIP, nip) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (r *stubHRMRepo) GetEmployeeByID(_ context.Context, id uuid.UUID) (*domain.Employee, error) {
@@ -98,10 +108,10 @@ func (r *stubHRMRepo) DeleteAttendanceLocation(_ context.Context, _ uuid.UUID) (
 }
 
 type stubHRISRepo struct {
-	hrm        *stubHRMRepo
-	acks       []domain.JobdescAcknowledgment
-	kpiParams  []domain.KPIParameter
-	kpiEvals   []domain.KPIEvaluation
+	hrm       *stubHRMRepo
+	acks      []domain.JobdescAcknowledgment
+	kpiParams []domain.KPIParameter
+	kpiEvals  []domain.KPIEvaluation
 }
 
 func (r *stubHRISRepo) FindEmployeeByUserID(_ context.Context, userID uuid.UUID) (*domain.Employee, error) {
@@ -172,8 +182,10 @@ func (r *stubHRISRepo) GetKPIParameterByID(_ context.Context, _ uuid.UUID) (*dom
 func (r *stubHRISRepo) ListKPIParameters(_ context.Context, _ bool) ([]domain.KPIParameter, error) {
 	return append([]domain.KPIParameter(nil), r.kpiParams...), nil
 }
-func (r *stubHRISRepo) UpdateKPIParameter(_ context.Context, _ *domain.KPIParameter) error { return nil }
-func (r *stubHRISRepo) DeleteKPIParameter(_ context.Context, _ uuid.UUID) error            { return nil }
+func (r *stubHRISRepo) UpdateKPIParameter(_ context.Context, _ *domain.KPIParameter) error {
+	return nil
+}
+func (r *stubHRISRepo) DeleteKPIParameter(_ context.Context, _ uuid.UUID) error { return nil }
 func (r *stubHRISRepo) CreateKPIEvaluation(_ context.Context, ev *domain.KPIEvaluation) error {
 	if ev.ID == uuid.Nil {
 		ev.ID = uuid.New()
@@ -545,5 +557,19 @@ func TestUnifiedEmployeeUserSyncAndPrivilegeGuard(t *testing.T) {
 	adminCtx := actor.WithRoles(context.Background(), []string{"Admin"})
 	if err := checkRoleAssignmentPrivilege(adminCtx, "HRIS_PAYROLL", []rbacDomain.Permission{{Module: "payroll", CanView: true}}); err != nil {
 		t.Fatalf("Admin should be allowed to assign HRIS_PAYROLL: %v", err)
+	}
+}
+
+func TestCreateEmployee_RejectsDuplicateCode(t *testing.T) {
+	uc := NewHRMUseCase(newStubHRMRepo())
+	ctx := context.Background()
+
+	_, err := uc.CreateEmployee(ctx, CreateEmployeeDTO{NIP: "EMP-021", Name: "Sajiman"})
+	if err != nil {
+		t.Fatalf("first employee: %v", err)
+	}
+	_, err = uc.CreateEmployee(ctx, CreateEmployeeDTO{NIP: "emp-021", Name: "Afif"})
+	if err == nil || !strings.Contains(err.Error(), "sudah dipakai") {
+		t.Fatalf("expected duplicate code to be rejected, got %v", err)
 	}
 }

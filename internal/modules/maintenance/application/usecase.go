@@ -211,10 +211,10 @@ func (uc *UseCase) ListChecklists(ctx context.Context, period, templateCode stri
 	return out, nil
 }
 
-// cleanWeeks pads to four columns and drops answers for unknown points.
+// cleanWeeks pads to five columns and drops answers for unknown points.
 func cleanWeeks(weeks []domain.Week, points []domain.Point) ([]domain.Week, error) {
 	if len(weeks) > domain.WeeksPerSheet {
-		return nil, apperrors.NewBadRequest("Ceklis hanya memiliki 4 minggu")
+		return nil, apperrors.NewBadRequest("Ceklis hanya memiliki 5 minggu")
 	}
 	out := make([]domain.Week, domain.WeeksPerSheet)
 	for i := range out {

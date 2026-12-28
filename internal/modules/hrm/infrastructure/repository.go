@@ -26,6 +26,13 @@ func (r *hrmRepository) CreateEmployee(ctx context.Context, emp *domain.Employee
 	return r.db.WithContext(ctx).Create(emp).Error
 }
 
+// EmployeeNIPExists also counts deactivated employees: a code is never reused.
+func (r *hrmRepository) EmployeeNIPExists(ctx context.Context, nip string) (bool, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Unscoped().Model(&domain.Employee{}).Where("lower(nip) = lower(?)", strings.TrimSpace(nip)).Count(&n).Error
+	return n > 0, err
+}
+
 func (r *hrmRepository) GetEmployeeByID(ctx context.Context, id uuid.UUID) (*domain.Employee, error) {
 	var emp domain.Employee
 	err := r.db.WithContext(ctx).Where("id = ?", id).First(&emp).Error

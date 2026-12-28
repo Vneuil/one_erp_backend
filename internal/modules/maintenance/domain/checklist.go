@@ -30,7 +30,7 @@ type Cell struct {
 	Note string `json:"note,omitempty"`
 }
 
-// Week is one of the form's four columns.
+// Week is one of the form's five columns.
 type Week struct {
 	Date      string          `json:"date"`
 	Performer string          `json:"performer"`
@@ -57,4 +57,4 @@ type Checklist struct {
 
 func (Checklist) TableName() string { return "maintenance_checklists" }
 
-const WeeksPerSheet = 4
+const WeeksPerSheet = 5
