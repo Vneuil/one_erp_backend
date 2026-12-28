@@ -144,6 +144,9 @@ func (uc *hrmUseCase) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO)
 	var userID *uuid.UUID
 	jobDesc := strings.TrimSpace(dto.JobDescription)
 	if uc.provisioner != nil && uc.companyID != nil && email != "" {
+		if err := ensureAccountUnclaimed(ctx, uc.provisioner, uc.repo, email); err != nil {
+			return nil, err
+		}
 		var acc *ProvisionedAccountDTO
 		var err error
 		if mp, ok := uc.provisioner.(MultiRoleAccountProvisioner); ok && len(dto.RbacRoleIDs) > 0 {

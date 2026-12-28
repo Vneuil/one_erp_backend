@@ -349,6 +349,9 @@ func (s *HRISService) ResetEmployeeAccount(ctx context.Context, employeeID uuid.
 		return nil, apperrors.NewBadRequest("Karyawan belum memiliki email untuk akun login")
 	}
 	if emp.UserID == nil {
+		if err := ensureAccountUnclaimed(ctx, s.provisioner, s.hrmRepo, emp.Email); err != nil {
+			return nil, err
+		}
 		acc, err := s.provisioner.ProvisionEmployeeAccount(ctx, companyID, emp.Name, emp.Email, nil)
 		if err != nil {
 			return nil, apperrors.NewInternal(err, "Gagal membuat akun login karyawan")

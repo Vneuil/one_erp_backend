@@ -17,6 +17,7 @@ import (
 	"github.com/divinecoid/one-backend/internal/shared/actor"
 	apperrors "github.com/divinecoid/one-backend/internal/shared/errors"
 	"github.com/divinecoid/one-backend/internal/shared/utils"
+	"github.com/divinecoid/one-backend/internal/modules/hrm/domain"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -61,6 +62,44 @@ type AccountProvisioner interface {
 // support assigning multiple RBAC roles during employee creation/update.
 type MultiRoleAccountProvisioner interface {
 	ProvisionEmployeeAccountMulti(ctx context.Context, companyID uuid.UUID, name, email string, roleIDs []uuid.UUID) (*ProvisionedAccountDTO, error)
+}
+
+// AccountEmailLookup is optionally implemented by provisioners that can tell
+// which login account, if any, already uses an email.
+type AccountEmailLookup interface {
+	FindUserIDByEmail(ctx context.Context, email string) (*uuid.UUID, error)
+}
+
+// ensureAccountUnclaimed refuses an email whose login account already belongs to
+// another employee: provisioning would link both records to the same login.
+func ensureAccountUnclaimed(ctx context.Context, p AccountProvisioner, repo domain.HRMRepository, email string) error {
+	lookup, ok := p.(AccountEmailLookup)
+	if !ok {
+		return nil
+	}
+	userID, err := lookup.FindUserIDByEmail(ctx, email)
+	if err != nil {
+		return apperrors.NewInternal(err, "Gagal memeriksa akun login")
+	}
+	if userID == nil {
+		return nil
+	}
+	owner, err := repo.EmployeeNameByUserID(ctx, *userID)
+	if err != nil {
+		return apperrors.NewInternal(err, "Gagal memeriksa akun login")
+	}
+	if owner != "" {
+		return apperrors.NewBadRequest(fmt.Sprintf("Email %s sudah dipakai akun login karyawan %s. Gunakan email lain.", email, owner))
+	}
+	return nil
+}
+
+func (p *controlPlaneAccountProvisioner) FindUserIDByEmail(ctx context.Context, email string) (*uuid.UUID, error) {
+	user, err := userInfra.NewUserRepository(p.cpDB).GetByEmail(ctx, strings.ToLower(strings.TrimSpace(email)))
+	if err != nil || user == nil {
+		return nil, err
+	}
+	return &user.ID, nil
 }
 
 type controlPlaneAccountProvisioner struct {

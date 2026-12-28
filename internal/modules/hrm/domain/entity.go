@@ -137,6 +137,9 @@ type HRMRepository interface {
 	CreateEmployee(ctx context.Context, emp *Employee) error
 	// EmployeeNIPExists reports whether any employee, active or not, holds the code.
 	EmployeeNIPExists(ctx context.Context, nip string) (bool, error)
+	// EmployeeNameByUserID returns the name of the active employee linked to the
+	// login account, or "" when there is none.
+	EmployeeNameByUserID(ctx context.Context, userID uuid.UUID) (string, error)
 	GetEmployeeByID(ctx context.Context, id uuid.UUID) (*Employee, error)
 	UpdateEmployee(ctx context.Context, emp *Employee) error
 	// CreateEmployeeIfEmailAbsent creates emp unless an employee with the same

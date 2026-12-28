@@ -40,6 +40,15 @@ func (r *stubHRMRepo) EmployeeNIPExists(_ context.Context, nip string) (bool, er
 	return false, nil
 }
 
+func (r *stubHRMRepo) EmployeeNameByUserID(_ context.Context, userID uuid.UUID) (string, error) {
+	for _, e := range r.employees {
+		if e.UserID != nil && *e.UserID == userID {
+			return e.Name, nil
+		}
+	}
+	return "", nil
+}
+
 func (r *stubHRMRepo) GetEmployeeByID(_ context.Context, id uuid.UUID) (*domain.Employee, error) {
 	e, ok := r.employees[id]
 	if !ok {
@@ -421,6 +430,15 @@ func (s *stubAccountProvisioner) ProvisionEmployeeAccount(
 	}, nil
 }
 
+func (s *stubAccountProvisioner) FindUserIDByEmail(_ context.Context, email string) (*uuid.UUID, error) {
+	for id, a := range s.accounts {
+		if strings.EqualFold(a.Email, email) {
+			return &id, nil
+		}
+	}
+	return nil, nil
+}
+
 func (s *stubAccountProvisioner) SyncEmployeeAccount(
 	_ context.Context,
 	_ uuid.UUID,
@@ -571,5 +589,25 @@ func TestCreateEmployee_RejectsDuplicateCode(t *testing.T) {
 	_, err = uc.CreateEmployee(ctx, CreateEmployeeDTO{NIP: "emp-021", Name: "Afif"})
 	if err == nil || !strings.Contains(err.Error(), "sudah dipakai") {
 		t.Fatalf("expected duplicate code to be rejected, got %v", err)
+	}
+}
+
+func TestCreateEmployee_RejectsAccountOfAnotherEmployee(t *testing.T) {
+	repo := newStubHRMRepo()
+	prov := &stubAccountProvisioner{accounts: map[uuid.UUID]LinkedAccountInfo{}}
+	companyID := uuid.New()
+	uc := NewHRMUseCaseWithProvisioner(repo, prov, &companyID)
+	ctx := context.Background()
+
+	_, err := uc.CreateEmployee(ctx, CreateEmployeeDTO{NIP: "EMP-021", Name: "Sajiman", Email: "sajiman@example.com"})
+	if err != nil {
+		t.Fatalf("first employee: %v", err)
+	}
+	_, err = uc.CreateEmployee(ctx, CreateEmployeeDTO{NIP: "EMP-027", Name: "Afif", Email: "Sajiman@example.com"})
+	if err == nil || !strings.Contains(err.Error(), "karyawan Sajiman") {
+		t.Fatalf("expected the shared account to be rejected, got %v", err)
+	}
+	if len(repo.employees) != 1 || len(prov.accounts) != 1 {
+		t.Fatalf("rejected request left data behind: %d employees, %d accounts", len(repo.employees), len(prov.accounts))
 	}
 }

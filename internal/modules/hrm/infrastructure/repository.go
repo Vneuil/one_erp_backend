@@ -33,6 +33,15 @@ func (r *hrmRepository) EmployeeNIPExists(ctx context.Context, nip string) (bool
 	return n > 0, err
 }
 
+func (r *hrmRepository) EmployeeNameByUserID(ctx context.Context, userID uuid.UUID) (string, error) {
+	var names []string
+	err := r.db.WithContext(ctx).Model(&domain.Employee{}).Where("user_id = ?", userID).Limit(1).Pluck("name", &names).Error
+	if err != nil || len(names) == 0 {
+		return "", err
+	}
+	return names[0], nil
+}
+
 func (r *hrmRepository) GetEmployeeByID(ctx context.Context, id uuid.UUID) (*domain.Employee, error) {
 	var emp domain.Employee
 	err := r.db.WithContext(ctx).Where("id = ?", id).First(&emp).Error
