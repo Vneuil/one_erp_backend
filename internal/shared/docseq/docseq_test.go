@@ -131,3 +131,31 @@ func TestPerAccountHyphenatedPrefixAndIndependentCounters(t *testing.T) {
 		t.Fatalf("expected reset to 001 in 0127, got %q, err=%v", jan, err)
 	}
 }
+
+// Data made without a tenant can later be moved into one (CV. Manna, 25 Dec
+// 2026), so its numbers must never be handed out again.
+func TestTenantAndDefaultCountersNeverCollide(t *testing.T) {
+	mem := NewMemorySequencer()
+	tenant, other := uuid.New(), uuid.New()
+	none := WithMemory(context.Background(), mem)
+	own := tenantctx.WithTenantID(none, &tenant)
+	sister := tenantctx.WithTenantID(none, &other)
+
+	for _, step := range []struct {
+		ctx  context.Context
+		want string
+	}{
+		{none, "PI-001-1226"},
+		{own, "PI-002-1226"},
+		{own, "PI-003-1226"},
+		{none, "PI-004-1226"},
+		{own, "PI-005-1226"},
+		{sister, "PI-005-1226"}, // tenants stay independent of each other
+		{none, "PI-006-1226"},
+	} {
+		got, err := Next(step.ctx, nil, "PI", "2026-12-10")
+		if err != nil || got != step.want {
+			t.Fatalf("got %q, err=%v, want %q", got, err, step.want)
+		}
+	}
+}

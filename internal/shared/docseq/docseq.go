@@ -46,6 +46,13 @@ func AutoMigrate(db *gorm.DB) error {
 	return db.AutoMigrate(&DocumentSequence{})
 }
 
+// defaultTenantKey numbers documents made without an active tenant. Such rows
+// (and rows later moved from "no tenant" into a tenant) are seen together with a
+// tenant's own documents, so the two counters must not hand out the same number:
+// a tenant continues past the default counter, and the default counter continues
+// past every tenant. Tenants stay independent of each other.
+const defaultTenantKey = "default"
+
 type dbContextKey struct{}
 type memContextKey struct{}
 
@@ -78,10 +85,17 @@ func NewMemorySequencer() *MemorySequencer {
 }
 
 func (m *MemorySequencer) next(tenantKey, prefix, mmyy string) int64 {
-	k := tenantKey + "|" + prefix + "|" + mmyy
+	suffix := "|" + prefix + "|" + mmyy
+	k := tenantKey + suffix
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.seqs[k]++
+	last := m.seqs[k]
+	for other, seq := range m.seqs {
+		if seq > last && strings.HasSuffix(other, suffix) && (tenantKey == defaultTenantKey || other == defaultTenantKey+suffix) {
+			last = seq
+		}
+	}
+	m.seqs[k] = last + 1
 	return m.seqs[k]
 }
 
@@ -157,7 +171,7 @@ func NextSeq(ctx context.Context, scope any, prefix string, dateStr string) (int
 	t := ParseDate(dateStr)
 	mmyy := t.In(jakartaLoc).Format("0106")
 
-	tenantKey := "default"
+	tenantKey := defaultTenantKey
 	if tid := tenantctx.FromContext(ctx); tid != nil {
 		tenantKey = tid.String()
 	}
@@ -165,12 +179,14 @@ func NextSeq(ctx context.Context, scope any, prefix string, dateStr string) (int
 	var seq int64
 	if db := DBFromContext(ctx); db != nil {
 		err := db.WithContext(ctx).Raw(`
-			INSERT INTO document_sequences (tenant_key, prefix, period_mmyy, last_seq, updated_at)
-			VALUES (?, ?, ?, 1, NOW())
+			INSERT INTO document_sequences AS ds (tenant_key, prefix, period_mmyy, last_seq, updated_at)
+			SELECT ?, ?, ?, COALESCE(MAX(last_seq), 0) + 1, NOW()
+			FROM document_sequences
+			WHERE prefix = ? AND period_mmyy = ? AND (? = ? OR tenant_key IN (?, ?))
 			ON CONFLICT (tenant_key, prefix, period_mmyy)
-			DO UPDATE SET last_seq = document_sequences.last_seq + 1, updated_at = NOW()
+			DO UPDATE SET last_seq = GREATEST(ds.last_seq + 1, EXCLUDED.last_seq), updated_at = NOW()
 			RETURNING last_seq
-		`, tenantKey, p, mmyy).Scan(&seq).Error
+		`, tenantKey, p, mmyy, p, mmyy, tenantKey, defaultTenantKey, tenantKey, defaultTenantKey).Scan(&seq).Error
 		if err != nil {
 			return 0, "", fmt.Errorf("docseq: allocate %s-%s: %w", p, mmyy, err)
 		}
