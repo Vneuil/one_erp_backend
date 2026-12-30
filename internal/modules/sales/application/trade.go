@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -682,7 +684,9 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 	return t, nil
 }
 
-func defaultNetWeightKg(qty float64, unit string) float64 {
+// defaultNetWeightKg fills a line's net weight when none was entered. Keep it in step with
+// lib/net-weight.ts in the frontend. sku and name are empty for lines without a product.
+func defaultNetWeightKg(qty float64, unit, sku, name string) float64 {
 	if qty <= 0 {
 		return 0
 	}
@@ -693,14 +697,44 @@ func defaultNetWeightKg(qty float64, unit string) float64 {
 		return round2(qty * 1000)
 	case "g", "gr", "gram", "grams":
 		return round2(qty / 1000)
-	default:
+	case "l", "liter", "litre", "ml":
 		return 0
+	default:
+		return round2(qty * packWeightKg(sku, name))
 	}
 }
 
+var packSizePattern = regexp.MustCompile(`(?i)(?:(\d+)\s*[x×]\s*)?(\d+(?:[.,]\d+)?)\s*(kg|gr|g)\b`)
+
+// packWeightKg reads the content of one pack of a finished good from its name ("... 7 kg",
+// "1x25 kg"). Only FG- codes: packaging ("Box 12,5 kg") and services also mention kg.
+func packWeightKg(sku, name string) float64 {
+	if !strings.HasPrefix(strings.ToUpper(sku), "FG-") {
+		return 0
+	}
+	all := packSizePattern.FindAllStringSubmatch(name, -1)
+	if len(all) == 0 {
+		return 0
+	}
+	m := all[len(all)-1]
+	size, err := strconv.ParseFloat(strings.Replace(m[2], ",", ".", 1), 64)
+	if err != nil {
+		return 0
+	}
+	if count, err := strconv.ParseFloat(m[1], 64); err == nil {
+		size *= count
+	}
+	if !strings.EqualFold(m[3], "kg") {
+		size /= 1000
+	}
+	return size
+}
+
 func (uc *tradeInvoiceUseCase) enrichLineFromProduct(ctx context.Context, line *domain.TradeInvoiceLine) {
+	var sku, name string
 	if uc.products != nil && line.ProductID != nil {
 		if p, err := uc.products.GetByID(ctx, *line.ProductID); err == nil && p != nil {
+			sku, name = p.SKU, p.Name
 			if line.ItemCode == "" {
 				line.ItemCode = p.SKU
 			}
@@ -719,7 +753,7 @@ func (uc *tradeInvoiceUseCase) enrichLineFromProduct(ctx context.Context, line *
 		}
 	}
 	if line.NetWeightKg <= 0 {
-		line.NetWeightKg = defaultNetWeightKg(line.Quantity, line.Unit)
+		line.NetWeightKg = defaultNetWeightKg(line.Quantity, line.Unit, sku, name)
 	}
 }
 
