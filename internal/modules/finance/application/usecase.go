@@ -38,6 +38,7 @@ type FinanceUseCase interface {
 	PostJournalEntry(ctx context.Context, id uuid.UUID) (*JournalEntryResponseDTO, error)
 	SetJournalReferenceNo(ctx context.Context, id uuid.UUID, referenceNo string) (*JournalEntryResponseDTO, error)
 	ReverseJournalEntry(ctx context.Context, id uuid.UUID) (*JournalEntryResponseDTO, error)
+	DeleteDraftJournalEntry(ctx context.Context, id uuid.UUID) error
 
 	// Payables
 	CreatePayable(ctx context.Context, dto CreatePayableDTO) (*PayableResponseDTO, error)
@@ -96,6 +97,7 @@ type FinanceUseCase interface {
 	UpdateNote(ctx context.Context, id uuid.UUID, in DebitCreditNoteInput) (*domain.DebitCreditNote, error)
 	PostNote(ctx context.Context, id uuid.UUID) (*domain.DebitCreditNote, error)
 	VoidNote(ctx context.Context, id uuid.UUID, reason string) (*domain.DebitCreditNote, error)
+	DeleteDraftNote(ctx context.Context, id uuid.UUID) error
 	GetNote(ctx context.Context, id uuid.UUID) (*domain.DebitCreditNote, error)
 	ListNotes(ctx context.Context, f domain.NoteFilter) ([]domain.DebitCreditNote, error)
 
@@ -610,6 +612,28 @@ func (uc *financeUseCase) UpdateJournalVoucherNumber(ctx context.Context, id uui
 	}
 	je.VoucherNumber = vn
 	return uc.enrichJournalResponse(ctx, je), nil
+}
+
+// DeleteDraftJournalEntry removes a journal entry that is still in draft status.
+func (uc *financeUseCase) DeleteDraftJournalEntry(ctx context.Context, id uuid.UUID) error {
+	je, err := uc.repo.GetJournalEntryByID(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Gagal mengambil data jurnal")
+	}
+	if je == nil {
+		return apperrors.NewNotFound("Jurnal tidak ditemukan")
+	}
+	if strings.ToLower(strings.TrimSpace(je.Status)) != "draft" {
+		return apperrors.NewConflict("Jurnal yang sudah diposting atau dibalik tidak dapat dihapus")
+	}
+	ext, ok := uc.repo.(domain.ExtendedJournalVoucherRepository)
+	if !ok {
+		return apperrors.NewInternal(nil, "DeleteJournalEntry tidak tersedia")
+	}
+	if err := ext.DeleteJournalEntry(ctx, id); err != nil {
+		return apperrors.NewInternal(err, "Gagal menghapus draft jurnal")
+	}
+	return nil
 }
 
 func (uc *financeUseCase) PostJournalEntry(ctx context.Context, id uuid.UUID) (*JournalEntryResponseDTO, error) {

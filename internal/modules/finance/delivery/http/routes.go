@@ -31,6 +31,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	journal.Post("/:id/post", h.PostJournalEntry)
 	journal.Put("/:id/reference", h.SetJournalReferenceNo)
 	journal.Post("/:id/reverse", h.ReverseJournalEntry)
+	journal.Delete("/:id", h.DeleteDraftJournalEntry)
 
 	payables := finance.Group("/payables")
 	payables.Post("/", h.CreatePayable)
@@ -100,6 +101,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	notes.Put("/:id", h.UpdateNote)
 	notes.Post("/:id/post", h.PostNote)
 	notes.Post("/:id/void", h.VoidNote)
+	notes.Delete("/:id", h.DeleteDraftNote)
 
 	periods := finance.Group("/periods")
 	periods.Get("/", h.ListPeriods)

@@ -682,28 +682,44 @@ func (uc *tradeInvoiceUseCase) Create(ctx context.Context, dto CreateTradeInvoic
 	return t, nil
 }
 
+func defaultNetWeightKg(qty float64, unit string) float64 {
+	if qty <= 0 {
+		return 0
+	}
+	switch strings.ToLower(strings.TrimSpace(unit)) {
+	case "kg", "kgs", "kilogram", "kilograms":
+		return round2(qty)
+	case "mt", "ton", "tons", "metric ton", "metric tons":
+		return round2(qty * 1000)
+	case "g", "gr", "gram", "grams":
+		return round2(qty / 1000)
+	default:
+		return 0
+	}
+}
+
 func (uc *tradeInvoiceUseCase) enrichLineFromProduct(ctx context.Context, line *domain.TradeInvoiceLine) {
-	if uc.products == nil || line.ProductID == nil {
-		return
+	if uc.products != nil && line.ProductID != nil {
+		if p, err := uc.products.GetByID(ctx, *line.ProductID); err == nil && p != nil {
+			if line.ItemCode == "" {
+				line.ItemCode = p.SKU
+			}
+			if line.Description == "" {
+				line.Description = p.Name
+			}
+			if line.Unit == "" {
+				line.Unit = p.Unit
+			}
+			if line.HSCode == "" {
+				line.HSCode = p.HSCode
+			}
+			if line.CountryOfOrigin == "" {
+				line.CountryOfOrigin = p.CountryOfOrigin
+			}
+		}
 	}
-	p, err := uc.products.GetByID(ctx, *line.ProductID)
-	if err != nil || p == nil {
-		return
-	}
-	if line.ItemCode == "" {
-		line.ItemCode = p.SKU
-	}
-	if line.Description == "" {
-		line.Description = p.Name
-	}
-	if line.Unit == "" {
-		line.Unit = p.Unit
-	}
-	if line.HSCode == "" {
-		line.HSCode = p.HSCode
-	}
-	if line.CountryOfOrigin == "" {
-		line.CountryOfOrigin = p.CountryOfOrigin
+	if line.NetWeightKg <= 0 {
+		line.NetWeightKg = defaultNetWeightKg(line.Quantity, line.Unit)
 	}
 }
 

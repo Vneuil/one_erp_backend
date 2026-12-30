@@ -55,6 +55,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	invoices.Get("/", h.ListPurchaseInvoices)
 	invoices.Get("/:id", h.GetPurchaseInvoiceByID)
 	invoices.Put("/:id", h.UpdatePurchaseInvoice)
+	invoices.Delete("/:id", h.DeletePurchaseInvoice)
 	invoices.Post("/:id/submit", h.SubmitPurchaseInvoice)
 	invoices.Post("/:id/approve", h.ApprovePurchaseInvoice)
 	invoices.Post("/:id/reject", h.RejectPurchaseInvoice)

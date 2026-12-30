@@ -50,6 +50,7 @@ type InventoryUseCase interface {
 	ListOpnames(ctx context.Context, query types.PaginationQuery) ([]OpnameResponseDTO, types.PaginationMeta, error)
 	CountOpnameLine(ctx context.Context, opnameID uuid.UUID, dto CountOpnameLineDTO) (*OpnameResponseDTO, error)
 	FinalizeOpname(ctx context.Context, id uuid.UUID) (*OpnameResponseDTO, error)
+	DeleteOpname(ctx context.Context, id uuid.UUID) error
 	ImportOpnameCounts(ctx context.Context, opnameID uuid.UUID, rows []OpnameCountRow) (*OpnameImportResult, error)
 
 	// Stock documents (pengambilan bahan, penerimaan barang jadi, scrap, memo)
@@ -770,6 +771,24 @@ func (uc *inventoryUseCase) CountOpnameLine(ctx context.Context, opnameID uuid.U
 		}
 	}
 	return uc.toOpnameResponse(ctx, o), nil
+}
+
+// DeleteOpname removes a Stock Opname that is still in draft status.
+func (uc *inventoryUseCase) DeleteOpname(ctx context.Context, id uuid.UUID) error {
+	o, err := uc.repo.GetOpnameByID(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Gagal mengambil data Stok Opname")
+	}
+	if o == nil {
+		return apperrors.NewNotFound("Stok Opname tidak ditemukan")
+	}
+	if strings.ToLower(strings.TrimSpace(o.Status)) != domain.OpnameDraft {
+		return apperrors.NewConflict("Stok Opname hanya dapat dihapus saat berstatus Draft")
+	}
+	if err := uc.repo.DeleteOpname(ctx, id); err != nil {
+		return apperrors.NewInternal(err, "Gagal menghapus Stok Opname")
+	}
+	return nil
 }
 
 // FinalizeOpname reconciles variances by writing adjustment stock movements and

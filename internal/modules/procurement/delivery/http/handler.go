@@ -419,6 +419,21 @@ func (h *Handler) GetLastPurchasePrice(c *fiber.Ctx) error {
 	return response.OK(c, "Last purchase price retrieved successfully", fiber.Map{"productId": productID, "lastPrice": price})
 }
 
+func (h *Handler) DeletePurchaseInvoice(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	if err := uc.DeletePurchaseInvoice(h.ctx(c), id); err != nil {
+		return err
+	}
+	return response.OK(c, "Tagihan Pembelian berhasil dihapus", nil)
+}
+
 func (h *Handler) ListPurchaseOrders(c *fiber.Ctx) error {
 	uc, err := h.resolve(c)
 	if err != nil {

@@ -287,6 +287,21 @@ func (h *Handler) PostNote(c *fiber.Ctx) error {
 	return response.OK(c, "Nota berhasil diposting", n)
 }
 
+func (h *Handler) DeleteDraftNote(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	if err := uc.DeleteDraftNote(h.ctx(c), id); err != nil {
+		return err
+	}
+	return response.OK(c, "Draft nota berhasil dihapus", nil)
+}
+
 func (h *Handler) VoidNote(c *fiber.Ctx) error {
 	uc, err := h.resolve(c)
 	if err != nil {

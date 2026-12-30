@@ -464,6 +464,7 @@ type ProcurementRepository interface {
 	GetPurchaseInvoiceByID(ctx context.Context, id uuid.UUID) (*PurchaseInvoice, error)
 	ListPurchaseInvoices(ctx context.Context, query types.PaginationQuery) ([]PurchaseInvoice, int64, error)
 	UpdatePurchaseInvoice(ctx context.Context, inv *PurchaseInvoice) error
+	DeletePurchaseInvoice(ctx context.Context, id uuid.UUID) error
 	CountPurchaseInvoices(ctx context.Context) (int64, error)
 
 	// Purchase down payments

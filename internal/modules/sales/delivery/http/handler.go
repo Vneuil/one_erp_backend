@@ -188,6 +188,21 @@ func (h *Handler) UpdateOrder(c *fiber.Ctx) error {
 	return response.OK(c, "Sales order updated successfully", order)
 }
 
+func (h *Handler) DeleteOrder(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return apperrors.NewBadRequest("Invalid order ID format")
+	}
+	if err := uc.DeleteOrder(h.ctx(c), id); err != nil {
+		return err
+	}
+	return response.OK(c, "Sales Order berhasil dihapus", nil)
+}
+
 func (h *Handler) SubmitOrder(c *fiber.Ctx) error {
 	uc, err := h.resolve(c)
 	if err != nil {

@@ -302,6 +302,15 @@ func (r *inventoryRepository) UpdateOpnameLine(ctx context.Context, l *domain.St
 	return r.db.WithContext(ctx).Save(l).Error
 }
 
+func (r *inventoryRepository) DeleteOpname(ctx context.Context, id uuid.UUID) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("opname_id = ?", id).Delete(&domain.StockOpnameLine{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&domain.StockOpname{}, id).Error
+	})
+}
+
 // Stock documents
 
 func (r *inventoryRepository) CreateStockDocument(ctx context.Context, d *domain.StockDocument) error {

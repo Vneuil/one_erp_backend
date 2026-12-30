@@ -375,6 +375,10 @@ func (r *procurementRepository) UpdatePurchaseInvoice(ctx context.Context, inv *
 	return r.db.WithContext(ctx).Save(inv).Error
 }
 
+func (r *procurementRepository) DeletePurchaseInvoice(ctx context.Context, id uuid.UUID) error {
+	return r.db.WithContext(ctx).Delete(&domain.PurchaseInvoice{}, id).Error
+}
+
 func (r *procurementRepository) CountPurchaseInvoices(ctx context.Context) (int64, error) {
 	var total int64
 	err := r.db.WithContext(ctx).Model(&domain.PurchaseInvoice{}).Count(&total).Error

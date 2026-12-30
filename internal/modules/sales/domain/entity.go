@@ -440,6 +440,8 @@ type SalesRepository interface {
 	// UpdateOrder alone leaves stale/removed line rows behind since a plain
 	// Save never deletes association rows missing from the slice.
 	UpdateOrderWithLines(ctx context.Context, order *SalesOrder) error
+	OrderInUse(ctx context.Context, id uuid.UUID) (bool, error)
+	DeleteOrder(ctx context.Context, id uuid.UUID) error
 	ListOrders(ctx context.Context, query types.PaginationQuery) ([]SalesOrder, int64, error)
 	CountOrders(ctx context.Context) (int64, error)
 

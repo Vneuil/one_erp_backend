@@ -303,6 +303,7 @@ type InventoryRepository interface {
 	ListOpnames(ctx context.Context, query types.PaginationQuery) ([]StockOpname, int64, error)
 	UpdateOpname(ctx context.Context, o *StockOpname) error
 	UpdateOpnameLine(ctx context.Context, l *StockOpnameLine) error
+	DeleteOpname(ctx context.Context, id uuid.UUID) error
 
 	// Raw material warehouse stock entries (Form Stok Gudang Bahan Baku — GDG-002-SBB)
 	CreateRawMaterialStockEntry(ctx context.Context, e *RawMaterialStockEntry) error

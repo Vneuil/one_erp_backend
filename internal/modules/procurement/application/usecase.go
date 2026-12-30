@@ -87,6 +87,7 @@ type ProcurementUseCase interface {
 	// Purchase invoices
 	CreatePurchaseInvoice(ctx context.Context, dto CreatePurchaseInvoiceDTO) (*PurchaseInvoiceResponseDTO, error)
 	UpdatePurchaseInvoice(ctx context.Context, id uuid.UUID, dto UpdatePurchaseInvoiceDTO) (*PurchaseInvoiceResponseDTO, error)
+	DeletePurchaseInvoice(ctx context.Context, id uuid.UUID) error
 	SubmitPurchaseInvoice(ctx context.Context, id uuid.UUID) (*PurchaseInvoiceResponseDTO, error)
 	ApprovePurchaseInvoice(ctx context.Context, id uuid.UUID, dto ApprovalActionDTO) (*PurchaseInvoiceResponseDTO, error)
 	RejectPurchaseInvoice(ctx context.Context, id uuid.UUID, dto ApprovalActionDTO) (*PurchaseInvoiceResponseDTO, error)
@@ -2440,6 +2441,29 @@ func (uc *procurementUseCase) GetPurchaseInvoiceByID(ctx context.Context, id uui
 		return nil, apperrors.NewNotFound("Purchase invoice not found")
 	}
 	return ToPurchaseInvoiceResponse(inv, uc.poNumberFor(ctx, inv.PurchaseOrderID)), nil
+}
+
+// DeletePurchaseInvoice removes a Purchase Invoice that never took effect (draft or rejected)
+// and has no recorded payment.
+func (uc *procurementUseCase) DeletePurchaseInvoice(ctx context.Context, id uuid.UUID) error {
+	inv, err := uc.repo.GetPurchaseInvoiceByID(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Gagal mengambil data Tagihan Pembelian")
+	}
+	if inv == nil {
+		return apperrors.NewNotFound("Tagihan Pembelian tidak ditemukan")
+	}
+	status := strings.ToLower(strings.TrimSpace(inv.Status))
+	if status != "draft" && status != "rejected" {
+		return apperrors.NewConflict("Tagihan Pembelian hanya dapat dihapus saat berstatus Draft atau Ditolak")
+	}
+	if inv.PaidAmount > 0 {
+		return apperrors.NewConflict("Tagihan Pembelian sudah memiliki pembayaran")
+	}
+	if err := uc.repo.DeletePurchaseInvoice(ctx, id); err != nil {
+		return apperrors.NewInternal(err, "Gagal menghapus Tagihan Pembelian")
+	}
+	return nil
 }
 
 func (uc *procurementUseCase) ListPurchaseInvoices(ctx context.Context, query types.PaginationQuery) ([]PurchaseInvoiceResponseDTO, types.PaginationMeta, error) {

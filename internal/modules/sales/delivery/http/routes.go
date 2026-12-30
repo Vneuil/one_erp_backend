@@ -22,6 +22,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	sales.Get("/orders", h.ListOrders)
 	sales.Get("/orders/:id", h.GetOrderByID)
 	sales.Put("/orders/:id", h.UpdateOrder)
+	sales.Delete("/orders/:id", h.DeleteOrder)
 	sales.Get("/orders/:id/revisions", h.ListOrderRevisions)
 	sales.Post("/orders/:id/submit", h.SubmitOrder)
 	sales.Post("/orders/:id/approve", h.ApproveOrder)

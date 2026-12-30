@@ -329,6 +329,21 @@ func (h *Handler) ReverseJournalEntry(c *fiber.Ctx) error {
 	return response.Created(c, "Reversing journal entry created successfully", je)
 }
 
+func (h *Handler) DeleteDraftJournalEntry(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	if err := uc.DeleteDraftJournalEntry(h.ctx(c), id); err != nil {
+		return err
+	}
+	return response.OK(c, "Draft jurnal berhasil dihapus", nil)
+}
+
 // Payables
 
 func (h *Handler) CreatePayable(c *fiber.Ctx) error {

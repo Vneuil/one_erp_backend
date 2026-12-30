@@ -2,7 +2,9 @@ package application
 
 import (
 	"context"
+	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -213,6 +215,57 @@ func (uc *assetsUseCase) hydrateAssetResponse(ctx context.Context, a *domain.Fix
 	return ToAssetResponseWithBooks(a, books, postingsByBook, reassByBook)
 }
 
+func assetCategoryPrefix(category string) string {
+	c := strings.ToLower(strings.TrimSpace(category))
+	switch {
+	case strings.Contains(c, "machin") || strings.Contains(c, "mesin") || strings.Contains(c, "peralatan"):
+		return "MCH"
+	case strings.Contains(c, "vehicle") || strings.Contains(c, "kendaraan"):
+		return "VHC"
+	case strings.Contains(c, "building") || strings.Contains(c, "bangunan") || strings.Contains(c, "gedung"):
+		return "BLD"
+	case strings.Contains(c, "office") || strings.Contains(c, "furniture") || strings.Contains(c, "kantor"):
+		return "OFF"
+	case strings.Contains(c, "it") || strings.Contains(c, "computer") || strings.Contains(c, "komputer"):
+		return "IT"
+	case strings.Contains(c, "intangible") || strings.Contains(c, "tidak berwujud"):
+		return "INT"
+	case strings.Contains(c, "tool") || strings.Contains(c, "alat"):
+		return "TLS"
+	default:
+		var letters strings.Builder
+		for _, r := range strings.ToUpper(c) {
+			if r >= 'A' && r <= 'Z' {
+				letters.WriteRune(r)
+				if letters.Len() == 3 {
+					break
+				}
+			}
+		}
+		if letters.Len() > 0 {
+			return letters.String()
+		}
+		return "GEN"
+	}
+}
+
+func (uc *assetsUseCase) generateAssetCode(ctx context.Context, category string) string {
+	prefix := "AST-" + assetCategoryPrefix(category) + "-"
+	maxSeq := 0
+	if assets, err := uc.repo.ListAllAssets(ctx); err == nil {
+		for _, a := range assets {
+			code := strings.ToUpper(strings.TrimSpace(a.AssetCode))
+			if strings.HasPrefix(code, prefix) {
+				tail := strings.TrimPrefix(code, prefix)
+				if n, err := strconv.Atoi(tail); err == nil && n > maxSeq {
+					maxSeq = n
+				}
+			}
+		}
+	}
+	return fmt.Sprintf("%s%03d", prefix, maxSeq+1)
+}
+
 func (uc *assetsUseCase) CreateAsset(ctx context.Context, dto CreateAssetDTO) (*AssetResponseDTO, error) {
 	if strings.TrimSpace(dto.Name) == "" {
 		return nil, apperrors.NewBadRequest("Asset name is required")
@@ -277,7 +330,7 @@ func (uc *assetsUseCase) CreateAsset(ctx context.Context, dto CreateAssetDTO) (*
 
 	assetCode := strings.TrimSpace(dto.AssetCode)
 	if assetCode == "" {
-		assetCode = "AST-" + time.Now().Format("200601") + "-" + strings.ToUpper(uuid.New().String()[:6])
+		assetCode = uc.generateAssetCode(ctx, dto.Category)
 	}
 
 	a := &domain.FixedAsset{

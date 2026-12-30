@@ -575,6 +575,25 @@ func (uc *financeUseCase) VoidNote(ctx context.Context, id uuid.UUID, reason str
 	return n, nil
 }
 
+// DeleteDraftNote removes a debit/credit note that has not been posted yet.
+func (uc *financeUseCase) DeleteDraftNote(ctx context.Context, id uuid.UUID) error {
+	n, err := uc.GetNote(ctx, id)
+	if err != nil {
+		return err
+	}
+	if strings.ToLower(strings.TrimSpace(n.Status)) != "draft" {
+		return apperrors.NewConflict("Nota yang sudah diposting tidak bisa dihapus; gunakan fitur Batalkan (Void)")
+	}
+	ext, ok := uc.repo.(domain.ExtendedJournalVoucherRepository)
+	if !ok {
+		return apperrors.NewInternal(nil, "DeleteNote tidak tersedia")
+	}
+	if err := ext.DeleteNote(ctx, id); err != nil {
+		return apperrors.NewInternal(err, "Gagal menghapus draft nota")
+	}
+	return nil
+}
+
 func (uc *financeUseCase) GetNote(ctx context.Context, id uuid.UUID) (*domain.DebitCreditNote, error) {
 	nr, ok := uc.repo.(domain.NoteRepository)
 	if !ok {

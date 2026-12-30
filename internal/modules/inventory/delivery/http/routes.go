@@ -43,6 +43,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, manager 
 	opname.Post("/", h.CreateOpname)
 	opname.Get("/", h.ListOpnames)
 	opname.Get("/:id", h.GetOpnameByID)
+	opname.Delete("/:id", h.DeleteOpname)
 	opname.Post("/:id/count", h.CountOpnameLine)
 	opname.Post("/:id/finalize", h.FinalizeOpname)
 	opname.Post("/:id/import", h.ImportOpnameCounts)

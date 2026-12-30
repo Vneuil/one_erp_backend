@@ -467,6 +467,24 @@ func (r *financeRepository) ReplaceJournalEntryLines(ctx context.Context, entry 
 	})
 }
 
+func (r *financeRepository) DeleteJournalEntry(ctx context.Context, id uuid.UUID) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("journal_entry_id = ?", id).Delete(&domain.JournalLine{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("id = ?", id).Delete(&domain.JournalEntry{}).Error
+	})
+}
+
+func (r *financeRepository) DeleteNote(ctx context.Context, id uuid.UUID) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("note_id = ?", id).Delete(&domain.DebitCreditNoteLine{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("id = ?", id).Delete(&domain.DebitCreditNote{}).Error
+	})
+}
+
 func (r *financeRepository) ListOpeningBalances(ctx context.Context, fiscalYear int) ([]domain.OpeningBalance, error) {
 	var out []domain.OpeningBalance
 	err := tenantctx.Scope(ctx, r.db.WithContext(ctx)).

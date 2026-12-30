@@ -66,6 +66,7 @@ type SalesUseCase interface {
 	ApproveOrder(ctx context.Context, id uuid.UUID, dto SalesApprovalActionDTO) (*SalesOrderResponseDTO, error)
 	RejectOrder(ctx context.Context, id uuid.UUID, dto SalesApprovalActionDTO) (*SalesOrderResponseDTO, error)
 	UpdateOrder(ctx context.Context, id uuid.UUID, dto UpdateSalesOrderDTO) (*SalesOrderResponseDTO, error)
+	DeleteOrder(ctx context.Context, id uuid.UUID) error
 	AttachInvoiceDocument(ctx context.Context, id uuid.UUID, dto AttachInvoiceDocDTO) (*SalesOrderResponseDTO, error)
 	// ListOrderRevisions returns every earlier version of the order (oldest first).
 	ListOrderRevisions(ctx context.Context, id uuid.UUID) ([]domain.SalesOrderRevision, error)
@@ -603,6 +604,34 @@ func (uc *salesUseCase) FinalizeOrderApproved(ctx context.Context, id uuid.UUID)
 
 	if err := uc.repo.UpdateOrder(ctx, order); err != nil {
 		return apperrors.NewInternal(err, "Failed to update sales order")
+	}
+	return nil
+}
+
+// DeleteOrder removes a Sales Order that never took effect (draft or rejected)
+// and is not referenced by invoices, deliveries, down payments, billing terms,
+// trade invoices, or packing lists.
+func (uc *salesUseCase) DeleteOrder(ctx context.Context, id uuid.UUID) error {
+	order, err := uc.repo.GetOrderByID(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Gagal mengambil data Sales Order")
+	}
+	if order == nil {
+		return apperrors.NewNotFound("Sales Order tidak ditemukan")
+	}
+	status := strings.ToLower(strings.TrimSpace(order.Status))
+	if status != "draft" && status != "rejected" {
+		return apperrors.NewConflict("Sales Order hanya dapat dihapus saat berstatus Draft atau Ditolak")
+	}
+	used, err := uc.repo.OrderInUse(ctx, id)
+	if err != nil {
+		return apperrors.NewInternal(err, "Gagal memeriksa dokumen terkait")
+	}
+	if used {
+		return apperrors.NewConflict("Sales Order sudah dipakai pada dokumen lain")
+	}
+	if err := uc.repo.DeleteOrder(ctx, id); err != nil {
+		return apperrors.NewInternal(err, "Gagal menghapus Sales Order")
 	}
 	return nil
 }

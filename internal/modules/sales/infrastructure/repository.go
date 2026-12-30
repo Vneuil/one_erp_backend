@@ -59,6 +59,39 @@ func (r *salesRepository) UpdateOrderWithLines(ctx context.Context, order *domai
 	})
 }
 
+func (r *salesRepository) OrderInUse(ctx context.Context, id uuid.UUID) (bool, error) {
+	checks := []any{
+		&domain.Invoice{},
+		&domain.Delivery{},
+		&domain.SalesDownPayment{},
+		&domain.BillingTerm{},
+		&domain.TradeInvoice{},
+		&domain.PackingList{},
+	}
+	for _, model := range checks {
+		var count int64
+		if err := r.db.WithContext(ctx).Model(model).Where("sales_order_id = ?", id).Count(&count).Error; err != nil {
+			return false, err
+		}
+		if count > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *salesRepository) DeleteOrder(ctx context.Context, id uuid.UUID) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("sales_order_id = ?", id).Delete(&domain.SalesOrderLine{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("sales_order_id = ?", id).Delete(&domain.SalesOrderRevision{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&domain.SalesOrder{}, id).Error
+	})
+}
+
 func (r *salesRepository) ListOrders(ctx context.Context, query types.PaginationQuery) ([]domain.SalesOrder, int64, error) {
 	var orders []domain.SalesOrder
 	var total int64

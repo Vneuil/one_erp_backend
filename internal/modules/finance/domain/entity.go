@@ -747,6 +747,8 @@ func (OpeningBalance) TableName() string {
 type ExtendedJournalVoucherRepository interface {
 	UpdateJournalVoucherNumber(ctx context.Context, id uuid.UUID, voucherNumber string) error
 	ReplaceJournalEntryLines(ctx context.Context, entry *JournalEntry) error
+	DeleteJournalEntry(ctx context.Context, id uuid.UUID) error
+	DeleteNote(ctx context.Context, id uuid.UUID) error
 	ListOpeningBalances(ctx context.Context, fiscalYear int) ([]OpeningBalance, error)
 	ReplaceOpeningBalances(ctx context.Context, fiscalYear int, rows []OpeningBalance) error
 }

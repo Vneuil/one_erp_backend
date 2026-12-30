@@ -392,6 +392,21 @@ func (h *Handler) CountOpnameLine(c *fiber.Ctx) error {
 	return response.OK(c, "Stock opname line recorded successfully", o)
 }
 
+func (h *Handler) DeleteOpname(c *fiber.Ctx) error {
+	uc, err := h.resolve(c)
+	if err != nil {
+		return err
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		return err
+	}
+	if err := uc.DeleteOpname(h.ctx(c), id); err != nil {
+		return err
+	}
+	return response.OK(c, "Stok Opname berhasil dihapus", nil)
+}
+
 func (h *Handler) FinalizeOpname(c *fiber.Ctx) error {
 	uc, err := h.resolve(c)
 	if err != nil {
