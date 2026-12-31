@@ -129,6 +129,7 @@ func HasAnyGrant(p actor.ModulePermission) bool {
 type CompanyUserAccessRow struct {
 	ID     uuid.UUID
 	Name   string
+	Email  string
 	Role   string
 	RoleID *uuid.UUID
 }

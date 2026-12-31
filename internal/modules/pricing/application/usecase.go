@@ -68,12 +68,11 @@ var defaultPaymentTerms = []CreatePaymentTermDTO{
 }
 
 // defaultTaxRates are seeded when a tenant has none, so the Tarif Pajak
-// dropdown on PO/Invoice is never empty. PPN is 12% (client request); "Non-PPN"
-// covers export and exempt transactions. "PPN 11%" is what Pesanan Pembelian
-// preselects (client request).
+// dropdown on PO/Invoice is never empty. "PPN 11%" is the default (client
+// request); "Non-PPN" covers export and exempt transactions.
 var defaultTaxRates = []CreateTaxRateDTO{
-	{Name: "PPN 12%", Rate: 12, IsDefault: true},
-	{Name: "PPN 11%", Rate: 11},
+	{Name: "PPN 11%", Rate: 11, IsDefault: true},
+	{Name: "PPN 12%", Rate: 12},
 	{Name: "Non-PPN (0%)", Rate: 0},
 }
 

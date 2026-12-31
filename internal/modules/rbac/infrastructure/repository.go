@@ -202,7 +202,7 @@ func (r *rbacRepository) ListActiveUsersByCompany(ctx context.Context, companyID
 	var rows []domain.CompanyUserAccessRow
 	err := r.db.WithContext(ctx).
 		Table("users").
-		Select("id, name, role, role_id").
+		Select("id, name, email, role, role_id").
 		Where("company_id = ? AND is_active = ? AND deleted_at IS NULL", companyID, true).
 		Order("LOWER(name) ASC, name ASC").
 		Scan(&rows).Error

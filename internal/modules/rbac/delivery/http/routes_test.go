@@ -175,3 +175,7 @@ func TestGetMenuAccessRouteAuth(t *testing.T) {
 		}
 	}
 }
+
+func (stubRBACUseCase) ListCompanyPeople(context.Context, uuid.UUID) ([]application.PersonDTO, error) {
+	return nil, nil
+}

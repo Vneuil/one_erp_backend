@@ -139,3 +139,16 @@ func (h *Handler) GetMenuAccess(c *fiber.Ctx) error {
 	}
 	return response.OK(c, "Menu access retrieved successfully", res)
 }
+
+// ListPeople backs "Dibuat oleh" and approver names, so every signed-in user may read it.
+func (h *Handler) ListPeople(c *fiber.Ctx) error {
+	companyID, err := currentCompanyID(c)
+	if err != nil {
+		return err
+	}
+	res, err := h.uc.ListCompanyPeople(c.UserContext(), companyID)
+	if err != nil {
+		return err
+	}
+	return response.OK(c, "People retrieved successfully", res)
+}

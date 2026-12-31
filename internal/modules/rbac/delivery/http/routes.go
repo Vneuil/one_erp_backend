@@ -76,6 +76,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, jwtSecret string, resolve 
 
 	router.Get("/rbac/my-permissions", protected, h.GetMyPermissions)
 	router.Get("/rbac/menu-access", protected, h.GetMenuAccess)
+	router.Get("/rbac/people", protected, h.ListPeople)
 	router.Get("/rbac/modules", protected, h.ListModules)
 
 	roles := router.Group("/rbac/roles", protected)

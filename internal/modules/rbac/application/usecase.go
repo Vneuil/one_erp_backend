@@ -45,6 +45,7 @@ type RBACUseCase interface {
 	SetPermissions(ctx context.Context, roleID uuid.UUID, dto SetPermissionsDTO) ([]PermissionDTO, error)
 	GetUserEffectivePermissions(ctx context.Context, userID uuid.UUID, legacyRole string) (*MyPermissionsResponseDTO, error)
 	GetCompanyMenuAccess(ctx context.Context, companyID uuid.UUID) (*CompanyMenuAccessResponseDTO, error)
+	ListCompanyPeople(ctx context.Context, companyID uuid.UUID) ([]PersonDTO, error)
 
 	AvailableModules() []string
 }
@@ -667,4 +668,53 @@ func (uc *rbacUseCase) SetPermissions(ctx context.Context, roleID uuid.UUID, dto
 		return nil, apperrors.NewInternal(err, "Failed to list permissions")
 	}
 	return ToPermissionDTOList(saved), nil
+}
+
+// PersonDTO is a colleague as shown next to documents and approval steps.
+type PersonDTO struct {
+	Name      string      `json:"name"`
+	Email     string      `json:"email"`
+	Role      string      `json:"role"`
+	RoleIDs   []uuid.UUID `json:"roleIds"`
+	RoleNames []string    `json:"roleNames"`
+}
+
+func (uc *rbacUseCase) ListCompanyPeople(ctx context.Context, companyID uuid.UUID) ([]PersonDTO, error) {
+	users, err := uc.repo.ListActiveUsersByCompany(ctx, companyID)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load company users")
+	}
+	ids := make([]uuid.UUID, len(users))
+	for i, u := range users {
+		ids[i] = u.ID
+	}
+	assigned, err := uc.repo.ListUserRoleIDsByUserIDs(ctx, ids)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load user role assignments")
+	}
+	roles, err := uc.repo.ListRolesByCompany(ctx, companyID)
+	if err != nil {
+		return nil, apperrors.NewInternal(err, "Failed to load roles")
+	}
+	roleName := make(map[uuid.UUID]string, len(roles))
+	for _, r := range roles {
+		roleName[r.ID] = r.Name
+	}
+	people := make([]PersonDTO, 0, len(users))
+	for _, u := range users {
+		p := PersonDTO{Name: strings.TrimSpace(u.Name), Email: u.Email, Role: u.Role, RoleIDs: assigned[u.ID], RoleNames: []string{}}
+		if len(p.RoleIDs) == 0 && u.RoleID != nil {
+			p.RoleIDs = []uuid.UUID{*u.RoleID}
+		}
+		for _, id := range p.RoleIDs {
+			if n := roleName[id]; n != "" {
+				p.RoleNames = append(p.RoleNames, n)
+			}
+		}
+		if p.RoleIDs == nil {
+			p.RoleIDs = []uuid.UUID{}
+		}
+		people = append(people, p)
+	}
+	return people, nil
 }
