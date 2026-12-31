@@ -27,9 +27,10 @@ func (r *hrmRepository) CreateEmployee(ctx context.Context, emp *domain.Employee
 }
 
 // EmployeeNIPExists also counts deactivated employees: a code is never reused.
+// The column is "n_ip": GORM reads the "IP" in NIP as an initialism.
 func (r *hrmRepository) EmployeeNIPExists(ctx context.Context, nip string) (bool, error) {
 	var n int64
-	err := r.db.WithContext(ctx).Unscoped().Model(&domain.Employee{}).Where("lower(nip) = lower(?)", strings.TrimSpace(nip)).Count(&n).Error
+	err := r.db.WithContext(ctx).Unscoped().Model(&domain.Employee{}).Where("lower(n_ip) = lower(?)", strings.TrimSpace(nip)).Count(&n).Error
 	return n > 0, err
 }
 
