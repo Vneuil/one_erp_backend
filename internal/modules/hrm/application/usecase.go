@@ -136,7 +136,7 @@ func (uc *hrmUseCase) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO)
 		return nil, apperrors.NewInternal(err, "Gagal memeriksa kode karyawan")
 	}
 	if taken {
-		return nil, apperrors.NewBadRequest(fmt.Sprintf("Kode karyawan %s sudah dipakai. Gunakan kode lain.", nip))
+		return nil, apperrors.NewBadRequest(fmt.Sprintf("Kode karyawan %s sudah dipakai (termasuk oleh karyawan yang sudah dihapus). %s", nip, uc.suggestNIP(ctx, nip)))
 	}
 
 	email := strings.TrimSpace(dto.Email)
@@ -233,6 +233,21 @@ func (uc *hrmUseCase) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO)
 		res.HasLoggedIn = &loggedIn
 	}
 	return res, nil
+}
+
+// suggestNIP names the next unused code after a taken "EMP-nnn" one. Deleted
+// employees keep their code but are not listed, so the form cannot work it out.
+func (uc *hrmUseCase) suggestNIP(ctx context.Context, taken string) string {
+	var n int
+	if _, err := fmt.Sscanf(strings.ToUpper(taken), "EMP-%d", &n); err == nil {
+		for i := n + 1; i <= n+100; i++ {
+			candidate := fmt.Sprintf("EMP-%03d", i)
+			if used, err := uc.repo.EmployeeNIPExists(ctx, candidate); err == nil && !used {
+				return "Gunakan " + candidate + "."
+			}
+		}
+	}
+	return "Gunakan kode lain."
 }
 
 func (uc *hrmUseCase) enrichEmployeeAccounts(ctx context.Context, list []EmployeeResponseDTO) {
