@@ -157,3 +157,7 @@ type TenantLifecycleController interface {
 	Evict(companyID uuid.UUID)
 	TerminateConnections(ctx context.Context, dbName string) error
 }
+
+// ScheduledRetryDelay adalah jeda sebelum backup terjadwal yang gagal dicoba lagi. Tanpa jeda ini
+// scheduler (berdetak tiap menit) mengulang terus dan memenuhi riwayat backup.
+const ScheduledRetryDelay = time.Hour

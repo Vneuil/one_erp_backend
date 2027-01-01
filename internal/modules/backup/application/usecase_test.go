@@ -100,7 +100,8 @@ func (m *memBackupRepo) HasScheduledRunSince(_ context.Context, companyID *uuid.
 	for _, j := range m.jobs {
 		if m.matchScopeCompany(j, companyID, scope) &&
 			j.TriggerType == domain.BackupTriggerScheduled &&
-			(j.Status == domain.BackupStatusSuccess || j.Status == domain.BackupStatusRunning) &&
+			(j.Status == domain.BackupStatusSuccess || j.Status == domain.BackupStatusRunning ||
+				(j.Status == domain.BackupStatusFailed && j.StartedAt.After(time.Now().Add(-domain.ScheduledRetryDelay)))) &&
 			!j.StartedAt.Before(sinceUTC) {
 			return true, nil
 		}

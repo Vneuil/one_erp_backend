@@ -119,10 +119,12 @@ func (r *backupRepository) GetAggregateStats(ctx context.Context, companyID uuid
 func (r *backupRepository) HasScheduledRunSince(ctx context.Context, companyID *uuid.UUID, scope domain.BackupScope, sinceUTC time.Time) (bool, error) {
 	var count int64
 	err := applyScopeCompanyFilter(r.db.WithContext(ctx).Model(&domain.BackupJob{}), companyID, scope).
-		Where("trigger_type = ? AND status IN ? AND started_at >= ?",
+		Where("trigger_type = ? AND started_at >= ? AND (status IN ? OR (status = ? AND started_at >= ?))",
 			domain.BackupTriggerScheduled,
-			[]domain.BackupStatus{domain.BackupStatusRunning, domain.BackupStatusSuccess},
 			sinceUTC,
+			[]domain.BackupStatus{domain.BackupStatusRunning, domain.BackupStatusSuccess},
+			domain.BackupStatusFailed,
+			time.Now().Add(-domain.ScheduledRetryDelay),
 		).
 		Count(&count).Error
 	return count > 0, err
