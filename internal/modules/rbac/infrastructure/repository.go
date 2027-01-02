@@ -77,7 +77,7 @@ func (r *rbacRepository) DeleteRole(ctx context.Context, id uuid.UUID) error {
 			// Find users who had this role before deleting join rows so we can update users.role_id.
 			var affectedUserIDs []uuid.UUID
 			_ = tx.Table("user_roles").Where("role_id = ?", id).Pluck("user_id", &affectedUserIDs).Error
-			if err := tx.Exec("DELETE FROM user_roles WHERE role_id = ?", id).Error; err != nil {
+			if err := tx.Table("user_roles").Where("role_id = ?", id).Delete(map[string]any{}).Error; err != nil {
 				return err
 			}
 			// Also include users whose legacy users.role_id equals id.

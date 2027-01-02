@@ -4,12 +4,16 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 const (
 	ActionCreate = "CREATE"
+	ActionRead   = "READ"
 	ActionUpdate = "UPDATE"
 	ActionDelete = "DELETE"
+	ActionAuth   = "AUTH"
 
 	MaxEventsPerRequest = 200
 )
@@ -28,10 +32,110 @@ type ChangeEvent struct {
 	Table       string         `json:"table"`
 	RecordID    string         `json:"recordId"`
 	RecordLabel string         `json:"recordLabel"`
+	ParentTable string         `json:"parentTable,omitempty"`
+	ParentID    string         `json:"parentId,omitempty"`
 	Before      map[string]any `json:"before,omitempty"`
 	After       map[string]any `json:"after,omitempty"`
 	Changes     []FieldChange  `json:"changes,omitempty"`
 	OccurredAt  time.Time      `json:"occurredAt"`
+}
+
+// ResolvedAuditTarget allows unauthenticated, auth, public-form, device, and
+// webhook handlers to supply resolved company/tenant/actor metadata to the
+// audit logging middleware after c.Next() returns.
+type ResolvedAuditTarget struct {
+	mu          sync.Mutex
+	set         bool
+	CompanyID   *uuid.UUID
+	TenantID    *uuid.UUID
+	UserID      uuid.UUID
+	UserEmail   string
+	UserName    string
+	ActorType   string // "user", "ai", "public", "webhook", "device", "system"
+	SubAction   string // explicit override e.g. "LOGIN", "LOGIN_FAILED", "PUBLIC_SUBMIT", "DEVICE_SYNC"
+	Summary     string // optional explicit summary
+	EntityTable string
+	EntityID    string
+	EntityLabel string
+}
+
+// Merge copies non-zero fields from src into t safely.
+func (t *ResolvedAuditTarget) Merge(src ResolvedAuditTarget) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.set = true
+	if src.CompanyID != nil && *src.CompanyID != uuid.Nil {
+		id := *src.CompanyID
+		t.CompanyID = &id
+	}
+	if src.TenantID != nil && *src.TenantID != uuid.Nil {
+		id := *src.TenantID
+		t.TenantID = &id
+	}
+	if src.UserID != uuid.Nil {
+		t.UserID = src.UserID
+	}
+	if src.UserEmail != "" {
+		t.UserEmail = src.UserEmail
+	}
+	if src.UserName != "" {
+		t.UserName = src.UserName
+	}
+	if src.ActorType != "" {
+		t.ActorType = src.ActorType
+	}
+	if src.SubAction != "" {
+		t.SubAction = src.SubAction
+	}
+	if src.Summary != "" {
+		t.Summary = src.Summary
+	}
+	if src.EntityTable != "" {
+		t.EntityTable = src.EntityTable
+	}
+	if src.EntityID != "" {
+		t.EntityID = src.EntityID
+	}
+	if src.EntityLabel != "" {
+		t.EntityLabel = src.EntityLabel
+	}
+}
+
+// Snapshot returns a copy of the target data without the mutex if SetTarget was called.
+func (t *ResolvedAuditTarget) Snapshot() (ResolvedAuditTarget, bool) {
+	if t == nil {
+		return ResolvedAuditTarget{}, false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.set {
+		return ResolvedAuditTarget{}, false
+	}
+	var cid, tid *uuid.UUID
+	if t.CompanyID != nil {
+		v := *t.CompanyID
+		cid = &v
+	}
+	if t.TenantID != nil {
+		v := *t.TenantID
+		tid = &v
+	}
+	return ResolvedAuditTarget{
+		CompanyID:   cid,
+		TenantID:    tid,
+		UserID:      t.UserID,
+		UserEmail:   t.UserEmail,
+		UserName:    t.UserName,
+		ActorType:   t.ActorType,
+		SubAction:   t.SubAction,
+		Summary:     t.Summary,
+		EntityTable: t.EntityTable,
+		EntityID:    t.EntityID,
+		EntityLabel: t.EntityLabel,
+	}, true
 }
 
 // Collector gathers all data-change events emitted during a single HTTP request.
@@ -78,6 +182,40 @@ func (c *Collector) Events() []ChangeEvent {
 
 type collectorContextKey struct{}
 type skipContextKey struct{}
+type targetContextKey struct{}
+
+// WithTargetHolder attaches a mutable ResolvedAuditTarget holder to ctx so
+// downstream handlers can populate resolved company/tenant/actor info without
+// replacing Fiber's UserContext.
+func WithTargetHolder(ctx context.Context, t *ResolvedAuditTarget) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, targetContextKey{}, t)
+}
+
+// SetTarget merges src into the request's ResolvedAuditTarget holder if present.
+func SetTarget(ctx context.Context, src ResolvedAuditTarget) {
+	if ctx == nil {
+		return
+	}
+	holder, _ := ctx.Value(targetContextKey{}).(*ResolvedAuditTarget)
+	if holder != nil {
+		holder.Merge(src)
+	}
+}
+
+// TargetFrom returns a snapshot of the ResolvedAuditTarget attached to ctx, if any.
+func TargetFrom(ctx context.Context) (ResolvedAuditTarget, bool) {
+	if ctx == nil {
+		return ResolvedAuditTarget{}, false
+	}
+	holder, _ := ctx.Value(targetContextKey{}).(*ResolvedAuditTarget)
+	if holder == nil {
+		return ResolvedAuditTarget{}, false
+	}
+	return holder.Snapshot()
+}
 
 // WithCollector attaches a Collector to ctx.
 func WithCollector(ctx context.Context, c *Collector) context.Context {

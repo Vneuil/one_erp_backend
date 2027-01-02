@@ -11,29 +11,41 @@ import (
 )
 
 type ActivityLogResponseDTO struct {
-	ID            uuid.UUID           `json:"id"`
-	UserEmail     string              `json:"userEmail"`
-	UserName      string              `json:"userName,omitempty"`
-	Method        string              `json:"method"`
-	Path          string              `json:"path"`
-	Module        string              `json:"module"`
-	StatusCode    int                 `json:"statusCode"`
-	IPAddress     string              `json:"ipAddress,omitempty"`
-	Action        string              `json:"action"`
-	EntityTable   string              `json:"entityTable,omitempty"`
-	EntityID      string              `json:"entityId,omitempty"`
-	EntityLabel   string              `json:"entityLabel,omitempty"`
-	Summary       string              `json:"summary,omitempty"`
-	Changes       []audit.FieldChange `json:"changes,omitempty"`
-	ChangedCount  int                 `json:"changedCount"`
-	NotifiedCount int                 `json:"notifiedCount"`
-	CreatedAt     time.Time           `json:"createdAt"`
+	ID                uuid.UUID           `json:"id"`
+	RequestID         *uuid.UUID          `json:"requestId,omitempty"`
+	UserEmail         string              `json:"userEmail"`
+	UserName          string              `json:"userName,omitempty"`
+	ActorType         string              `json:"actorType,omitempty"`
+	Method            string              `json:"method"`
+	Path              string              `json:"path"`
+	QueryParams       string              `json:"queryParams,omitempty"`
+	Module            string              `json:"module"`
+	StatusCode        int                 `json:"statusCode"`
+	DurationMs        int64               `json:"durationMs"`
+	IPAddress         string              `json:"ipAddress,omitempty"`
+	UserAgent         string              `json:"userAgent,omitempty"`
+	Action            string              `json:"action"`
+	SubAction         string              `json:"subAction,omitempty"`
+	EntityTable       string              `json:"entityTable,omitempty"`
+	EntityID          string              `json:"entityId,omitempty"`
+	EntityLabel       string              `json:"entityLabel,omitempty"`
+	ParentEntityTable string              `json:"parentEntityTable,omitempty"`
+	ParentEntityID    string              `json:"parentEntityId,omitempty"`
+	Summary           string              `json:"summary,omitempty"`
+	Changes           []audit.FieldChange `json:"changes,omitempty"`
+	ChangedCount      int                 `json:"changedCount"`
+	NotifiedCount     int                 `json:"notifiedCount"`
+	ViaAI             bool                `json:"viaAi"`
+	AIActionID        string              `json:"aiActionId,omitempty"`
+	AIChannel         string              `json:"aiChannel,omitempty"`
+	CreatedAt         time.Time           `json:"createdAt"`
 }
 
 type ActivityLogDetailDTO struct {
 	ActivityLogResponseDTO
-	BeforeData map[string]any `json:"beforeData,omitempty"`
-	AfterData  map[string]any `json:"afterData,omitempty"`
+	BeforeData  map[string]any           `json:"beforeData,omitempty"`
+	AfterData   map[string]any           `json:"afterData,omitempty"`
+	RelatedLogs []ActivityLogResponseDTO `json:"relatedLogs,omitempty"`
 }
 
 type NotificationRuleDTO struct {
@@ -72,6 +84,8 @@ func inferAction(l *domain.ActivityLog) string {
 		return strings.ToUpper(strings.TrimSpace(l.Action))
 	}
 	switch strings.ToUpper(strings.TrimSpace(l.Method)) {
+	case "GET", "HEAD", "CLIENT":
+		return audit.ActionRead
 	case "POST":
 		return audit.ActionCreate
 	case "DELETE":
@@ -118,24 +132,43 @@ func parseStringList(raw string) []string {
 }
 
 func ToActivityLogResponse(l *domain.ActivityLog) ActivityLogResponseDTO {
+	actorType := l.ActorType
+	if actorType == "" {
+		if l.ViaAI {
+			actorType = "ai"
+		} else {
+			actorType = "user"
+		}
+	}
 	return ActivityLogResponseDTO{
-		ID:            l.ID,
-		UserEmail:     l.UserEmail,
-		UserName:      l.UserName,
-		Method:        l.Method,
-		Path:          l.Path,
-		Module:        l.Module,
-		StatusCode:    l.StatusCode,
-		IPAddress:     l.IPAddress,
-		Action:        inferAction(l),
-		EntityTable:   l.EntityTable,
-		EntityID:      l.EntityID,
-		EntityLabel:   l.EntityLabel,
-		Summary:       l.Summary,
-		Changes:       parseFieldChanges(l.ChangesJSON),
-		ChangedCount:  l.ChangedCount,
-		NotifiedCount: l.NotifiedCount,
-		CreatedAt:     l.CreatedAt,
+		ID:                l.ID,
+		RequestID:         l.RequestID,
+		UserEmail:         l.UserEmail,
+		UserName:          l.UserName,
+		ActorType:         actorType,
+		Method:            l.Method,
+		Path:              l.Path,
+		QueryParams:       l.QueryParams,
+		Module:            l.Module,
+		StatusCode:        l.StatusCode,
+		DurationMs:        l.DurationMs,
+		IPAddress:         l.IPAddress,
+		UserAgent:         l.UserAgent,
+		Action:            inferAction(l),
+		SubAction:         l.SubAction,
+		EntityTable:       l.EntityTable,
+		EntityID:          l.EntityID,
+		EntityLabel:       l.EntityLabel,
+		ParentEntityTable: l.ParentEntityTable,
+		ParentEntityID:    l.ParentEntityID,
+		Summary:           l.Summary,
+		Changes:           parseFieldChanges(l.ChangesJSON),
+		ChangedCount:      l.ChangedCount,
+		NotifiedCount:     l.NotifiedCount,
+		ViaAI:             l.ViaAI,
+		AIActionID:        l.AIActionID,
+		AIChannel:         l.AIChannel,
+		CreatedAt:         l.CreatedAt,
 	}
 }
 

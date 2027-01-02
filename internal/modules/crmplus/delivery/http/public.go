@@ -3,6 +3,7 @@ package http
 import (
 	"log/slog"
 
+	"github.com/divinecoid/one-backend/internal/foundation/audit"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
 	tenantMgr "github.com/divinecoid/one-backend/internal/foundation/tenant"
 	"github.com/divinecoid/one-backend/internal/modules/crmplus/application"
@@ -47,6 +48,16 @@ func (p *PublicHandler) load(c *fiber.Ctx) (*application.Service, *domain.LeadFo
 	if err != nil || form == nil || !form.IsActive {
 		return nil, nil, notFound()
 	}
+	compID := idx.CompanyID
+	audit.SetTarget(c.UserContext(), audit.ResolvedAuditTarget{
+		CompanyID:   &compID,
+		TenantID:    form.TenantID,
+		ActorType:   "public",
+		UserName:    "Pengunjung Form Publik",
+		EntityTable: "crm_lead_forms",
+		EntityID:    form.ID.String(),
+		EntityLabel: form.Name,
+	})
 	return serviceFor(db), form, nil
 }
 
@@ -81,5 +92,12 @@ func (p *PublicHandler) Submit(c *fiber.Ctx) error {
 	}); err != nil {
 		return err
 	}
+	audit.SetTarget(c.UserContext(), audit.ResolvedAuditTarget{
+		UserName:  in.Name,
+		UserEmail: in.Email,
+		ActorType: "public",
+		SubAction: "PUBLIC_SUBMIT",
+		Summary:   "Submit Lead Form publik: " + form.Name + " (" + in.Name + ")",
+	})
 	return response.OK(c, "Submitted", fiber.Map{"message": form.SuccessMessage})
 }

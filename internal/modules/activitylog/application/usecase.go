@@ -21,11 +21,16 @@ var jakartaLoc = time.FixedZone("WIB", 7*3600)
 // AvailableRuleModules lists canonical ERP module keys shown in notification rules UI.
 var AvailableRuleModules = []string{
 	"sales", "procurement", "inventory", "warehouse", "manufacturing", "bom",
-	"qc", "qa", "product", "customers", "suppliers", "pricing",
+	"maintenance", "qc", "qa", "product", "customers", "suppliers",
+	"salesman", "shipping", "pricing", "approval",
 	"finance", "banking", "assets", "commission", "contracts",
-	"hrm", "payroll", "recruitment", "lms", "crm", "pos",
-	"users", "rbac", "company", "tenant", "project", "goals",
-	"support", "device", "collaboration", "docflow", "integration",
+	"hrm", "payroll", "recruitment", "lms",
+	"crm", "omnichannel", "marketplace", "pos", "loyalty",
+	"users", "rbac", "company", "tenant", "backup",
+	"platform", "checkout", "ai-assistant", "auth",
+	"project", "goals", "support", "device",
+	"collaboration", "docflow", "guestbook", "guesthygiene",
+	"integration", "report",
 }
 
 type ActivityLogUseCase interface {
@@ -66,6 +71,11 @@ func (uc *activityLogUseCase) GetByID(ctx context.Context, id uuid.UUID) (*Activ
 		return nil, apperrors.NewNotFound("Log aktivitas tidak ditemukan")
 	}
 	dto := ToActivityLogDetail(item)
+	if item.RequestID != nil && *item.RequestID != uuid.Nil {
+		if related, relErr := uc.repo.ListByRequestID(ctx, *item.RequestID, item.ID); relErr == nil && len(related) > 0 {
+			dto.RelatedLogs = ToActivityLogResponseList(related)
+		}
+	}
 	return &dto, nil
 }
 
@@ -89,10 +99,10 @@ func (uc *activityLogUseCase) ExportCSV(ctx context.Context, filter domain.Activ
 	w := csv.NewWriter(&buf)
 
 	headers := []string{
-		"Waktu (WIB)", "Pengguna", "Email", "Aksi", "Modul",
-		"Tabel Entitas", "ID Entitas", "Label Dokumen", "Ringkasan",
+		"Waktu (WIB)", "Pengguna", "Email", "Tipe Pelaku", "Aksi", "Sub-Aksi", "Modul",
+		"Tabel Entitas", "ID Entitas", "Label Dokumen", "Tabel Induk", "ID Induk", "Ringkasan",
 		"Jumlah Field Berubah", "Detail Perubahan (Sebelum → Sesudah)",
-		"Notifikasi Terkirim", "Method", "Endpoint", "IP Address",
+		"Notifikasi Terkirim", "Method", "Endpoint", "Status HTTP", "Durasi (ms)", "IP Address", "Request ID",
 	}
 	if err := w.Write(headers); err != nil {
 		return nil, apperrors.NewInternal(err, "Failed to write CSV header")
@@ -106,22 +116,41 @@ func (uc *activityLogUseCase) ExportCSV(ctx context.Context, filter domain.Activ
 		for _, ch := range changes {
 			changeParts = append(changeParts, fmt.Sprintf("%s: %s → %s", ch.Label, audit.FormatValueShort(ch.OldValue), audit.FormatValueShort(ch.NewValue)))
 		}
+		reqID := ""
+		if item.RequestID != nil {
+			reqID = item.RequestID.String()
+		}
+		actorType := item.ActorType
+		if actorType == "" {
+			if item.ViaAI {
+				actorType = "ai"
+			} else {
+				actorType = "user"
+			}
+		}
 		record := []string{
 			ts,
 			item.UserName,
 			item.UserEmail,
+			actorType,
 			inferAction(item),
+			item.SubAction,
 			item.Module,
 			item.EntityTable,
 			item.EntityID,
 			item.EntityLabel,
+			item.ParentEntityTable,
+			item.ParentEntityID,
 			item.Summary,
 			fmt.Sprintf("%d", item.ChangedCount),
 			strings.Join(changeParts, " | "),
 			fmt.Sprintf("%d", item.NotifiedCount),
 			item.Method,
 			item.Path,
+			fmt.Sprintf("%d", item.StatusCode),
+			fmt.Sprintf("%d", item.DurationMs),
 			item.IPAddress,
+			reqID,
 		}
 		if err := w.Write(record); err != nil {
 			return nil, apperrors.NewInternal(err, "Failed to write CSV row")

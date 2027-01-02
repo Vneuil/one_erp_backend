@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/divinecoid/one-backend/internal/foundation/audit"
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
 	tenantMgr "github.com/divinecoid/one-backend/internal/foundation/tenant"
@@ -253,6 +254,16 @@ func (h *handler) load(c *fiber.Ctx) (*service, *Form, error) {
 	if err != nil || f == nil || !f.IsActive {
 		return nil, nil, notFound()
 	}
+	compID := idx.CompanyID
+	audit.SetTarget(c.UserContext(), audit.ResolvedAuditTarget{
+		CompanyID:   &compID,
+		TenantID:    f.TenantID,
+		ActorType:   "public",
+		UserName:    "Tamu Publik",
+		EntityTable: "guesthygiene_forms",
+		EntityID:    f.ID.String(),
+		EntityLabel: f.Name,
+	})
 	return h.svc(db), f, nil
 }
 
@@ -285,6 +296,12 @@ func (h *handler) submit(c *fiber.Ctx) error {
 	if err := s.accept(ctx, f, Submission{Name: in.Name, Company: in.Company, Answers: in.Answers, Declared: in.Declared, Signature: in.Signature, Honeypot: in.Website}); err != nil {
 		return err
 	}
+	audit.SetTarget(c.UserContext(), audit.ResolvedAuditTarget{
+		UserName:  in.Name,
+		ActorType: "public",
+		SubAction: "PUBLIC_SUBMIT",
+		Summary:   "Submit Higiene Tamu publik: " + f.Name + " (" + in.Name + ")",
+	})
 	return response.OK(c, "Submitted", fiber.Map{"message": f.SuccessMessage})
 }
 

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/divinecoid/one-backend/internal/foundation/audit"
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
 	tenantMgr "github.com/divinecoid/one-backend/internal/foundation/tenant"
@@ -222,6 +223,16 @@ func (h *handler) load(c *fiber.Ctx) (*service, *Book, error) {
 	if err != nil || book == nil || !book.IsActive {
 		return nil, nil, notFound()
 	}
+	compID := idx.CompanyID
+	audit.SetTarget(c.UserContext(), audit.ResolvedAuditTarget{
+		CompanyID:   &compID,
+		TenantID:    book.TenantID,
+		ActorType:   "public",
+		UserName:    "Tamu Publik",
+		EntityTable: "guestbook_books",
+		EntityID:    book.ID.String(),
+		EntityLabel: book.Name,
+	})
 	return h.svc(db), book, nil
 }
 
@@ -260,6 +271,13 @@ func (h *handler) submit(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	audit.SetTarget(c.UserContext(), audit.ResolvedAuditTarget{
+		UserName:  in.Name,
+		UserEmail: in.Email,
+		ActorType: "public",
+		SubAction: "PUBLIC_SUBMIT",
+		Summary:   "Submit Buku Tamu publik: " + book.Name + " (" + in.Name + ")",
+	})
 	return response.OK(c, "Submitted", fiber.Map{"message": book.SuccessMessage, "checkoutToken": token})
 }
 

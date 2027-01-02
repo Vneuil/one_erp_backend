@@ -58,6 +58,8 @@ func shouldNotifyAction(rule *domain.DataChangeNotificationRule, action string) 
 		return rule.NotifyUpdate
 	case audit.ActionDelete:
 		return rule.NotifyDelete
+	case audit.ActionRead, audit.ActionAuth:
+		return false
 	default:
 		return rule.NotifyUpdate
 	}
@@ -172,7 +174,7 @@ func FormatNotificationContent(primary *domain.ActivityLog, extraEventCount int)
 		body = fmt.Sprintf("Oleh %s: %s", actorLabel, summary)
 	}
 
-	link = fmt.Sprintf("/reports/data-changes?logId=%s", primary.ID.String())
+	link = fmt.Sprintf("/settings/system-logs?logId=%s", primary.ID.String())
 	return title, body, link
 }
 
@@ -277,6 +279,10 @@ func moduleDisplayName(module string) string {
 		return "Gudang"
 	case "manufacturing":
 		return "Produksi"
+	case "bom":
+		return "Bill of Material"
+	case "maintenance":
+		return "Maintenance"
 	case "qc":
 		return "QC"
 	case "qa":
@@ -287,24 +293,80 @@ func moduleDisplayName(module string) string {
 		return "Kas & Bank"
 	case "assets":
 		return "Aktiva Tetap"
+	case "commission":
+		return "Komisi"
+	case "contracts":
+		return "Kontrak"
 	case "hrm":
 		return "SDM / HRIS"
 	case "payroll":
 		return "Payroll"
+	case "recruitment":
+		return "Rekrutmen"
+	case "lms":
+		return "LMS / Training"
 	case "customers":
 		return "Pelanggan"
 	case "suppliers":
 		return "Vendor"
+	case "salesman":
+		return "Salesman"
+	case "shipping":
+		return "Pengiriman"
+	case "pricing":
+		return "TOP & Pajak"
+	case "approval":
+		return "Persetujuan"
+	case "crm":
+		return "CRM"
+	case "omnichannel":
+		return "Omnichannel"
+	case "marketplace":
+		return "Marketplace"
+	case "pos":
+		return "POS"
+	case "loyalty":
+		return "Loyalty"
 	case "users":
 		return "Pengguna"
 	case "rbac":
 		return "Role & Hak Akses"
 	case "company":
 		return "Perusahaan"
-	case "pricing":
-		return "TOP & Pajak"
-	case "crm":
-		return "CRM"
+	case "tenant":
+		return "Tenant / Cabang"
+	case "backup":
+		return "Backup & Restore"
+	case "platform":
+		return "Platform"
+	case "checkout":
+		return "Checkout"
+	case "ai-assistant":
+		return "AI Assistant"
+	case "auth":
+		return "Autentikasi"
+	case "project":
+		return "Proyek"
+	case "goals":
+		return "Goals / OKR"
+	case "support":
+		return "Support"
+	case "device":
+		return "Perangkat"
+	case "collaboration":
+		return "Kolaborasi"
+	case "docflow":
+		return "Docflow"
+	case "guestbook":
+		return "Buku Tamu"
+	case "guesthygiene":
+		return "Higiene Tamu"
+	case "integration":
+		return "Integrasi"
+	case "report":
+		return "Laporan"
+	case "system-logs":
+		return "System Logs"
 	default:
 		if module == "" {
 			return "Sistem"

@@ -110,23 +110,78 @@ var fieldLabels = map[string]string{
 	"nip":             "NIP",
 	"npwp":            "NPWP",
 	"tax_id":          "NPWP / Tax ID",
+	"document_status": "Status Dokumen",
+	"approval_status": "Status Approval",
+	"warehouse_id":    "Gudang ID",
+	"product_id":      "Produk ID",
+	"customer_id":     "Pelanggan ID",
+	"supplier_id":     "Vendor ID",
+	"employee_id":     "Karyawan ID",
+	"batch_number":    "No. Batch",
+	"lot_number":      "No. Lot",
+	"approved_by":     "Disetujui Oleh",
+	"rejected_by":     "Ditolak Oleh",
+	"posted_by":       "Diposting Oleh",
+	"verified_by":     "Diverifikasi Oleh",
+	"created_by":      "Dibuat Oleh",
+	"updated_by":      "Diubah Oleh",
+	"start_date":      "Tanggal Mulai",
+	"end_date":        "Tanggal Selesai",
+	"join_date":       "Tanggal Bergabung",
+	"bank_name":       "Nama Bank",
+	"account_number":  "No. Rekening",
 }
 
 var recordLabelKeys = []string{
 	"order_number",
 	"invoice_number",
-	"doc_number",
-	"document_number",
+	"pr_number",
 	"po_number",
 	"so_number",
+	"quotation_number",
+	"quote_number",
+	"delivery_number",
+	"do_number",
+	"return_number",
 	"grn_number",
 	"journal_number",
+	"voucher_number",
+	"transfer_number",
+	"note_number",
+	"opname_number",
+	"doc_number",
+	"document_number",
+	"asset_code",
+	"asset_number",
+	"batch_number",
+	"lot_number",
+	"wo_number",
+	"production_number",
+	"requisition_number",
+	"report_number",
+	"coa_number",
+	"inspection_number",
+	"ticket_number",
+	"contract_number",
+	"letter_number",
+	"receipt_number",
+	"transaction_number",
+	"wave_number",
+	"shipment_number",
+	"serial_number",
+	"serial",
 	"number",
 	"code",
 	"sku",
 	"nip",
+	"employee_name",
+	"full_name",
+	"guest_name",
+	"visitor_name",
+	"candidate_name",
 	"name",
 	"title",
+	"subject",
 	"email",
 	"buyer_name",
 	"customer_name",
@@ -507,10 +562,14 @@ func ActionLabelID(action string) string {
 	switch strings.ToUpper(strings.TrimSpace(action)) {
 	case ActionCreate:
 		return "Tambah"
+	case ActionRead:
+		return "Baca"
 	case ActionUpdate:
 		return "Ubah"
 	case ActionDelete:
 		return "Hapus"
+	case ActionAuth:
+		return "Autentikasi"
 	default:
 		return "Perubahan"
 	}

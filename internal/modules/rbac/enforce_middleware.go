@@ -130,11 +130,6 @@ func candidateModulesFor(method, path, primary string) []string {
 		return []string{"tax-rates", "pricing"}
 	}
 
-	// Activity log reads fall back to report module view permission
-	if primary == "activity-logs" && (method == fiber.MethodGet || method == fiber.MethodHead) {
-		return []string{"activity-logs", "report"}
-	}
-
 	// Approval rules with explicit cross-module altModules
 	if mods, isApproval := approvalModulesFor(method, path); isApproval && len(mods) > 1 {
 		return mods
@@ -162,6 +157,21 @@ func Enforce(db *gorm.DB, opts ...Option) fiber.Handler {
 
 		claims := middleware.CurrentUser(c)
 		if claims == nil {
+			return c.Next()
+		}
+
+		cleanPath := strings.TrimRight(strings.ToLower(path), "/")
+		// Write-only browser PRINT/EXPORT/DOWNLOAD telemetry endpoint: allow any signed-in user.
+		if c.Method() == fiber.MethodPost &&
+			(cleanPath == "/api/v1/system-logs/client-event" || cleanPath == "/api/v1/activity-logs/client-event") {
+			return c.Next()
+		}
+
+		// Strict Admin & Owner gate for all System Logs and Activity Logs read/rule endpoints.
+		if isSystemOrActivityLogPath(path) {
+			if !IsAdminOrOwner(c.UserContext(), db, claims.UserID, claims.CompanyID, claims.Role) {
+				return errors.NewForbidden("Akses ditolak. System Logs hanya dapat diakses oleh Admin dan Owner.")
+			}
 			return c.Next()
 		}
 
@@ -408,6 +418,13 @@ func isSubmitPath(path string) bool {
 	return strings.HasSuffix(clean, "/submit")
 }
 
+func isSystemOrActivityLogPath(path string) bool {
+	return path == "/api/v1/system-logs" ||
+		strings.HasPrefix(path, "/api/v1/system-logs/") ||
+		path == "/api/v1/activity-logs" ||
+		strings.HasPrefix(path, "/api/v1/activity-logs/")
+}
+
 // restrictedForPlainStaff are areas a legacy account with no custom role and the
 // plain staff role cannot reach, even though RBAC is otherwise opt-in.
 var restrictedForPlainStaff = []string{
@@ -416,6 +433,7 @@ var restrictedForPlainStaff = []string{
 	"/api/v1/fingerprint",
 	"/api/v1/backups",
 	"/api/v1/system-logs",
+	"/api/v1/activity-logs",
 }
 
 // staffBlockedFromPath reports whether a legacy account (no custom role) with

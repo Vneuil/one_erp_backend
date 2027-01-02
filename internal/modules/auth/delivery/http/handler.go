@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/divinecoid/one-backend/internal/foundation/audit"
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
 	"github.com/divinecoid/one-backend/internal/foundation/storage"
@@ -40,6 +41,17 @@ func (h *Handler) Register(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	if result != nil {
+		audit.SetTarget(c.UserContext(), audit.ResolvedAuditTarget{
+			CompanyID: result.User.CompanyID,
+			UserID:    result.User.ID,
+			UserEmail: result.User.Email,
+			UserName:  result.User.Name,
+			ActorType: "user",
+			SubAction: "REGISTER",
+			Summary:   "Registrasi akun baru: " + result.User.Email,
+		})
+	}
 
 	return response.Created(c, "Registration successful", result)
 }
@@ -52,7 +64,24 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 
 	result, err := h.uc.Login(c.UserContext(), dto)
 	if err != nil {
+		audit.SetTarget(c.UserContext(), audit.ResolvedAuditTarget{
+			UserEmail: strings.ToLower(strings.TrimSpace(dto.Email)),
+			ActorType: "user",
+			SubAction: "LOGIN_FAILED",
+			Summary:   "Percobaan login gagal untuk " + strings.ToLower(strings.TrimSpace(dto.Email)),
+		})
 		return err
+	}
+	if result != nil {
+		audit.SetTarget(c.UserContext(), audit.ResolvedAuditTarget{
+			CompanyID: result.User.CompanyID,
+			UserID:    result.User.ID,
+			UserEmail: result.User.Email,
+			UserName:  result.User.Name,
+			ActorType: "user",
+			SubAction: "LOGIN",
+			Summary:   "Login berhasil: " + result.User.Email,
+		})
 	}
 
 	return response.OK(c, "Login successful", result)
@@ -96,6 +125,12 @@ func (h *Handler) ForgotPassword(c *fiber.Ctx) error {
 	// enumeration-relevant cases, and the response is generic regardless of
 	// whether the email exists.
 	_ = h.uc.ForgotPassword(c.UserContext(), dto)
+	audit.SetTarget(c.UserContext(), audit.ResolvedAuditTarget{
+		UserEmail: strings.ToLower(strings.TrimSpace(dto.Email)),
+		ActorType: "user",
+		SubAction: "PASSWORD_RESET",
+		Summary:   "Permintaan reset kata sandi untuk " + strings.ToLower(strings.TrimSpace(dto.Email)),
+	})
 
 	return response.OK(c, "If an account with that email exists, a password reset link has been sent", nil)
 }
@@ -109,6 +144,11 @@ func (h *Handler) ResetPassword(c *fiber.Ctx) error {
 	if err := h.uc.ResetPassword(c.UserContext(), dto); err != nil {
 		return err
 	}
+	audit.SetTarget(c.UserContext(), audit.ResolvedAuditTarget{
+		ActorType: "user",
+		SubAction: "PASSWORD_RESET",
+		Summary:   "Kata sandi berhasil direset",
+	})
 
 	return response.OK(c, "Password has been reset successfully", nil)
 }
@@ -127,6 +167,14 @@ func (h *Handler) ChangePassword(c *fiber.Ctx) error {
 	if err := h.uc.ChangePassword(c.UserContext(), claims.UserID, dto); err != nil {
 		return err
 	}
+	audit.SetTarget(c.UserContext(), audit.ResolvedAuditTarget{
+		CompanyID: claims.CompanyID,
+		UserID:    claims.UserID,
+		UserEmail: claims.Email,
+		ActorType: "user",
+		SubAction: "PASSWORD_CHANGE",
+		Summary:   "Kata sandi diubah oleh " + claims.Email,
+	})
 
 	return response.OK(c, "Password berhasil diubah", nil)
 }
@@ -146,6 +194,15 @@ func (h *Handler) SwitchCompany(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	targetCompID := dto.CompanyID
+	audit.SetTarget(c.UserContext(), audit.ResolvedAuditTarget{
+		CompanyID: &targetCompID,
+		UserID:    claims.UserID,
+		UserEmail: claims.Email,
+		ActorType: "user",
+		SubAction: "SWITCH_COMPANY",
+		Summary:   "Berpindah ke perusahaan " + targetCompID.String(),
+	})
 
 	return response.OK(c, "Company switched successfully", result)
 }

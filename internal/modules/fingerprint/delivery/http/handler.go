@@ -7,6 +7,7 @@ import (
 	"net"
 	"strings"
 
+	"github.com/divinecoid/one-backend/internal/foundation/audit"
 	"github.com/divinecoid/one-backend/internal/foundation/license"
 	"github.com/divinecoid/one-backend/internal/foundation/middleware"
 	"github.com/divinecoid/one-backend/internal/foundation/response"
@@ -276,6 +277,16 @@ func (h *Handler) authenticate(c *fiber.Ctx, serial, token string, requireToken 
 		return nil, apperrors.NewForbidden("Machine is not active in this company")
 	}
 	_ = infrastructure.NewRepository(tenantDB).TouchDevice(ctx, serial, c.IP(), nil)
+	compID := reg.CompanyID
+	audit.SetTarget(c.UserContext(), audit.ResolvedAuditTarget{
+		CompanyID:   &compID,
+		TenantID:    reg.TenantID,
+		ActorType:   "device",
+		UserName:    "Mesin Fingerprint " + dev.Serial,
+		SubAction:   "DEVICE_SYNC",
+		EntityTable: "fp_devices",
+		EntityLabel: dev.Serial,
+	})
 	return &machine{svc: svc, ctx: ctx, dev: dev, reg: reg}, nil
 }
 

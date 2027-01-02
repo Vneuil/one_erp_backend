@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/divinecoid/one-backend/internal/modules/activitylog/domain"
+	"github.com/divinecoid/one-backend/internal/modules/activitylog/infrastructure"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -19,6 +20,12 @@ func main() {
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	if err != nil {
 		log.Fatalf("connect control-plane db: %v", err)
+	}
+
+	if err := db.AutoMigrate(&domain.ControlActivityLog{}); err != nil {
+		log.Printf("control-plane automigrate failed: %v", err)
+	} else {
+		log.Printf("control-plane control_activity_logs: done")
 	}
 
 	var companyDBs []string
@@ -42,6 +49,7 @@ func main() {
 			log.Printf("%s: automigrate failed: %v", dbName, err)
 			continue
 		}
+		infrastructure.EnsureIndexes(tdb)
 
 		log.Printf("%s: done", dbName)
 	}

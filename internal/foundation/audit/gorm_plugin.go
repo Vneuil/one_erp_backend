@@ -292,11 +292,14 @@ func afterCreate(db *gorm.DB) {
 				idStr = fmt.Sprintf("%v", NormalizeValue(rawID))
 			}
 			norm := RedactAndNormalizeMap(row)
+			parentTable, parentID := ResolveParent(table, row)
 			collector.Add(ChangeEvent{
 				Action:      ActionCreate,
 				Table:       table,
 				RecordID:    idStr,
 				RecordLabel: ExtractRecordLabel(norm),
+				ParentTable: parentTable,
+				ParentID:    parentID,
 				After:       norm,
 				Changes:     BuildCreateChanges(row),
 				OccurredAt:  time.Now().UTC(),
@@ -315,11 +318,14 @@ func afterCreate(db *gorm.DB) {
 			idStr = fmt.Sprintf("%v", NormalizeValue(rawID))
 		}
 		norm := RedactAndNormalizeMap(m)
+		parentTable, parentID := ResolveParent(table, m)
 		collector.Add(ChangeEvent{
 			Action:      ActionCreate,
 			Table:       table,
 			RecordID:    idStr,
 			RecordLabel: ExtractRecordLabel(norm),
+			ParentTable: parentTable,
+			ParentID:    parentID,
 			After:       norm,
 			Changes:     BuildCreateChanges(m),
 			OccurredAt:  time.Now().UTC(),
@@ -374,11 +380,17 @@ func afterUpdate(db *gorm.DB) {
 				if label == "" {
 					label = ExtractRecordLabel(beforeNorm)
 				}
+				parentTable, parentID := ResolveParent(snap.table, afterRow)
+				if parentID == "" {
+					parentTable, parentID = ResolveParent(snap.table, beforeRow)
+				}
 				collector.Add(ChangeEvent{
 					Action:      ActionUpdate,
 					Table:       snap.table,
 					RecordID:    idStr,
 					RecordLabel: label,
+					ParentTable: parentTable,
+					ParentID:    parentID,
 					Before:      beforeNorm,
 					After:       afterNorm,
 					Changes:     changes,
@@ -416,11 +428,14 @@ func afterUpdate(db *gorm.DB) {
 		if len(changes) == 0 {
 			continue
 		}
+		parentTable, parentID := ResolveParent(table, m)
 		collector.Add(ChangeEvent{
 			Action:      ActionUpdate,
 			Table:       table,
 			RecordID:    idStr,
 			RecordLabel: ExtractRecordLabel(norm),
+			ParentTable: parentTable,
+			ParentID:    parentID,
 			After:       norm,
 			Changes:     changes,
 			OccurredAt:  time.Now().UTC(),
@@ -449,11 +464,14 @@ func afterDelete(db *gorm.DB) {
 	for _, idStr := range snap.orderedIDs {
 		beforeRow := snap.byID[idStr]
 		beforeNorm := RedactAndNormalizeMap(beforeRow)
+		parentTable, parentID := ResolveParent(snap.table, beforeRow)
 		collector.Add(ChangeEvent{
 			Action:      ActionDelete,
 			Table:       snap.table,
 			RecordID:    idStr,
 			RecordLabel: ExtractRecordLabel(beforeNorm),
+			ParentTable: parentTable,
+			ParentID:    parentID,
 			Before:      beforeNorm,
 			Changes:     BuildDeleteChanges(beforeRow),
 			OccurredAt:  time.Now().UTC(),

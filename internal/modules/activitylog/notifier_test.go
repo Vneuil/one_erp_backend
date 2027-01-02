@@ -45,6 +45,12 @@ func TestShouldNotifyAction(t *testing.T) {
 	if !shouldNotifyAction(&rule, audit.ActionUpdate) || !shouldNotifyAction(&rule, audit.ActionDelete) {
 		t.Fatal("expected UPDATE and DELETE enabled")
 	}
+	if shouldNotifyAction(&rule, audit.ActionRead) {
+		t.Fatal("expected READ notifications suppressed")
+	}
+	if shouldNotifyAction(&rule, audit.ActionAuth) {
+		t.Fatal("expected AUTH notifications suppressed")
+	}
 	rule.IsEnabled = false
 	if shouldNotifyAction(&rule, audit.ActionUpdate) {
 		t.Fatal("expected disabled rule to block notifications")
@@ -70,20 +76,46 @@ func TestFormatNotificationContent(t *testing.T) {
 	if body != "Oleh Nadin (nadin@manna.id): Ubah products (Gula Semut): Harga 45000 → 50000 (+2 perubahan lain)" {
 		t.Fatalf("unexpected body: %q", body)
 	}
-	if link != "/reports/data-changes?logId="+id.String() {
+	if link != "/settings/system-logs?logId="+id.String() {
 		t.Fatalf("unexpected link: %q", link)
 	}
 }
 
 func TestLoggerExclusionsAndErrorGuard(t *testing.T) {
-	if !isExcludedPath("/api/v1/hr-self/notifications/123/read") {
-		t.Fatal("notifications endpoint must be excluded to prevent loops")
+	if !isExcludedRequest(fiber.MethodGet, "/api/v1/hr-self/notifications/123/read") {
+		t.Fatal("notifications GET endpoint must be excluded to prevent polling loops")
 	}
-	if !isExcludedPath("/api/v1/activity-logs/report/summary") {
-		t.Fatal("activity-logs endpoint must be excluded")
+	if !isExcludedRequest(fiber.MethodGet, "/api/v1/system-logs/activities") {
+		t.Fatal("system-logs GET endpoint must be excluded to prevent self-logging loops")
 	}
-	if isExcludedPath("/api/v1/products/123") {
-		t.Fatal("products endpoint must NOT be excluded")
+	if !isExcludedRequest(fiber.MethodGet, "/api/v1/activity-logs/report/summary") {
+		t.Fatal("activity-logs GET endpoint must be excluded to prevent self-logging loops")
+	}
+	if !isExcludedRequest(fiber.MethodGet, "/api/v1/todos") {
+		t.Fatal("todos endpoint must be excluded to preserve privacy")
+	}
+	if isExcludedRequest(fiber.MethodGet, "/api/v1/products") {
+		t.Fatal("products GET list must NOT be excluded (full CRUD logging)")
+	}
+	if isExcludedRequest(fiber.MethodGet, "/api/v1/sales/orders/123e4567-e89b-12d3-a456-426614174000") {
+		t.Fatal("sales orders GET detail must NOT be excluded")
+	}
+	if isExcludedRequest(fiber.MethodPost, "/api/v1/auth/login") {
+		t.Fatal("auth login MUST be logged")
+	}
+
+	// Verify classifyRequest
+	if a, sa := classifyRequest(fiber.MethodGet, "/api/v1/products", nil, false); a != audit.ActionRead || sa != "READ_LIST" {
+		t.Fatalf("GET /products got (%s,%s), want (READ,READ_LIST)", a, sa)
+	}
+	if a, sa := classifyRequest(fiber.MethodGet, "/api/v1/sales/orders/123e4567-e89b-12d3-a456-426614174000", nil, false); a != audit.ActionRead || sa != "READ_DETAIL" {
+		t.Fatalf("GET /sales/orders/:id got (%s,%s), want (READ,READ_DETAIL)", a, sa)
+	}
+	if a, sa := classifyRequest(fiber.MethodPost, "/api/v1/sales/orders/123/approve", nil, false); a != audit.ActionUpdate || sa != "APPROVE" {
+		t.Fatalf("POST /approve got (%s,%s), want (UPDATE,APPROVE)", a, sa)
+	}
+	if a, sa := classifyRequest(fiber.MethodPost, "/api/v1/auth/login", nil, true); a != audit.ActionAuth || sa != "LOGIN_FAILED" {
+		t.Fatalf("failed login got (%s,%s), want (AUTH,LOGIN_FAILED)", a, sa)
 	}
 
 	app := fiber.New()
