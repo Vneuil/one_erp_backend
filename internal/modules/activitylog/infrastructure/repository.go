@@ -29,6 +29,17 @@ func (r *activityLogRepository) dbCtx(ctx context.Context) *gorm.DB {
 	return r.db.WithContext(audit.WithSkip(ctx))
 }
 
+// logScope limits activity rows to the viewer's branch, keeping the rows that
+// belong to no branch (logins, company-wide requests). The database itself is
+// already per company.
+func logScope(ctx context.Context, db *gorm.DB) *gorm.DB {
+	tid := tenantctx.FromContext(ctx)
+	if tid == nil {
+		return db
+	}
+	return db.Where("(activity_logs.tenant_id = ? OR activity_logs.tenant_id IS NULL)", *tid)
+}
+
 func (r *activityLogRepository) Create(ctx context.Context, log *domain.ActivityLog) error {
 	tenantctx.SetTenantID(ctx, &log.TenantID)
 	return r.dbCtx(ctx).Create(log).Error
@@ -63,7 +74,7 @@ func EnsureIndexes(db *gorm.DB) {
 
 func (r *activityLogRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.ActivityLog, error) {
 	var item domain.ActivityLog
-	err := tenantctx.Scope(ctx, r.dbCtx(ctx).Model(&domain.ActivityLog{})).Where("id = ?", id).First(&item).Error
+	err := logScope(ctx, r.dbCtx(ctx).Model(&domain.ActivityLog{})).Where("id = ?", id).First(&item).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -75,7 +86,7 @@ func (r *activityLogRepository) GetByID(ctx context.Context, id uuid.UUID) (*dom
 
 func (r *activityLogRepository) ListByRequestID(ctx context.Context, requestID uuid.UUID, excludeID uuid.UUID) ([]domain.ActivityLog, error) {
 	var items []domain.ActivityLog
-	q := tenantctx.Scope(ctx, r.dbCtx(ctx).Model(&domain.ActivityLog{})).Where("request_id = ?", requestID)
+	q := logScope(ctx, r.dbCtx(ctx).Model(&domain.ActivityLog{})).Where("request_id = ?", requestID)
 	if excludeID != uuid.Nil {
 		q = q.Where("id <> ?", excludeID)
 	}
@@ -93,7 +104,7 @@ func (r *activityLogRepository) List(ctx context.Context, query types.Pagination
 }
 
 func (r *activityLogRepository) applyFilter(ctx context.Context, filter domain.ActivityLogFilter) *gorm.DB {
-	db := tenantctx.Scope(ctx, r.dbCtx(ctx).Model(&domain.ActivityLog{}))
+	db := logScope(ctx, r.dbCtx(ctx).Model(&domain.ActivityLog{}))
 
 	if s := strings.TrimSpace(filter.Search); s != "" {
 		pattern := fmt.Sprintf("%%%s%%", s)
@@ -301,13 +312,13 @@ func (r *activityLogRepository) ReportSummary(ctx context.Context, filter domain
 	}
 
 	// Distinct filter options scoped to the tenant (unfiltered by current module/user).
-	baseScope := tenantctx.Scope(ctx, r.dbCtx(ctx).Model(&domain.ActivityLog{}))
+	baseScope := logScope(ctx, r.dbCtx(ctx).Model(&domain.ActivityLog{}))
 	_ = baseScope.Where("COALESCE(module, '') <> ''").Distinct("module").Order("module asc").Pluck("module", &summary.AvailableModules).Error
 
-	baseScopeUsers := tenantctx.Scope(ctx, r.dbCtx(ctx).Model(&domain.ActivityLog{}))
+	baseScopeUsers := logScope(ctx, r.dbCtx(ctx).Model(&domain.ActivityLog{}))
 	_ = baseScopeUsers.Where("COALESCE(user_email, '') <> ''").Distinct("user_email").Order("user_email asc").Pluck("user_email", &summary.AvailableUsers).Error
 
-	baseScopeSub := tenantctx.Scope(ctx, r.dbCtx(ctx).Model(&domain.ActivityLog{}))
+	baseScopeSub := logScope(ctx, r.dbCtx(ctx).Model(&domain.ActivityLog{}))
 	_ = baseScopeSub.Where("COALESCE(sub_action, '') <> ''").Distinct("sub_action").Order("sub_action asc").Pluck("sub_action", &summary.AvailableSubActions).Error
 
 	return summary, nil

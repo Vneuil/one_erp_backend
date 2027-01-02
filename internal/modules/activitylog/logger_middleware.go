@@ -217,6 +217,16 @@ func Logger(controlDB *gorm.DB, tenantManager *tenantMgr.Manager) fiber.Handler 
 			}
 		}
 
+		// A failed login has no session, so find the company of the account that
+		// was tried; otherwise the attempt never reaches that company's log.
+		if companyID == nil && isFailedLogin && userEmail != "" && controlDB != nil {
+			var row struct{ CompanyID *uuid.UUID }
+			if lookupErr := controlDB.WithContext(audit.WithSkip(context.Background())).Table("users").
+				Select("company_id").Where("email = ? AND deleted_at IS NULL", userEmail).Take(&row).Error; lookupErr == nil {
+				companyID = row.CompanyID
+			}
+		}
+
 		tenantDB := middleware.TenantDB(c)
 		if tenantDB == nil && companyID != nil && tenantManager != nil {
 			if resolvedDB, resolveErr := tenantManager.GetDB(audit.WithSkip(context.Background()), *companyID); resolveErr == nil {
