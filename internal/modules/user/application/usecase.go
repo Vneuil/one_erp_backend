@@ -79,6 +79,10 @@ func (uc *userUseCase) Create(ctx context.Context, dto CreateUserDTO) (*UserResp
 		primaryRoleID = &id
 	}
 
+	if err := uc.guardCreate(ctx, role, roleIDs); err != nil {
+		return nil, err
+	}
+
 	user := &domain.User{
 		CompanyID:    dto.CompanyID,
 		Name:         name,
@@ -179,6 +183,14 @@ func (uc *userUseCase) Update(ctx context.Context, id uuid.UUID, dto UpdateUserD
 		return nil, apperrors.NewNotFound("User not found")
 	}
 
+	sensitive := (dto.Role != nil && *dto.Role != user.Role) || (dto.IsActive != nil && *dto.IsActive != user.IsActive)
+	if dto.Role != nil && *dto.Role != user.Role && !mayGrantAdmin(ctx) {
+		return nil, errAdminOnly()
+	}
+	if err := uc.guardChange(ctx, user, sensitive); err != nil {
+		return nil, err
+	}
+
 	if dto.Name != nil {
 		name := strings.TrimSpace(*dto.Name)
 		if name == "" {
@@ -217,6 +229,9 @@ func (uc *userUseCase) AssignRole(ctx context.Context, id uuid.UUID, dto AssignR
 	}
 
 	roleIDs := ResolveRequestedRoleIDs(dto.RoleID, dto.RoleIDs)
+	if err := uc.guardAssign(ctx, user, roleIDs); err != nil {
+		return nil, err
+	}
 	if err := uc.repo.ReplaceUserRoles(ctx, user.ID, roleIDs); err != nil {
 		return nil, ownerAware(err, "Failed to assign roles")
 	}
@@ -273,6 +288,10 @@ func (uc *userUseCase) Delete(ctx context.Context, id uuid.UUID) error {
 	}
 	if user == nil {
 		return apperrors.NewNotFound("User not found")
+	}
+
+	if err := uc.guardChange(ctx, user, true); err != nil {
+		return err
 	}
 
 	if err := uc.repo.Delete(ctx, id); err != nil {

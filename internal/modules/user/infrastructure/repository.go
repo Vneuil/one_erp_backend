@@ -214,3 +214,12 @@ func (r *userRepository) GetRoleIDsByUserIDs(ctx context.Context, userIDs []uuid
 	}
 	return out, nil
 }
+
+// RoleNames returns the names of the given RBAC roles.
+func (r *userRepository) RoleNames(ctx context.Context, ids []uuid.UUID) ([]string, error) {
+	var names []string
+	err := r.db.WithContext(ctx).Table("roles").
+		Where("id IN ? AND deleted_at IS NULL", ids).
+		Pluck("name", &names).Error
+	return names, err
+}
